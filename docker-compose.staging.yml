@@ -16,6 +16,9 @@ services:
         required: false
     environment:
       FCM_PROVIDER: firebase   # real push; the service account is FIREBASE_SERVICE_ACCOUNT_B64 in Infisical (dev /notification)
+      # Real push and callbacks to private addresses may not be on together (PartnerSafetyCheck refuses to start).
+      # Partner callbacks on the server must be public https URLs (Bridge Lab: https://bridge-lab.157-245-133-250.sslip.io/adera/events).
+      PARTNER_ALLOW_PRIVATE_CALLBACKS: "false"
   user-service:
     image: ghcr.io/onthewayhomeward/adera-user-service:${ADERA_IMAGE_TAG:-staging}
     environment:
