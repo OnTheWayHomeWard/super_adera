@@ -34,3 +34,5 @@ backoffice/tests/.smoke-totp-*
 # staging server: basic-auth file for the dev inboxes (generated on the server)
 deploy/staging/htpasswd
 deploy/staging/CREDENTIALS.md
+# staging server: server-only secrets (Infisical Universal Auth client id/secret)
+deploy/staging/secrets.env

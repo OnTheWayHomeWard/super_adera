@@ -9,6 +9,13 @@
 services:
   notification-service:
     image: ghcr.io/onthewayhomeward/adera-notification-service:${ADERA_IMAGE_TAG:-staging}
+    # Infisical Universal Auth (INFISICAL_CLIENT_ID / INFISICAL_CLIENT_SECRET): the service logs in at every start, so
+    # no token expires. The file exists only on the server (gitignored); without it the laptop's INFISICAL_TOKEN is used.
+    env_file:
+      - path: ./deploy/staging/secrets.env
+        required: false
+    environment:
+      FCM_PROVIDER: firebase   # real push; the service account is FIREBASE_SERVICE_ACCOUNT_B64 in Infisical (dev /notification)
   user-service:
     image: ghcr.io/onthewayhomeward/adera-user-service:${ADERA_IMAGE_TAG:-staging}
     environment:
