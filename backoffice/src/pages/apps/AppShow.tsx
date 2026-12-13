@@ -1,5 +1,6 @@
 import { Alert, Avatar, Space, Spin, Tabs, Tag, Typography } from "antd";
 import { Link, useParams, useSearchParams } from "react-router";
+import { AppOwner } from "../../components/AppOwner";
 import { ConfirmButton, CopyButton, ErrorAlert, Mono, PageHeading, StatusTag, useCan } from "../../components/common";
 import { api } from "../../lib/client";
 import { i18nText } from "../../lib/format";
@@ -75,7 +76,7 @@ export function AppShowPage() {
         }
         subtitle={
           <span>
-            <Mono>{app.slug}</Mono> · id <Mono>{app.id}</Mono> <CopyButton text={app.id} />
+            <Mono>{app.slug}</Mono> · id <Mono>{app.id}</Mono> <CopyButton text={app.id} /> <AppOwner detail={d} />
           </span>
         }
         extra={<Link to="/apps">All apps</Link>}
