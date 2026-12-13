@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dropped-card counts | Activities for staff</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities for staff</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="app-settings.html">An app&#x27;s Activities tab</a></li><li><a href="kill.html">Kill switches</a></li><li><a href="reports.html">The reports queue</a></li><li><a href="drops.html" class="current">Dropped-card counts</a></li><li><a href="runbooks.html">Runbooks</a></li><li><a href="audit-and-errors.html">Audit, errors, known issues</a></li></ul>
+</nav>
+<main>
+<h1>Dropped-card counts</h1>
+<p class="lead">App › Activities › "Dropped cards (last 7 days)": how many of the app's cards phones refused to show, per day and reason.</p>
+
+<h2 id="overview">Overview</h2>
+<p>Phones check every card before drawing it. A card that breaks a rule is not shown, and the phone counts it. Once a day each phone sends Adera its counts: app, reason, number. No user, no card, no content. Adera adds them up per app, day (UTC) and reason.</p>
+<p>A few drops are normal (a card that expired on a slow phone, a partner's server hiccup). Many drops mean the partner's feed breaks a rule, and users are missing cards the partner thinks they see.</p>
+
+<h2 id="reasons">Reasons and what to tell the partner</h2>
+<div class="table-wrap"><table><thead><tr><th>Reason</th><th>Meaning</th><th>Tell the partner</th></tr></thead><tbody>
+<tr><td><code>type_not_allowed</code></td><td>The card type is not approved for this app.</td><td>"Only send the types in the ticket's <code>lim.types</code>." Or approve the type if it is fine.</td></tr>
+<tr><td><code>expiry_too_long</code></td><td>The card stays longer than the max hours.</td><td>"Set <code>expiresAt</code> to at most now + <code>maxHours</code>." Or raise max hours.</td></tr>
+<tr><td><code>too_large</code></td><td>The card is bigger than the max card size.</td><td>"Shorter texts, fewer options." Or raise max card size (up to 8192).</td></tr>
+<tr><td><code>over_max_cards</code></td><td>The feed sent more cards than max cards.</td><td>"Send at most <code>maxCards</code>, the important ones first."</td></tr>
+<tr><td><code>invalid_card</code></td><td>The card breaks the card format.</td><td>"Check your cards against the card reference, or paste one into Bridge Lab's composer."</td></tr>
+<tr><td><code>feed_error</code></td><td>The feed answered with an error or a wrong body.</td><td>"Your feed fails; check your server logs."</td></tr>
+<tr><td><code>feed_timeout</code></td><td>The feed did not answer within 1.5 seconds.</td><td>"Your feed is too slow; cache, answer 304, or raise <code>max-age</code>." Raising min refresh lowers their load.</td></tr>
+</tbody></table></div>
+<p>Partners cannot see these counts themselves yet. Send them a screenshot or the numbers.</p>
+
+<h2 id="api">API</h2>
+<details class="endpoint" id="ep-drops"><summary><span class="method m-get">GET</span><span class="path">/admin/api/v1/apps/{appId}/activity-drops</span><span class="sum">Dropped-card counts of one app</span></summary><div class="body">
+<dl class="meta"><dt>Auth</dt><dd>Staff (aal2), any role</dd><dt>Served by</dt><dd>user-service</dd></dl>
+<p>Query <code>days</code>: how many days back including today (UTC), 1 to 90, default 7. Newest day first. Counts are kept 90 days.</p>
+<pre><code>curl -sS "$GATEWAY/admin/api/v1/apps/$APP/activity-drops?days=7" -H "Authorization: Bearer $TOKEN"</code></pre>
+<pre class="out"><code>[
+  { "day": "2027-01-18", "reason": "expiry_too_long", "count": 37 },
+  { "day": "2027-01-18", "reason": "feed_timeout", "count": 4 },
+  { "day": "2027-01-17", "reason": "expiry_too_long", "count": 52 }
+]</code></pre>
+</div></details>
+
+<div class="pager"><a class="prev" href="reports.html"><small>Previous</small>The reports queue</a><a class="next" href="runbooks.html"><small>Next</small>Runbooks</a></div>
+<p class="footer">Adera guides &middot; activities for staff &middot; written 2026-12-13 against the registry-service, user-service and backoffice code; examples are not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

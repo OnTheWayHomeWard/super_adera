@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overview and contents | Activities for staff</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities for staff</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html" class="current">Overview and contents</a></li><li><a href="app-settings.html">An app&#x27;s Activities tab</a></li><li><a href="kill.html">Kill switches</a></li><li><a href="reports.html">The reports queue</a></li><li><a href="drops.html">Dropped-card counts</a></li><li><a href="runbooks.html">Runbooks</a></li><li><a href="audit-and-errors.html">Audit, errors, known issues</a></li></ul>
+</nav>
+<main>
+<h1>Activities for staff</h1>
+<p class="lead">The backoffice screens and staff API for Activities: switching them on for a mini app, approving card types and limits, the kill switches, the reports queue, dropped-card counts, the audit trail, and what to do when a partner shows something bad.</p>
+
+<div class="callout"><span class="label">Audience</span><p><strong>The owner and Adera admins</strong> who run the backoffice. This folder links nowhere outside itself.</p></div>
+
+<h2 id="overview">Overview</h2>
+<p>An <strong>activity</strong> is a small card a mini app shows its users in the super app's <strong>Activity tab</strong>: news, a question (yes/no, a choice, a list, several choices, stars, a short text) or an order status. The mini app keeps its cards and the answers on its own server. The phone fetches them directly from the mini app, checks them against fixed rules and the app's limits, and draws them.</p>
+<p>Adera stores no activity and no answer. What staff control:</p>
+<ul>
+<li>whether an app may show activities at all, which card types, and its limits;</li>
+<li>the app's two addresses (where phones fetch cards and send answers);</li>
+<li>the capability <code>activity.post</code>, granted like every other capability;</li>
+<li>a kill switch per app, and one for all apps;</li>
+<li>the queue of cards users reported;</li>
+<li>daily counts of cards phones refused to show.</li>
+</ul>
+<div class="callout why"><span class="label">Why it works this way</span><p>Cards travel from the partner to the phone without passing through Adera, so Adera pays nothing per card and cannot leak answers it never had. The price is that staff cannot edit or delete a single card: they can only stop an app (or a card type), and phones then remove its cards at their next refresh.</p></div>
+
+<h2 id="where">Where things are in the backoffice</h2>
+<div class="table-wrap"><table><thead><tr><th>Screen</th><th>Path</th><th>What it is for</th></tr></thead><tbody>
+<tr><td>Apps › an app › <strong>Activities</strong> tab</td><td><code>/apps/{id}?tab=activities</code></td><td>The app's state (Off, On, Killed), Kill / Unkill, the settings form, the dropped cards of the last 7 days.</td></tr>
+<tr><td>Apps › an app › <strong>Capabilities</strong> tab</td><td><code>/apps/{id}?tab=capabilities</code></td><td>Grant or revoke <code>activity.post</code> (group "Activities").</td></tr>
+<tr><td><strong>Activities</strong> (side menu)</td><td><code>/activities</code></td><td>The global kill switch, its reason and who changed it.</td></tr>
+<tr><td><strong>Activity reports</strong> (side menu)</td><td><code>/activity-reports</code></td><td>Reported cards, with a copy of each card; dismiss, mark actioned, or kill the app.</td></tr>
+<tr><td><strong>Audit</strong></td><td>(existing)</td><td>Every change, with the staff member's name and the values.</td></tr>
+</tbody></table></div>
+
+<h2 id="roles">Who can do what</h2>
+<div class="table-wrap"><table><thead><tr><th>Action</th><th>VIEWER</th><th>ADMIN</th><th>SUPER_ADMIN</th></tr></thead><tbody>
+<tr><td>See settings, state, drops, reports, global switch</td><td>yes</td><td>yes</td><td>yes</td></tr>
+<tr><td>Change an app's settings</td><td>no</td><td>yes</td><td>yes</td></tr>
+<tr><td>Kill / unkill one app</td><td>no</td><td>yes</td><td>yes</td></tr>
+<tr><td>Resolve a report</td><td>no</td><td>yes</td><td>yes</td></tr>
+<tr><td>Grant <code>activity.post</code></td><td>no</td><td>yes</td><td>yes</td></tr>
+<tr><td>Global kill (stop or restart all apps)</td><td>no</td><td>no</td><td>yes</td></tr>
+</tbody></table></div>
+<p>All staff calls need a signed-in staff session with the second factor (aal2), as every backoffice call.</p>
+
+<h2 id="conventions">Conventions</h2>
+<ul>
+<li><strong>Base URL:</strong> <code>$GATEWAY</code> (<code>http://127.0.0.1:9080</code> on the dev stack). Staff paths start with <code>/admin/api/v1</code>. Examples use <code>$TOKEN</code> for the staff session token.</li>
+<li><strong>Errors:</strong> <code>{"error": "code"}</code>; validation errors are <code>400 {"error": "validation_failed", "fields": {"field": "what is wrong"}}</code>. See <a href="audit-and-errors.html">Audit and errors</a>.</li>
+<li><strong>Times</strong> are ISO-8601 UTC. <strong>App ids</strong> are UUIDs.</li>
+</ul>
+
+<h2 id="glossary">Glossary</h2>
+<div class="table-wrap"><table><thead><tr><th>Term</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>Activity, card</td><td>One item in a user's Activity tab, made by a mini app.</td></tr>
+<tr><td>Card type</td><td><code>info</code>, <code>yes_no</code>, <code>choice</code>, <code>dropdown</code>, <code>multi_choice</code>, <code>rating</code>, <code>text</code>, <code>status</code>.</td></tr>
+<tr><td>Approved types</td><td>The types staff allow for one app. Phones drop any other type.</td></tr>
+<tr><td>Feed URL, answer URL</td><td>The partner's two addresses: phones fetch cards from the first and send answers to the second.</td></tr>
+<tr><td>Source</td><td>An app a phone may fetch cards from right now.</td></tr>
+<tr><td>Ticket</td><td>A 10-minute signed pass Adera gives the phone for one user and one app. The partner checks it. No ticket, no cards.</td></tr>
+<tr><td><code>activity.post</code></td><td>The capability (staff grant it to an app) and the user permission (each user allows it per app) "Post to your Activity".</td></tr>
+<tr><td>Kill</td><td>An emergency stop with a reason, for one app or for all.</td></tr>
+<tr><td>Dropped card</td><td>A card a phone refused to show because it broke a rule. Counted per app, day and reason.</td></tr>
+<tr><td>Report</td><td>A user's complaint about one card, with a copy of the card. Kept 90 days.</td></tr>
+</tbody></table></div>
+
+<h2 id="contents">Contents</h2>
+<div class="table-wrap"><table><thead><tr><th>Page</th><th>What it covers</th></tr></thead><tbody>
+<tr><td><a href="app-settings.html">An app's Activities tab</a></td><td>Every field, its meaning and default; the settings API.</td></tr>
+<tr><td><a href="kill.html">Kill switches</a></td><td>Kill and unkill one app; the global kill; how fast it works.</td></tr>
+<tr><td><a href="reports.html">The reports queue</a></td><td>Reading a reported card, dismissing, acting.</td></tr>
+<tr><td><a href="drops.html">Dropped-card counts</a></td><td>What each reason means and what to tell the partner.</td></tr>
+<tr><td><a href="runbooks.html">Runbooks</a></td><td>A partner is showing something bad; switching on a new partner; "my cards do not show".</td></tr>
+<tr><td><a href="audit-and-errors.html">Audit, errors, known issues</a></td><td>Audit action names, error codes, what is not built yet.</td></tr>
+</tbody></table></div>
+
+<div class="pager"><span class="placeholder"></span><a class="next" href="app-settings.html"><small>Next</small>An app&#x27;s Activities tab</a></div>
+<p class="footer">Adera guides &middot; activities for staff &middot; written 2026-12-13 against the registry-service, user-service and backoffice code; examples are not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

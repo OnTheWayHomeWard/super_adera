@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kill switches | Activities for staff</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities for staff</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="app-settings.html">An app&#x27;s Activities tab</a></li><li><a href="kill.html" class="current">Kill switches</a></li><li><a href="reports.html">The reports queue</a></li><li><a href="drops.html">Dropped-card counts</a></li><li><a href="runbooks.html">Runbooks</a></li><li><a href="audit-and-errors.html">Audit, errors, known issues</a></li></ul>
+</nav>
+<main>
+<h1>Kill switches</h1>
+<p class="lead">Stop one app's activities, or every app's, at once, with a reason. Phones remove the cards at their next refresh.</p>
+
+<h2 id="overview">Overview</h2>
+<div class="table-wrap"><table><thead><tr><th>Level</th><th>Where</th><th>Role</th><th>Effect</th></tr></thead><tbody>
+<tr><td>One app</td><td>App › Activities › <strong>Kill activities</strong></td><td>ADMIN</td><td>Adera stops issuing tickets for the app. Phones delete its cards at their next refresh. Its settings are kept.</td></tr>
+<tr><td>One type of one app</td><td>App › Activities › untick the type, Save</td><td>ADMIN</td><td>Phones drop that type's cards at their next refresh. Audited as <code>activities.set</code>.</td></tr>
+<tr><td>Everything</td><td>Activities (side menu) › <strong>Stop all activities</strong></td><td>SUPER_ADMIN</td><td>Every phone hides the whole Activity tab at its next refresh. Each app's settings and kills are kept.</td></tr>
+</tbody></table></div>
+
+<h2 id="speed">How fast it works</h2>
+<ul>
+<li>Phones ask Adera for their list of apps every time the super app comes to the front or the Activity tab opens, at most every 30 seconds. A killed app is no longer in the list, and the phone deletes its cards.</li>
+<li>Active users: within about a minute. Users who open the app later: before anything is shown.</li>
+<li>Adera's services cache the settings for about 15 seconds.</li>
+<li>Tickets already handed out stay valid up to 10 minutes, but phones stop using them because the app is no longer in their list.</li>
+<li>Nothing is sent to the partner. Tell them yourself (see <a href="runbooks.html">Runbooks</a>).</li>
+</ul>
+
+<h2 id="kill-app">Kill one app</h2>
+<ol>
+<li>Apps › the app › Activities › <strong>Kill activities</strong>.</li>
+<li>Write the reason (3 to 300 characters, staff only, kept in the audit log). Write what the next staff member needs: "Scam card asking for money, report 1f7d…, partner contacted".</li>
+<li>Confirm. The state turns red: <strong>KILLED</strong>, with the reason, who and when.</li>
+</ol>
+<p>Killing an app that was never configured works (a row with activities off is created). Killing an app that is already killed updates the reason.</p>
+<p>You can also kill from a report in the reports queue (<strong>Kill this app's activities</strong>).</p>
+
+<h2 id="unkill">Unkill</h2>
+<ol>
+<li>Check the open reports for the app first.</li>
+<li>App › Activities › <strong>Unkill activities</strong>. A reason is optional (3 to 300 characters if given) and goes to the audit log.</li>
+<li>Users who allowed it see the app's cards again at their next refresh, if "Activities enabled" is on.</li>
+</ol>
+<p>Unkilling an app that is not killed changes nothing and writes no audit entry.</p>
+
+<h2 id="global">The global kill</h2>
+<p>Activities (side menu). It shows "Activities run normally. Each app follows its own settings." or a red <strong>KILLED</strong> banner with the reason, who and when. Only a SUPER_ADMIN sees the buttons.</p>
+<ul>
+<li><strong>Stop all activities:</strong> a reason is required (3 to 300). Use it for an incident not limited to one app (for example a bug in the super app's card drawing, or many partners compromised at once).</li>
+<li><strong>Turn all activities back on:</strong> a reason is optional. Apps killed one by one stay killed.</li>
+</ul>
+
+<h2 id="api">API</h2>
+<details class="endpoint" id="ep-kill"><summary><span class="method m-post">POST</span><span class="path">/admin/api/v1/apps/{appId}/activities/kill</span><span class="sum">Kill one app's activities</span></summary><div class="body">
+<dl class="meta"><dt>Auth</dt><dd>Staff (aal2), ADMIN or SUPER_ADMIN</dd><dt>Served by</dt><dd>registry-service</dd><dt>Audit</dt><dd><code>activities.kill</code> (meta: <code>reason</code>, <code>wasKilled</code>)</dd></dl>
+<p>Body: <code>{"reason": "..."}</code>, required, 3 to 300 characters; no other field. Answer: <code>200</code> with the app's settings (<code>killed: true</code>, <code>killReason</code>, <code>killedAt</code>, <code>killedBy</code>).</p>
+<pre><code>curl -sS -X POST "$GATEWAY/admin/api/v1/apps/$APP/activities/kill" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"reason": "misleading payment request in a card"}'</code></pre>
+</div></details>
+<details class="endpoint" id="ep-unkill"><summary><span class="method m-post">POST</span><span class="path">/admin/api/v1/apps/{appId}/activities/unkill</span><span class="sum">Lift one app's kill</span></summary><div class="body">
+<dl class="meta"><dt>Auth</dt><dd>Staff (aal2), ADMIN or SUPER_ADMIN</dd><dt>Served by</dt><dd>registry-service</dd><dt>Audit</dt><dd><code>activities.unkill</code> (meta: <code>reason</code>, the old <code>killReason</code> and <code>killedAt</code>); none if the app was not killed</dd></dl>
+<p>Body: <code>{"reason": "..."}</code> optional (3 to 300 if given), or no body. Answer: <code>200</code> with the settings (<code>killed: false</code>).</p>
+</div></details>
+<details class="endpoint" id="ep-global-get"><summary><span class="method m-get">GET</span><span class="path">/admin/api/v1/activity-settings/global</span><span class="sum">Read the global switch</span></summary><div class="body">
+<dl class="meta"><dt>Auth</dt><dd>Staff (aal2), any role</dd><dt>Served by</dt><dd>registry-service</dd></dl>
+<pre class="out"><code>{ "killAll": false, "reason": null, "updatedAt": null, "updatedBy": null }</code></pre>
+</div></details>
+<details class="endpoint" id="ep-global-put"><summary><span class="method m-put">PUT</span><span class="path">/admin/api/v1/activity-settings/global</span><span class="sum">Stop or restart all activities</span></summary><div class="body">
+<dl class="meta"><dt>Auth</dt><dd>Staff (aal2), SUPER_ADMIN only</dd><dt>Served by</dt><dd>registry-service</dd><dt>Audit</dt><dd><code>activities.global_kill</code> (meta: <code>killAll</code>, <code>reason</code>, <code>previousKillAll</code>)</dd></dl>
+<p>Body: <code>{"killAll": true|false, "reason": "..."}</code>. <code>killAll</code> required. <code>reason</code> required (3 to 300) when <code>killAll</code> is true, optional otherwise.</p>
+<pre><code>curl -sS -X PUT "$GATEWAY/admin/api/v1/activity-settings/global" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"killAll": true, "reason": "card renderer crash in app 1.4.2"}'</code></pre>
+<pre class="out"><code>{ "killAll": true, "reason": "card renderer crash in app 1.4.2", "updatedAt": "2027-01-18T09:02:11.481Z",
+  "updatedBy": "5d1c0b9a-..." }</code></pre>
+</div></details>
+
+<div class="pager"><a class="prev" href="app-settings.html"><small>Previous</small>An app&#x27;s Activities tab</a><a class="next" href="reports.html"><small>Next</small>The reports queue</a></div>
+<p class="footer">Adera guides &middot; activities for staff &middot; written 2026-12-13 against the registry-service, user-service and backoffice code; examples are not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

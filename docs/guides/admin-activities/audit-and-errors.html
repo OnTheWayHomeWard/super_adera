@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audit, errors, known issues | Activities for staff</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities for staff</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="app-settings.html">An app&#x27;s Activities tab</a></li><li><a href="kill.html">Kill switches</a></li><li><a href="reports.html">The reports queue</a></li><li><a href="drops.html">Dropped-card counts</a></li><li><a href="runbooks.html">Runbooks</a></li><li><a href="audit-and-errors.html" class="current">Audit, errors, known issues</a></li></ul>
+</nav>
+<main>
+<h1>Audit, errors, known issues</h1>
+<p class="lead">The audit action names for Activities, the errors staff screens and calls can show, and what is not built yet.</p>
+
+<h2 id="audit">Audit actions</h2>
+<p>Every change is written to the audit log with the staff member, their role, their address and the values. The audit screen shows a one-line summary.</p>
+<div class="table-wrap"><table><thead><tr><th>Action</th><th>When</th><th>Target</th><th>Details kept</th><th>Summary shown</th></tr></thead><tbody>
+<tr><td><code>activities.set</code></td><td>An app's settings were saved</td><td>the app</td><td>All values now in force: <code>enabled</code>, <code>allowedTypes</code>, <code>maxCards</code>, <code>maxHours</code>, <code>minRefreshSeconds</code>, <code>maxCardBytes</code>, <code>feedUrl</code>, <code>answerUrl</code></td><td>the settings</td></tr>
+<tr><td><code>activities.kill</code></td><td>An app's activities were killed (or the reason of a kill changed)</td><td>the app</td><td><code>reason</code>, <code>wasKilled</code></td><td>killed: "reason"</td></tr>
+<tr><td><code>activities.unkill</code></td><td>An app's kill was lifted</td><td>the app</td><td><code>reason</code>, the old <code>killReason</code> and <code>killedAt</code></td><td>back on: "reason"</td></tr>
+<tr><td><code>activities.global_kill</code></td><td>The global switch was changed</td><td><code>activity_global</code></td><td><code>killAll</code>, <code>reason</code>, <code>previousKillAll</code></td><td>all activities stopped / back on: "reason"</td></tr>
+</tbody></table></div>
+<p>Also: <code>activities.report_resolve</code> (a report was dismissed or marked actioned; target the report; meta <code>appId</code>, <code>reason</code>, <code>status</code>, <code>note</code>). Granting or revoking <code>activity.post</code> is audited as any capability change.</p>
+
+<h2 id="errors">Errors</h2>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th><code>error</code></th><th>When</th><th>Do</th></tr></thead><tbody>
+<tr><td>400</td><td><code>validation_failed</code></td><td>A field is wrong; <code>fields</code> says which (unknown type, a number out of range, a bad URL, a reason too short, an unknown field).</td><td>Fix the field. The form shows the message next to it.</td></tr>
+<tr><td>401</td><td>(gateway)</td><td>The staff session expired.</td><td>Sign in again.</td></tr>
+<tr><td>403</td><td><code>insufficient_role</code></td><td>Your role may not do this (a VIEWER saving, an ADMIN changing the global switch).</td><td>Ask someone with the role.</td></tr>
+<tr><td>404</td><td><code>not_found</code></td><td>No such app (or report).</td><td>Check the id.</td></tr>
+<tr><td>409</td><td><code>already_resolved</code></td><td>The report was resolved already (maybe by a colleague).</td><td>Reload the queue.</td></tr>
+</tbody></table></div>
+
+<h2 id="data">What Adera stores for Activities</h2>
+<div class="table-wrap"><table><thead><tr><th>What</th><th>Where</th><th>Kept</th></tr></thead><tbody>
+<tr><td>Per-app settings and kill state</td><td>registry-service, <code>app_activity_settings</code></td><td>while the app exists</td></tr>
+<tr><td>The global switch</td><td>registry-service, <code>activity_global</code> (one row)</td><td>always</td></tr>
+<tr><td>Users' <code>activity.post</code> permissions</td><td>user-service, the existing consent table</td><td>as other permissions</td></tr>
+<tr><td>When each user last opened each app</td><td>user-service, <code>app_user_alias.last_opened_at</code></td><td>as the alias</td></tr>
+<tr><td>Reports with the card copy</td><td>user-service, <code>activity_report</code></td><td>90 days</td></tr>
+<tr><td>Dropped-card counts</td><td>user-service, <code>activity_drop_daily</code> (app, day, reason, count)</td><td>90 days</td></tr>
+<tr><td>Cards and answers</td><td><strong>not stored</strong>: on the partner's server only</td><td>-</td></tr>
+</tbody></table></div>
+
+<h2 id="known-issues">Known issues and not built yet</h2>
+<ul>
+<li><strong>Adera's own questions</strong> (campaigns to all users with counts only) are phase 2. Today only mini apps show cards.</li>
+<li><strong>Change hints</strong> (a partner telling Adera "my feed changed" so phones fetch sooner) are phase 2.</li>
+<li><strong>Partners cannot see their dropped-card counts</strong>: there is no partner endpoint or developer view. Staff send them.</li>
+<li><strong>No per-card removal:</strong> staff can stop an app or a type, not one card.</li>
+<li><strong>Kill delay:</strong> up to about 30 seconds for active phones (they ask Adera at most every 30 seconds), plus about 15 seconds of settings cache.</li>
+<li><strong>The super app's Activity tab is not built yet</strong>; until it is, test with Bridge Lab.</li>
+</ul>
+
+<div class="pager"><a class="prev" href="runbooks.html"><small>Previous</small>Runbooks</a></div>
+<p class="footer">Adera guides &middot; activities for staff &middot; written 2026-12-13 against the registry-service, user-service and backoffice code; examples are not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

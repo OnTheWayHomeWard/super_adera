@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The reports queue | Activities for staff</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities for staff</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="app-settings.html">An app&#x27;s Activities tab</a></li><li><a href="kill.html">Kill switches</a></li><li><a href="reports.html" class="current">The reports queue</a></li><li><a href="drops.html">Dropped-card counts</a></li><li><a href="runbooks.html">Runbooks</a></li><li><a href="audit-and-errors.html">Audit, errors, known issues</a></li></ul>
+</nav>
+<main>
+<h1>The reports queue</h1>
+<p class="lead">Activity reports (side menu): cards users reported from their Activity tab, each with a copy of the card as the user saw it.</p>
+
+<h2 id="overview">Overview</h2>
+<p>Every card in the super app has a ⋯ menu with <strong>Report this card</strong>. The user picks a reason and may add a note. The phone sends Adera a copy of the card exactly as it was on screen. This copy is the only activity content Adera ever stores. Reports are deleted after <strong>90 days</strong>, whatever their status.</p>
+
+<h2 id="screen">The screen</h2>
+<ul>
+<li><strong>Filters:</strong> status (default <code>OPEN</code>; also <code>DISMISSED</code>, <code>ACTIONED</code>, Any status) and app (any app by default). The filters are in the page address, so you can share a link.</li>
+<li><strong>Columns:</strong> Reported (time), App (links to its Activities tab), Card (title and type), Reason, User's note, Status, Resolved (when and by whom), Staff note, and the actions. Who reported is not shown: staff judge the card, not the user.</li>
+<li><strong>Open a row</strong> to see the card drawn roughly as the user saw it (title, body, options or steps, image link, button, the answer if any, expiry) and the <strong>Card JSON as reported</strong>.</li>
+<li>Newest first, 50 at a time; scroll down to load more.</li>
+</ul>
+
+<h2 id="reasons">Report reasons</h2>
+<div class="table-wrap"><table><thead><tr><th>Reason</th><th>The user said</th><th>Usually</th></tr></thead><tbody>
+<tr><td><code>SPAM</code></td><td>Spam or unwanted</td><td>Advertising or too many cards. Talk to the partner; lower max cards or untick <code>info</code>.</td></tr>
+<tr><td><code>MISLEADING</code></td><td>Misleading or false</td><td>Check the card against the partner's service. Ask the partner to fix it.</td></tr>
+<tr><td><code>OFFENSIVE</code></td><td>Offensive</td><td>If it is, kill the app's activities and contact the partner.</td></tr>
+<tr><td><code>SCAM</code></td><td>Scam, asks for money or personal details</td><td>Treat as urgent: kill first, then investigate.</td></tr>
+<tr><td><code>OTHER</code></td><td>Something else</td><td>Read the note.</td></tr>
+</tbody></table></div>
+
+<h2 id="actions">Actions</h2>
+<div class="table-wrap"><table><thead><tr><th>Button</th><th>Role</th><th>Does</th></tr></thead><tbody>
+<tr><td><strong>Mark actioned</strong></td><td>ADMIN</td><td>Status <code>ACTIONED</code>: you did something (killed the app's activities, asked the partner to fix the card). Optional staff note (3 to 500 characters).</td></tr>
+<tr><td><strong>Dismiss</strong></td><td>ADMIN</td><td>Status <code>DISMISSED</code>: no action needed. Optional staff note.</td></tr>
+<tr><td><strong>Kill this app's activities</strong></td><td>ADMIN</td><td>The app's kill switch, with a reason (see <a href="kill.html">Kill switches</a>). Then mark the report actioned.</td></tr>
+</tbody></table></div>
+<p>Only an <code>OPEN</code> report can be resolved; a resolved one cannot be reopened (<code>409 already_resolved</code>). Several reports about the same card are separate rows; resolve each. Resolving is audited as <code>activities.report_resolve</code>.</p>
+<div class="callout warn"><span class="label">Privacy</span><p>The card copy may contain what the user answered (for example text they typed). Use it only to judge the report. Do not copy it elsewhere.</p></div>
+
+<h2 id="api">API</h2>
+<details class="endpoint" id="ep-reports-list"><summary><span class="method m-get">GET</span><span class="path">/admin/api/v1/activity-reports</span><span class="sum">List reports</span></summary><div class="body">
+<dl class="meta"><dt>Auth</dt><dd>Staff (aal2), any role</dd><dt>Served by</dt><dd>user-service</dd></dl>
+<div class="table-wrap"><table><thead><tr><th>Query</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>status</code></td><td><code>OPEN</code>, <code>DISMISSED</code> or <code>ACTIONED</code>; leave out for all.</td></tr>
+<tr><td><code>appId</code></td><td>Only this app.</td></tr>
+<tr><td><code>cursor</code></td><td>The <code>nextCursor</code> of the previous page.</td></tr>
+</tbody></table></div>
+<p>50 per page, newest first. <code>nextCursor</code> is <code>null</code> on the last page. A wrong <code>status</code>, <code>appId</code> or <code>cursor</code> gives <code>400 validation_failed</code>.</p>
+<pre><code>curl -sS "$GATEWAY/admin/api/v1/activity-reports?status=OPEN" -H "Authorization: Bearer $TOKEN"</code></pre>
+<pre class="out"><code>{
+  "items": [
+    {
+      "id": "1f7d3c2a-9b8e-4d6f-a5c4-3b2a1f0e9d8c",
+      "appId": "8c1d0f5e-2b7a-4f0e-9c1d-0b6c3a7e9f12",
+      "cardId": "promo-77",
+      "reason": "SCAM",
+      "note": "Asks me to send money to a phone number",
+      "card": { "id": "promo-77", "type": "info", "title": "You won 5000 birr!", "expiresAt": "2027-01-18T20:00:00Z" },
+      "status": "OPEN",
+      "resolutionNote": null,
+      "resolvedBy": null,
+      "resolvedAt": null,
+      "createdAt": "2027-01-18T09:01:02.331Z"
+    }
+  ],
+  "nextCursor": null
+}</code></pre>
+</div></details>
+<details class="endpoint" id="ep-reports-resolve"><summary><span class="method m-post">POST</span><span class="path">/admin/api/v1/activity-reports/{id}/resolve</span><span class="sum">Dismiss or mark actioned</span></summary><div class="body">
+<dl class="meta"><dt>Auth</dt><dd>Staff (aal2), ADMIN or SUPER_ADMIN</dd><dt>Served by</dt><dd>user-service</dd></dl>
+<dl class="meta"><dt>Audit</dt><dd><code>activities.report_resolve</code> (meta: <code>appId</code>, <code>reason</code>, <code>status</code>, <code>note</code>)</dd></dl>
+<p>Body: <code>{"status": "DISMISSED" | "ACTIONED", "note": "..." | null}</code>; note at most 500 characters; no other field. Answer: <code>200</code>:</p>
+<pre class="out"><code>{ "id": "1f7d3c2a-9b8e-4d6f-a5c4-3b2a1f0e9d8c", "status": "ACTIONED", "resolutionNote": "killed the app, partner contacted",
+  "resolvedBy": "5d1c0b9a-...", "resolvedAt": "2027-01-18T09:20:41.112Z" }</code></pre>
+<p>Errors: <code>404 not_found</code> (no such report), <code>409 already_resolved</code> (not <code>OPEN</code> any more), <code>400 validation_failed</code>, <code>403 insufficient_role</code> (VIEWER).</p>
+<pre><code>curl -sS -X POST "$GATEWAY/admin/api/v1/activity-reports/$REPORT/resolve" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"status": "ACTIONED", "note": "killed the app, partner contacted"}'</code></pre>
+</div></details>
+
+<div class="pager"><a class="prev" href="kill.html"><small>Previous</small>Kill switches</a><a class="next" href="drops.html"><small>Next</small>Dropped-card counts</a></div>
+<p class="footer">Adera guides &middot; activities for staff &middot; written 2026-12-13 against the registry-service, user-service and backoffice code; examples are not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

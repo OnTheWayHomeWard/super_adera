@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Runbooks | Activities for staff</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities for staff</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="app-settings.html">An app&#x27;s Activities tab</a></li><li><a href="kill.html">Kill switches</a></li><li><a href="reports.html">The reports queue</a></li><li><a href="drops.html">Dropped-card counts</a></li><li><a href="runbooks.html" class="current">Runbooks</a></li><li><a href="audit-and-errors.html">Audit, errors, known issues</a></li></ul>
+</nav>
+<main>
+<h1>Runbooks</h1>
+<p class="lead">Step-by-step for the situations staff meet: a partner shows something bad, switching on a new partner, and "my cards do not show".</p>
+
+<h2 id="bad-card">A partner is showing something bad</h2>
+<p>For example: a scam card asking for money, an offensive message, a fake "your account is blocked" warning. You learn it from a report, a user complaint, social media, or a partner.</p>
+<ol>
+<li><strong>Stop it first.</strong> Apps › the app › Activities › <strong>Kill activities</strong>. Reason: what you saw and where ("SCAM: card 'You won 5000 birr', report 1f7d…"). Phones remove the app's cards at their next refresh, usually within a minute. Do not wait to understand the cause.</li>
+<li><strong>Is it only one kind of card?</strong> If the problem is limited to one type (for example free-text questions asking for personal data) and the rest of the app's cards are fine, you may later unkill and untick that type instead.</li>
+<li><strong>Is it more than one app, or the super app itself?</strong> If several apps show the same bad content, or cards are drawn wrongly for everyone, a SUPER_ADMIN uses <strong>Stop all activities</strong> (Activities, side menu) with a reason.</li>
+<li><strong>Keep the evidence.</strong> Open the report and keep the card JSON (it is deleted after 90 days). If there is no report, ask the user for a screenshot.</li>
+<li><strong>Contact the partner</strong> by the usual channel: what was shown, when, that activities are stopped, and what you need from them (remove the card, explain, fix the cause; check whether their server was compromised).</li>
+<li><strong>Consider the rest of the app.</strong> A scam card may mean the partner's server is compromised: consider pausing the app itself (status), revoking its partner keys, or removing <code>activity.post</code>.</li>
+<li><strong>Resolve the reports</strong> as <code>ACTIONED</code> with a note ("killed, partner contacted").</li>
+<li><strong>Bring it back</strong> only when the partner has fixed it: check the feed yourself (Bridge Lab or a test user), then <strong>Unkill activities</strong> with a reason ("partner removed the card and rotated server credentials").</li>
+</ol>
+<p>Everything is in the audit log with your name: <code>activities.kill</code>, <code>activities.unkill</code>, <code>activities.set</code>, <code>activities.global_kill</code>.</p>
+<div class="callout warn"><span class="label">What staff cannot do</span><p>Staff cannot edit or delete one card, or see a card that nobody reported: cards live on the partner's server and go straight to phones. The only tools are the kill switches, the approved types and the limits.</p></div>
+
+<h2 id="onboard">Switching on a new partner</h2>
+<ol>
+<li>The app exists and is <strong>LIVE</strong>.</li>
+<li>Capabilities tab: grant <code>activity.post</code>, with a purpose.</li>
+<li>Agree with the partner: which types (ask what each is for), how long cards live, how many at once. Start small: <code>maxCards</code> 3, <code>maxHours</code> 24, only the types they need. Approve <code>text</code> only if they need free text.</li>
+<li>Activities tab: enter the feed URL and answer URL (https), tick the types, set the limits, switch "Activities enabled" on, Save.</li>
+<li>Give the partner the "Activities for mini apps" guide and their app id.</li>
+<li>Ask them to pass Bridge Lab's checks and show you a test card on a test phone.</li>
+<li>After a week, look at <strong>Dropped cards</strong>. Many drops: send them the reasons.</li>
+</ol>
+
+<h2 id="not-showing">A partner says "my cards do not show"</h2>
+<ol>
+<li>Activities tab: is the state <strong>On</strong>? Not KILLED, not Off? Is the global kill off?</li>
+<li>Is the yellow "does not have the activity.post capability" warning shown? Grant it.</li>
+<li>Is the app LIVE?</li>
+<li>Are both URLs set, and are they the partner's current addresses?</li>
+<li>Dropped cards: which reason? See <a href="drops.html">Dropped-card counts</a>.</li>
+<li>For one user: did they allow "Post to your Activity" for the app, and open the app in the last 90 days? Is the app among the 20 they opened most recently?</li>
+<li>Cards appear when the user opens the app or the Activity tab, not instantly; activities never send a push.</li>
+</ol>
+
+<h2 id="too-much">A partner's cards annoy users</h2>
+<p>Many <code>SPAM</code> reports, or complaints: lower <code>maxCards</code> (for example to 1), lower <code>maxHours</code>, untick <code>info</code>. Each change is audited and applies at the users' next refresh.</p>
+
+<div class="pager"><a class="prev" href="drops.html"><small>Previous</small>Dropped-card counts</a><a class="next" href="audit-and-errors.html"><small>Next</small>Audit, errors, known issues</a></div>
+<p class="footer">Adera guides &middot; activities for staff &middot; written 2026-12-13 against the registry-service, user-service and backoffice code; examples are not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

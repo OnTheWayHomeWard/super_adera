@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>An app&#x27;s Activities tab | Activities for staff</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities for staff</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="app-settings.html" class="current">An app&#x27;s Activities tab</a></li><li><a href="kill.html">Kill switches</a></li><li><a href="reports.html">The reports queue</a></li><li><a href="drops.html">Dropped-card counts</a></li><li><a href="runbooks.html">Runbooks</a></li><li><a href="audit-and-errors.html">Audit, errors, known issues</a></li></ul>
+</nav>
+<main>
+<h1>An app's Activities tab</h1>
+<p class="lead">Apps › an app › Activities: whether the app may show cards, which types, its limits and its two addresses.</p>
+
+<h2 id="overview">Overview</h2>
+<p>An app has activities <strong>off</strong> until an admin saves settings with "Activities enabled" on. The tab shows, from top to bottom:</p>
+<ol>
+<li>A red banner if the global kill is on (nothing from any app is shown).</li>
+<li>The app's state: <strong>Off</strong> (grey), <strong>On</strong> (green), or <strong>KILLED</strong> (red, with the reason, who and when).</li>
+<li>The <strong>Kill activities</strong> or <strong>Unkill activities</strong> button (see <a href="kill.html">Kill switches</a>).</li>
+<li>A yellow warning if the app does not have the capability <code>activity.post</code>, with a link to the Capabilities tab.</li>
+<li>The settings form.</li>
+<li>Dropped cards of the last 7 days (see <a href="drops.html">Dropped-card counts</a>).</li>
+</ol>
+
+<h2 id="three-switches">Three things must all be yes</h2>
+<div class="table-wrap"><table><thead><tr><th>Switch</th><th>Where</th><th>If no</th></tr></thead><tbody>
+<tr><td>Capability <code>activity.post</code> granted</td><td>Capabilities tab</td><td>No tickets: users see nothing, and the app cannot even ask users for the permission (it gets <code>not_available</code>).</td></tr>
+<tr><td>Activities enabled, not killed</td><td>Activities tab</td><td>No tickets: users see nothing.</td></tr>
+<tr><td>App status LIVE</td><td>App page</td><td>No tickets while paused or suspended.</td></tr>
+</tbody></table></div>
+<p>Then, per user: the user allowed <code>activity.post</code> for the app, and opened the app in the last 90 days. Each phone fetches at most 20 apps, the most recently opened.</p>
+
+<h2 id="fields">The settings form</h2>
+<div class="table-wrap"><table><thead><tr><th>Field</th><th>API name</th><th>Default</th><th>Allowed</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>Activities enabled</td><td><code>enabled</code></td><td>off</td><td>on / off</td><td>The normal on/off. Off: users see none of this app's cards. For an emergency use Kill (it needs a reason and shows in red).</td></tr>
+<tr><td>Approved card types</td><td><code>allowedTypes</code></td><td>none</td><td>any of the 8 types</td><td>Phones drop a card of any other type. Untick one type to stop only that kind of card.</td></tr>
+<tr><td>Max cards</td><td><code>maxCards</code></td><td>3</td><td>1 to 10</td><td>How many of this app's cards one user sees at a time.</td></tr>
+<tr><td>Max hours</td><td><code>maxHours</code></td><td>24</td><td>1 to 720</td><td>How long one card may stay. A card that asks for longer is not shown.</td></tr>
+<tr><td>Min refresh (seconds)</td><td><code>minRefreshSeconds</code></td><td>120</td><td>30 to 3600</td><td>Phones fetch this app's cards at most this often. Higher means less load on the partner, slower updates.</td></tr>
+<tr><td>Max card size (bytes)</td><td><code>maxCardBytes</code></td><td>4096</td><td>512 to 8192</td><td>The largest card JSON phones accept.</td></tr>
+<tr><td>Feed URL</td><td><code>feedUrl</code></td><td>none</td><td>https URL, at most 500 characters</td><td>Where phones fetch a user's cards (GET).</td></tr>
+<tr><td>Answer URL</td><td><code>answerUrl</code></td><td>none</td><td>https URL, at most 500 characters</td><td>Where phones send a user's answer (POST).</td></tr>
+</tbody></table></div>
+<p><strong>URLs:</strong> must start with <code>https://</code>, have a host and no user name or password. <code>http://</code> is accepted only for <code>localhost</code> and <code>127.0.0.1</code> (a partner testing on their own machine), the same rule as an app's entry URL. Empty means none. An app without both URLs shows nothing even when enabled.</p>
+
+<h3 id="types">The card types</h3>
+<div class="table-wrap"><table><thead><tr><th>Type</th><th>What it is</th><th>Risk to consider</th></tr></thead><tbody>
+<tr><td><code>info</code></td><td>A message with an optional button that opens the mini app. Nothing to answer.</td><td>Can be used for advertising. Approve when the partner has news about the user's own use of the app.</td></tr>
+<tr><td><code>yes_no</code></td><td>A question with exactly two answers.</td><td>Low.</td></tr>
+<tr><td><code>choice</code></td><td>Pick one of 2 to 6 buttons.</td><td>Low.</td></tr>
+<tr><td><code>dropdown</code></td><td>Pick one of 2 to 20 options from a list.</td><td>Low.</td></tr>
+<tr><td><code>multi_choice</code></td><td>Tick several of 2 to 10 options.</td><td>Low.</td></tr>
+<tr><td><code>rating</code></td><td>3 to 5 stars, with an optional comment.</td><td>Comments are free text.</td></tr>
+<tr><td><code>text</code></td><td>A short written answer (at most 500 characters).</td><td>Free text: users may type personal data. Approve only when the partner needs it (for example delivery instructions).</td></tr>
+<tr><td><code>status</code></td><td>Progress in 2 to 8 steps, for example an order on its way.</td><td>Low.</td></tr>
+</tbody></table></div>
+
+<h2 id="saving">Saving</h2>
+<p>Press <strong>Save activity settings</strong> (ADMIN or SUPER_ADMIN; other roles see the form read-only). The change is audited as <code>activities.set</code> with all the values now in force. Phones pick it up at their next refresh (within about a minute for active users); Adera's services cache the settings for about 15 seconds.</p>
+<p>Saving does not change the kill switch. A killed app stays killed whatever the form says.</p>
+
+<h2 id="api">The settings API</h2>
+<details class="endpoint" id="ep-get-settings"><summary><span class="method m-get">GET</span><span class="path">/admin/api/v1/apps/{appId}/activity-settings</span><span class="sum">Read an app's activity settings</span></summary><div class="body">
+<dl class="meta"><dt>Auth</dt><dd>Staff session (aal2), any role</dd><dt>Served by</dt><dd>registry-service</dd></dl>
+<p>Returns the saved settings, or the defaults (with <code>updatedAt: null</code>) when none were saved. <code>404 not_found</code> for an unknown app.</p>
+<pre><code>curl -sS "$GATEWAY/admin/api/v1/apps/$APP/activity-settings" -H "Authorization: Bearer $TOKEN"</code></pre>
+<pre class="out"><code>{
+  "appId": "8c1d0f5e-2b7a-4f0e-9c1d-0b6c3a7e9f12",
+  "enabled": true,
+  "allowedTypes": ["yes_no", "dropdown"],
+  "maxCards": 3,
+  "maxHours": 24,
+  "minRefreshSeconds": 120,
+  "maxCardBytes": 4096,
+  "feedUrl": "https://rides.example.et/adera/activities",
+  "answerUrl": "https://rides.example.et/adera/answers",
+  "killed": false,
+  "killReason": null,
+  "killedAt": null,
+  "killedBy": null,
+  "updatedAt": "2027-01-10T08:12:44.120Z"
+}</code></pre>
+</div></details>
+
+<details class="endpoint" id="ep-put-settings"><summary><span class="method m-put">PUT</span><span class="path">/admin/api/v1/apps/{appId}/activity-settings</span><span class="sum">Change an app's activity settings (merge)</span></summary><div class="body">
+<dl class="meta"><dt>Auth</dt><dd>Staff session (aal2), ADMIN or SUPER_ADMIN</dd><dt>Served by</dt><dd>registry-service</dd><dt>Audit</dt><dd><code>activities.set</code>, with the merged values</dd></dl>
+<p><strong>Merge:</strong> send only the fields you change; the others keep their current value. An explicit <code>null</code> puts a field back to its default (<code>enabled</code> off, <code>allowedTypes</code> none, a limit its default, a URL none). Unknown fields and unknown types are refused.</p>
+<pre><code>curl -sS -X PUT "$GATEWAY/admin/api/v1/apps/$APP/activity-settings" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"enabled": true, "allowedTypes": ["yes_no", "dropdown"],
+       "feedUrl": "https://rides.example.et/adera/activities",
+       "answerUrl": "https://rides.example.et/adera/answers"}'</code></pre>
+<p>Answer: <code>200</code> with the settings, as for GET.</p>
+<pre class="out"><code>HTTP/1.1 400 Bad Request
+{ "error": "validation_failed",
+  "fields": { "allowedTypes": "unknown type 'poll' (use info, yes_no, choice, dropdown, multi_choice, rating, text, status)" } }</code></pre>
+<p>Other field messages: <code>"must be a whole number from 1 to 10 (null = 3)"</code>, <code>"must be an https:// URL with a host and no user name or password (http:// only for localhost or 127.0.0.1)"</code>, <code>"max 500 characters"</code>, <code>"unknown field"</code>. <code>403</code> for a VIEWER.</p>
+</div></details>
+
+<div class="pager"><a class="prev" href="index.html"><small>Previous</small>Overview and contents</a><a class="next" href="kill.html"><small>Next</small>Kill switches</a></div>
+<p class="footer">Adera guides &middot; activities for staff &middot; written 2026-12-13 against the registry-service, user-service and backoffice code; examples are not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
