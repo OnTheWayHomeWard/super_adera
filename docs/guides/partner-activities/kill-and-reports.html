@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kill switch and reports | Activities for mini apps</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities for mini apps</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="setup.html">Setup</a></li><li><a href="tickets.html">Checking the ticket</a></li><li><a href="feed.html">Feed endpoint</a></li><li><a href="answers.html">Answer endpoint</a></li><li><a href="cards.html">Card reference</a></li><li><a href="per-user.html">One card for all, or one per user</a></li><li><a href="refused-cards.html">What the app refuses</a></li><li><a href="kill-and-reports.html" class="current">Kill switch and reports</a></li><li><a href="testing.html">Testing with Bridge Lab</a></li><li><a href="faq.html">FAQ</a></li><li><a href="errors.html">Errors</a></li></ul>
+</nav>
+<main>
+<h1>Kill switch and reports</h1>
+<p class="lead">Adera can stop your activities at once, and users can report a card. What happens, what you see, and what to do.</p>
+
+<h2 id="overview">Overview</h2>
+<p>The Activity tab is Adera's screen, shared by many apps. If a card is misleading, offensive or a scam, Adera must be able to remove it from every phone quickly, without waiting for you. Two tools do that: the <strong>kill switch</strong> (staff) and <strong>reports</strong> (users).</p>
+
+<h2 id="kill">The kill switch</h2>
+<div class="table-wrap"><table><thead><tr><th>Level</th><th>Who</th><th>Effect for you</th></tr></thead><tbody>
+<tr><td>Your app</td><td>Adera admins, with a written reason</td><td>Your activities stop. Phones get no new tickets for your app and delete your cards at their next refresh.</td></tr>
+<tr><td>One type of your app</td><td>Adera admins (they untick the type)</td><td>New tickets no longer list that type; phones drop those cards (<code>type_not_allowed</code>).</td></tr>
+<tr><td>All apps</td><td>Adera's super admins only</td><td>The Activity tab is empty on every phone. Used only in an emergency.</td></tr>
+</tbody></table></div>
+<h3 id="kill-timing">How fast</h3>
+<ul>
+<li>A phone asks Adera for its list of sources every time the Adera app comes to the front and every time the Activity tab opens (not more than once per 30 seconds). Your app is no longer in the list, and the phone deletes your cards.</li>
+<li>A phone that already holds a ticket for your app keeps it for up to 10 minutes, but it no longer calls you, because your app is not in its list.</li>
+<li>So, within about a minute for active users, and before anything is shown for users who open the app later.</li>
+</ul>
+<h3 id="kill-you">What you see, and what to do</h3>
+<ul>
+<li>Your feed traffic stops. There is no call or message from Adera to your server.</li>
+<li>Adera staff contact you with the reason. Fix the problem, then ask them to switch activities back on (they write a reason too). Every kill and unkill is recorded in Adera's audit log with the staff member's name.</li>
+<li>Do not change your cards' ids to "get around" a kill: it does not help, because the phone never calls you while you are killed.</li>
+<li>If your app as a whole is paused or suspended in the catalog, your activities stop too.</li>
+</ul>
+
+<h2 id="reports">Reports</h2>
+<p>Every card has a ⋯ menu with <strong>Report</strong>. The user picks a reason and may add a note:</p>
+<div class="table-wrap"><table><thead><tr><th>Reason</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>SPAM</code></td><td>Unwanted, repeated, or not about the app.</td></tr>
+<tr><td><code>MISLEADING</code></td><td>Says something untrue or tricks the user into an action.</td></tr>
+<tr><td><code>OFFENSIVE</code></td><td>Rude, hateful or inappropriate.</td></tr>
+<tr><td><code>SCAM</code></td><td>Tries to get money or personal details dishonestly.</td></tr>
+<tr><td><code>OTHER</code></td><td>Anything else (explained in the note).</td></tr>
+</tbody></table></div>
+<ul>
+<li>The phone sends Adera a copy of the card <strong>as the user saw it</strong>, the reason, and the note. This is the only activity content Adera stores, and it is kept for 90 days.</li>
+<li>The card disappears from that user's phone at once.</li>
+<li>Staff review reports in a queue. They can dismiss a report, or act on it (contact you, untick a type, or kill your activities).</li>
+<li>You are not told about each report automatically. Staff contact you when action is needed.</li>
+</ul>
+
+<h2 id="hide">Users hiding your app's activities</h2>
+<p>The same ⋯ menu has <strong>Hide activities from this app</strong>. It switches off the user's <code>activity.post</code> permission for your app: the phone deletes your cards and stops calling you for that user. The user can switch it back on in your app's menu or in Me › App permissions, and you can ask again later with <code>requestPermission</code> (see <a href="setup.html#step-4">Setup</a>). You are not told; that user's feed calls simply stop.</p>
+
+<h2 id="good-practice">How to stay out of trouble</h2>
+<ul>
+<li>Show cards about the user's own use of your app: their booking, their order, their event. Not advertising for other things.</li>
+<li>Be honest in titles. "Your ride is waiting" must mean a ride is waiting.</li>
+<li>Few cards, short lives. A card the user cannot act on any more should leave your feed.</li>
+<li>Never ask for passwords, card numbers or one-time codes in a <code>text</code> card.</li>
+</ul>
+
+<div class="pager"><a class="prev" href="refused-cards.html"><small>Previous</small>What the app refuses</a><a class="next" href="testing.html"><small>Next</small>Testing with Bridge Lab</a></div>
+<p class="footer">Adera guides &middot; activities for mini apps &middot; written 2026-12-13 against the activities contract and the Bridge Lab reference; examples are protocol examples, not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

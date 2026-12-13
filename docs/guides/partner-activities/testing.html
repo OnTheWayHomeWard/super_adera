@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Testing with Bridge Lab | Activities for mini apps</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities for mini apps</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="setup.html">Setup</a></li><li><a href="tickets.html">Checking the ticket</a></li><li><a href="feed.html">Feed endpoint</a></li><li><a href="answers.html">Answer endpoint</a></li><li><a href="cards.html">Card reference</a></li><li><a href="per-user.html">One card for all, or one per user</a></li><li><a href="refused-cards.html">What the app refuses</a></li><li><a href="kill-and-reports.html">Kill switch and reports</a></li><li><a href="testing.html" class="current">Testing with Bridge Lab</a></li><li><a href="faq.html">FAQ</a></li><li><a href="errors.html">Errors</a></li></ul>
+</nav>
+<main>
+<h1>Testing with Bridge Lab</h1>
+<p class="lead">Bridge Lab is Adera's own test mini app. It has a working feed and answer endpoint, a composer to make cards of every type, and ready-made cards that break each rule. Use it to see what correct looks like, and to check your cards.</p>
+
+<h2 id="overview">Overview</h2>
+<p>Bridge Lab is registered in Adera like any mini app, with activities enabled. Its backend does exactly what your backend must do: it checks the ticket, returns the user's cards with an ETag, answers <code>304</code>, checks answers against what that user was offered, and treats a repeated <code>answerId</code> as the same answer. Every call it receives is logged with the result of each ticket check. Ask Adera staff for its address on the test server.</p>
+<div class="table-wrap"><table><thead><tr><th>Part</th><th>Where</th><th>What for</th></tr></thead><tbody>
+<tr><td>Feed endpoint</td><td><code>GET /adera/activities</code></td><td>The reference feed. Compare its headers and body with yours.</td></tr>
+<tr><td>Answer endpoint</td><td><code>POST /adera/activity-answers</code></td><td>The reference answer endpoint: 200, 409, 410, 422, idempotent <code>answerId</code>.</td></tr>
+<tr><td>Composer</td><td><code>/activities.html</code></td><td>Make cards of all eight types (or one-click samples), choose who gets them (everyone, a list, per-user options), see the feed and answer calls and the stored answers live.</td></tr>
+<tr><td>Rule breakers</td><td>composer, "Rule breakers"</td><td>Cards that break one rule each (unapproved type, expiry too long, too large, too many, invalid fields, expired, HTML in text), each with the drop reason the super app must report.</td></tr>
+<tr><td>Test behaviour</td><td>composer, "Test behaviour"</td><td>Make the feed slow or fail (500, 503), change <code>max-age</code>, make answers fail or be refused (409, 410, 422).</td></tr>
+<tr><td>Reference code</td><td>Adera's repository: <code>bridge-lab/server/activities.js</code>, <code>ticket.js</code>, <code>public/js/activity-cards.js</code></td><td>Node code of the two endpoints, the ticket check and the card checker the super app follows.</td></tr>
+</tbody></table></div>
+<p>On a laptop the composer works on <code>localhost</code> without anything else; on a shared server it asks once for an operator token, which Adera staff give you.</p>
+
+<h2 id="check-cards">Check your cards before you go live</h2>
+<p>Two ways:</p>
+<ul>
+<li><strong>In the composer:</strong> build the same card in "New activity" (type, texts, options, expiry). "Check and create" lists every rule it breaks, with the field and the reason the super app would report. The "Rule breakers" section shows one example of each refused card.</li>
+<li><strong>In code:</strong> run the reference checker on your feed's answer. The file <code>bridge-lab/public/js/activity-cards.js</code> has no dependencies:
+<pre><code>// check-feed.js: node check-feed.js feed.json
+const AC = require("./activity-cards.js");
+const { cards } = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
+const lim = { types: ["yes_no", "dropdown"], maxCards: 3, maxHours: 24, maxCardBytes: 4096 };   // your limits
+const { shown, dropped } = AC.checkFeed(cards, lim, Date.now());
+console.log("shown:", shown.map((c) =&gt; c.id));
+for (const d of dropped) console.log("dropped:", d.id, d.reason, d.problems.map((p) =&gt; p.message).join("; "));</code></pre></li>
+</ul>
+<p>Fix your code until every card passes with your app's limits. The same rules are in <a href="cards.html">Card reference</a> and <a href="refused-cards.html">What the app refuses</a>; the super app's checker is specified from the same function.</p>
+
+<h2 id="check-endpoints">Check your endpoints</h2>
+<p>Call your feed the way the phone does and compare with Bridge Lab's answers:</p>
+<pre><code># A real ticket is short-lived; take one from your own logs while testing on the test server.
+curl -sS -i "https://your.example/adera/activities" \
+  -H "Authorization: Bearer $TICKET" -H "Accept-Language: en"
+# expect: 200, ETag, Cache-Control: private, max-age=N, {"cards": [...]}
+
+curl -sS -i "https://your.example/adera/activities" \
+  -H "Authorization: Bearer $TICKET" -H 'If-None-Match: "&lt;the ETag above&gt;"'
+# expect: 304, no body
+
+curl -sS -i "https://your.example/adera/activities" -H "Authorization: Bearer not-a-ticket"
+# expect: 401 {"error": "invalid_ticket"}
+
+BODY='{"cardId": "timket-2027", "answer": {"value": "yes"}, "answerId": "test-1", "answeredAt": "2027-01-18T10:14:03Z"}'
+curl -sS -i -X POST "https://your.example/adera/answers" -H "Authorization: Bearer $TICKET" -H 'Content-Type: application/json' -d "$BODY"
+curl -sS -i -X POST "https://your.example/adera/answers" -H "Authorization: Bearer $TICKET" -H 'Content-Type: application/json' -d "$BODY"
+# expect: the same 200 twice, one answer stored</code></pre>
+<p>Also check: a ticket for another app (<code>aud</code>), an expired ticket, a launch token instead of a ticket (no <code>scope</code>): all <code>401</code>. A value you did not offer: <code>422</code>. A second answer with a new <code>answerId</code>: <code>409</code>.</p>
+
+<h2 id="end-to-end">End to end with a test phone</h2>
+<ol>
+<li>Ask staff to point your app's feed and answer URLs at your test server and enable activities on the test server.</li>
+<li>On a test phone with the Adera app, open your mini app once (so the user has an id for it), then allow "Post to your Activity".</li>
+<li>Open the Activity tab. Your cards should appear. Answer one; check your database.</li>
+<li>Ask staff to look at your dropped-card counts the next day.</li>
+</ol>
+
+<div class="pager"><a class="prev" href="kill-and-reports.html"><small>Previous</small>Kill switch and reports</a><a class="next" href="faq.html"><small>Next</small>FAQ</a></div>
+<p class="footer">Adera guides &middot; activities for mini apps &middot; written 2026-12-13 against the activities contract and the Bridge Lab reference; examples are protocol examples, not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Card reference | Activities for mini apps</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities for mini apps</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="setup.html">Setup</a></li><li><a href="tickets.html">Checking the ticket</a></li><li><a href="feed.html">Feed endpoint</a></li><li><a href="answers.html">Answer endpoint</a></li><li><a href="cards.html" class="current">Card reference</a></li><li><a href="per-user.html">One card for all, or one per user</a></li><li><a href="refused-cards.html">What the app refuses</a></li><li><a href="kill-and-reports.html">Kill switch and reports</a></li><li><a href="testing.html">Testing with Bridge Lab</a></li><li><a href="faq.html">FAQ</a></li><li><a href="errors.html">Errors</a></li></ul>
+</nav>
+<main>
+<h1>Card reference</h1>
+<p class="lead">Every field of a card, every limit, and all eight types with a JSON example each. The phone checks every rule here; a card that breaks one is not shown.</p>
+
+<h2 id="overview">Overview</h2>
+<p>A card is a JSON object. It has common fields (<code>id</code>, <code>type</code>, <code>title</code>, <code>expiresAt</code>...) and fields that depend on its <code>type</code>. The phone draws it with Adera's own components: you choose the words and the options, Adera chooses the look.</p>
+<div class="table-wrap"><table><thead><tr><th>Type</th><th>What the user sees</th><th>Answer</th></tr></thead><tbody>
+<tr><td><a href="#info"><code>info</code></a></td><td>Title, text, picture, optional button that opens your mini app</td><td>none</td></tr>
+<tr><td><a href="#yes_no"><code>yes_no</code></a></td><td>Two buttons</td><td><code>{"value"}</code></td></tr>
+<tr><td><a href="#choice"><code>choice</code></a></td><td>2 to 6 buttons</td><td><code>{"value"}</code></td></tr>
+<tr><td><a href="#dropdown"><code>dropdown</code></a></td><td>A list to pick from (2 to 20) and a send button</td><td><code>{"value"}</code></td></tr>
+<tr><td><a href="#multi_choice"><code>multi_choice</code></a></td><td>2 to 10 check boxes and a send button</td><td><code>{"values": [...]}</code></td></tr>
+<tr><td><a href="#rating"><code>rating</code></a></td><td>3 to 5 stars, optional comment box</td><td><code>{"stars", "comment"?}</code></td></tr>
+<tr><td><a href="#text"><code>text</code></a></td><td>A text box (up to 500 characters) and a send button</td><td><code>{"text"}</code></td></tr>
+<tr><td><a href="#status"><code>status</code></a></td><td>2 to 8 steps with the current one highlighted, optional button</td><td>none</td></tr>
+</tbody></table></div>
+
+<h2 id="common">Common fields</h2>
+<div class="table-wrap"><table><thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Rules</th></tr></thead><tbody>
+<tr><td><code>id</code></td><td>string</td><td>yes</td><td>1 to 64 characters of <code>A-Z a-z 0-9 _ . : -</code>. Unique within one feed answer. Your own id; the answer comes back with it. A second card with the same id in one feed is dropped.</td></tr>
+<tr><td><code>type</code></td><td>string</td><td>yes</td><td>One of the eight types, <strong>and</strong> in your approved types (the ticket's <code>lim.types</code>).</td></tr>
+<tr><td><code>version</code></td><td>integer</td><td>no</td><td>A whole number, 0 or more. Raise it when you change a card the user may already have on screen (new options, new step). The phone redraws it and sends it back with the answer.</td></tr>
+<tr><td><code>title</code></td><td>text</td><td>yes</td><td>Up to 80 characters.</td></tr>
+<tr><td><code>body</code></td><td>text</td><td>no</td><td>Up to 500 characters.</td></tr>
+<tr><td><code>image</code></td><td>string</td><td>no</td><td>An <code>https://</code> address of a picture, up to 2000 characters. Loaded by the phone (your server sees the user's network address when it loads). JPEG, PNG or WebP; keep it under 200 KB; the phone draws it wide, about 2:1.</td></tr>
+<tr><td><code>expiresAt</code></td><td>time</td><td>yes</td><td>ISO-8601 time. Must be in the future, and at most <code>lim.maxHours</code> hours after the moment the phone fetches the card. After it passes, the phone hides the card even without a new fetch.</td></tr>
+<tr><td><code>answer</code></td><td>object or null</td><td>no</td><td><code>null</code> (or missing) while unanswered; the user's answer when you already have it (then the card is shown as answered). Never set on <code>info</code> or <code>status</code>.</td></tr>
+<tr><td><code>answeredText</code></td><td>text</td><td>no</td><td>Up to 200 characters. A short confirmation shown on the answered card, such as "Booked for 11:00 ✓".</td></tr>
+<tr><td><code>button</code></td><td>object</td><td>no</td><td>Only on <code>info</code> and <code>status</code>. <code>{"label": text up to 30 characters, "path": "/..."}</code>. A tap opens your mini app at <code>path</code>, which must start with one <code>/</code> (not <code>//</code>) and be at most 500 characters. Never another site.</td></tr>
+</tbody></table></div>
+<p>The <strong>whole card</strong>, as compact JSON in UTF-8, must be at most <code>lim.maxCardBytes</code> bytes (default 4096; Amharic letters take 3 bytes each). Fields not listed here are ignored, but they count towards the size.</p>
+
+<h2 id="texts">Texts and languages</h2>
+<p>Every "text" field (title, body, labels, placeholders, <code>answeredText</code>) is either:</p>
+<ul>
+<li>a plain string: <code>"Pick your pickup time"</code>, shown to every user as is; or</li>
+<li>a language map: <code>{"en": "Yes", "am": "አዎ", "om": "Eeyyee"}</code>. Keys only <code>en</code>, <code>am</code>, <code>om</code>; at least one; none empty. The phone shows the user's language, else English, else the first one.</li>
+</ul>
+<p>Not empty (spaces alone count as empty). Lengths count characters, not bytes: <code>"ለጥምቀት"</code> is 5 characters. Plain text only: no HTML, no Markdown. The phone shows <code>&lt;b&gt;</code> as the four characters <code>&lt;b&gt;</code>.</p>
+
+<h2 id="options">Options</h2>
+<p><code>yes_no</code>, <code>choice</code>, <code>dropdown</code> and <code>multi_choice</code> have <code>options</code>: a list of <code>{"value": ..., "label": ...}</code>.</p>
+<ul>
+<li><code>value</code>: 1 to 64 characters of <code>A-Z a-z 0-9 _ . : -</code>, unique in the card. Comes back in the answer.</li>
+<li><code>label</code>: text, up to 60 characters. What the user sees.</li>
+</ul>
+
+<h2 id="types">The eight types</h2>
+
+<h3 id="info"><code>info</code>: news, with an optional button</h3>
+<p>No question. Use it for news ("Your order has shipped"), a reminder, a short notice. A tap on the button opens your mini app at <code>button.path</code>. There is no answer and it is never "answered"; it stays until it expires or leaves your feed.</p>
+<pre><code>{
+  "id": "promo-timket",
+  "type": "info",
+  "title": { "en": "Timket rides are open", "am": "የጥምቀት ጉዞዎች ተከፍተዋል" },
+  "body": { "en": "Book a free ride to Jan Meda on January 19." },
+  "image": "https://rides.example.et/img/timket.jpg",
+  "button": { "label": { "en": "Book now" }, "path": "/timket" },
+  "expiresAt": "2027-01-18T18:00:00Z"
+}</code></pre>
+
+<h3 id="yes_no"><code>yes_no</code>: two buttons</h3>
+<p>Exactly 2 options. You choose the labels ("Yes"/"No", "Coming"/"Not this time").</p>
+<pre><code>{
+  "id": "timket-2027",
+  "type": "yes_no",
+  "title": { "en": "Coming to Timket?", "am": "ለጥምቀት ይመጣሉ?" },
+  "options": [
+    { "value": "yes", "label": { "en": "Yes", "am": "አዎ" } },
+    { "value": "no",  "label": { "en": "No",  "am": "አይ" } }
+  ],
+  "expiresAt": "2027-01-19T06:00:00Z",
+  "answer": null
+}</code></pre>
+<p>Answer: <code>{"value": "yes"}</code>.</p>
+
+<h3 id="choice"><code>choice</code>: one of a few buttons</h3>
+<p>2 to 6 options, shown as buttons. One tap answers.</p>
+<pre><code>{
+  "id": "seat-881",
+  "type": "choice",
+  "title": "Where do you want to sit?",
+  "options": [
+    { "value": "front", "label": "Front" },
+    { "value": "back",  "label": "Back" },
+    { "value": "any",   "label": "No preference" }
+  ],
+  "expiresAt": "2027-01-18T20:00:00Z"
+}</code></pre>
+<p>Answer: <code>{"value": "back"}</code>.</p>
+
+<h3 id="dropdown"><code>dropdown</code>: pick one from a list</h3>
+<p>2 to 20 options in a list, then a send button. Optional <code>placeholder</code> (text shown before a choice, up to 60 characters) and <code>submitLabel</code> (the send button's text, up to 60 characters; default "Send").</p>
+<pre><code>{
+  "id": "pickup-881",
+  "type": "dropdown",
+  "version": 3,
+  "title": { "en": "Pick your pickup time" },
+  "options": [
+    { "value": "09", "label": "9:00" },
+    { "value": "11", "label": "11:00" },
+    { "value": "14", "label": "14:00" }
+  ],
+  "placeholder": { "en": "Choose a time" },
+  "submitLabel": { "en": "Book" },
+  "expiresAt": "2027-01-18T20:00:00Z",
+  "answer": null
+}</code></pre>
+<p>Answer: <code>{"value": "11"}</code>.</p>
+
+<h3 id="multi_choice"><code>multi_choice</code>: pick several</h3>
+<p>2 to 10 options as check boxes, then a send button. <code>min</code>: the fewest the user must pick (whole number, at least 1, default 1). <code>max</code>: the most (from <code>min</code> to the number of options, default all).</p>
+<pre><code>{
+  "id": "extras-4471",
+  "type": "multi_choice",
+  "title": "Add to your order?",
+  "options": [
+    { "value": "tea",   "label": "Tea" },
+    { "value": "cake",  "label": "Cake" },
+    { "value": "bread", "label": "Bread" }
+  ],
+  "min": 1,
+  "max": 2,
+  "expiresAt": "2027-01-18T12:00:00Z"
+}</code></pre>
+<p>Answer: <code>{"values": ["tea", "cake"]}</code>.</p>
+
+<h3 id="rating"><code>rating</code>: stars, with an optional comment</h3>
+<p><code>stars</code>: 3, 4 or 5 (default 5). <code>comment</code> (optional): <code>{"enabled": true|false, "placeholder"?: text up to 60, "maxLength"?: 1 to 500, default 500}</code>.</p>
+<pre><code>{
+  "id": "rate-ride-5521",
+  "type": "rating",
+  "title": { "en": "How was your ride with Abebe?" },
+  "stars": 5,
+  "comment": { "enabled": true, "placeholder": { "en": "Anything to add? (optional)" }, "maxLength": 300 },
+  "expiresAt": "2027-01-19T10:00:00Z"
+}</code></pre>
+<p>Answer: <code>{"stars": 4}</code> or <code>{"stars": 4, "comment": "Fast, friendly driver"}</code>. <code>stars</code> is 1 to the card's <code>stars</code>.</p>
+
+<h3 id="text"><code>text</code>: a short written answer</h3>
+<p><code>maxLength</code> is <strong>required</strong>: 1 to 500. <code>placeholder</code> optional (up to 60 characters).</p>
+<pre><code>{
+  "id": "gate-881",
+  "type": "text",
+  "title": "Where should the driver wait?",
+  "placeholder": "For example: gate 2, blue door",
+  "maxLength": 120,
+  "expiresAt": "2027-01-18T09:00:00Z"
+}</code></pre>
+<p>Answer: <code>{"text": "Gate 2, blue door"}</code>. Never empty.</p>
+<div class="callout warn"><span class="label">Free text</span><p>People write names, phone numbers and worse in text boxes. Ask for text only when you need it, store it like any other personal data, and escape it wherever you show it.</p></div>
+
+<h3 id="status"><code>status</code>: where something is now</h3>
+<p><code>steps</code>: 2 to 8 objects <code>{"label": text up to 60}</code>. <code>current</code>: the index of the current step, from 0 (the first step) to the number of steps minus 1. Optional <code>button</code>. No answer. You move it forward by returning a new <code>current</code> (and a higher <code>version</code>); the phone shows the new step at its next fetch.</p>
+<pre><code>{
+  "id": "order-4471",
+  "type": "status",
+  "version": 2,
+  "title": { "en": "Your order from Habesha Kitchen" },
+  "steps": [
+    { "label": { "en": "Received" } },
+    { "label": { "en": "Cooking" } },
+    { "label": { "en": "On the way" } },
+    { "label": { "en": "Delivered" } }
+  ],
+  "current": 2,
+  "button": { "label": { "en": "Track" }, "path": "/orders/4471" },
+  "expiresAt": "2027-01-18T14:00:00Z"
+}</code></pre>
+<div class="callout"><span class="label">Updates are not live</span><p>The phone fetches when the user opens Adera or the Activity tab, at most every <code>minRefreshSeconds</code>. A status card is right "the next time the user looks", not every second. For a live map, use your mini app.</p></div>
+
+<h2 id="limits">All limits in one table</h2>
+<div class="table-wrap"><table><thead><tr><th>What</th><th>Limit</th><th>Refused as</th></tr></thead><tbody>
+<tr><td><code>type</code></td><td>one of the eight, in <code>lim.types</code></td><td><code>type_not_allowed</code></td></tr>
+<tr><td><code>expiresAt</code></td><td>required, in the future</td><td><code>invalid_card</code> if missing or not a time; hidden silently if already past</td></tr>
+<tr><td><code>expiresAt</code></td><td>at most now + <code>lim.maxHours</code></td><td><code>expiry_too_long</code></td></tr>
+<tr><td>whole card</td><td>at most <code>lim.maxCardBytes</code> bytes of JSON</td><td><code>too_large</code></td></tr>
+<tr><td>cards per feed</td><td>the first <code>lim.maxCards</code> valid ones are shown</td><td><code>over_max_cards</code></td></tr>
+<tr><td><code>id</code>, option <code>value</code></td><td>1 to 64 of <code>A-Z a-z 0-9 _ . : -</code>, unique</td><td><code>invalid_card</code></td></tr>
+<tr><td><code>version</code></td><td>whole number, 0 or more</td><td><code>invalid_card</code></td></tr>
+<tr><td><code>title</code></td><td>required, 1 to 80 characters</td><td><code>invalid_card</code></td></tr>
+<tr><td><code>body</code></td><td>up to 500 characters</td><td><code>invalid_card</code></td></tr>
+<tr><td><code>answeredText</code></td><td>up to 200 characters</td><td><code>invalid_card</code></td></tr>
+<tr><td>option <code>label</code>, <code>placeholder</code>, <code>submitLabel</code>, step <code>label</code>, comment <code>placeholder</code></td><td>up to 60 characters</td><td><code>invalid_card</code></td></tr>
+<tr><td><code>button.label</code></td><td>up to 30 characters</td><td><code>invalid_card</code></td></tr>
+<tr><td><code>button.path</code></td><td>starts with one <code>/</code>, up to 500 characters; only on <code>info</code> and <code>status</code></td><td><code>invalid_card</code></td></tr>
+<tr><td><code>image</code></td><td><code>https://</code>, up to 2000 characters</td><td><code>invalid_card</code></td></tr>
+<tr><td>options</td><td><code>yes_no</code> 2, <code>choice</code> 2 to 6, <code>dropdown</code> 2 to 20, <code>multi_choice</code> 2 to 10</td><td><code>invalid_card</code></td></tr>
+<tr><td><code>multi_choice</code> <code>min</code>, <code>max</code></td><td>1 ≤ min ≤ max ≤ number of options</td><td><code>invalid_card</code></td></tr>
+<tr><td><code>rating</code> <code>stars</code></td><td>3, 4 or 5</td><td><code>invalid_card</code></td></tr>
+<tr><td><code>rating</code> <code>comment.maxLength</code>, <code>text</code> <code>maxLength</code></td><td>1 to 500 (<code>text</code>: required)</td><td><code>invalid_card</code></td></tr>
+<tr><td><code>status</code> <code>steps</code>, <code>current</code></td><td>2 to 8 steps; 0 ≤ current &lt; steps</td><td><code>invalid_card</code></td></tr>
+<tr><td><code>answer</code></td><td>null or an object; never on <code>info</code>, <code>status</code></td><td><code>invalid_card</code></td></tr>
+</tbody></table></div>
+<p>If a card breaks several rules, it is counted once, under the first reason in this order: <code>type_not_allowed</code>, <code>expiry_too_long</code>, <code>too_large</code>, <code>invalid_card</code>. Details on <a href="refused-cards.html">What the app refuses</a>.</p>
+
+<div class="pager"><a class="prev" href="answers.html"><small>Previous</small>Answer endpoint</a><a class="next" href="per-user.html"><small>Next</small>One card for all, or one per user</a></div>
+<p class="footer">Adera guides &middot; activities for mini apps &middot; written 2026-12-13 against the activities contract and the Bridge Lab reference; examples are protocol examples, not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

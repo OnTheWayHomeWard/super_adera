@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Checking the ticket | Activities for mini apps</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities for mini apps</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="setup.html">Setup</a></li><li><a href="tickets.html" class="current">Checking the ticket</a></li><li><a href="feed.html">Feed endpoint</a></li><li><a href="answers.html">Answer endpoint</a></li><li><a href="cards.html">Card reference</a></li><li><a href="per-user.html">One card for all, or one per user</a></li><li><a href="refused-cards.html">What the app refuses</a></li><li><a href="kill-and-reports.html">Kill switch and reports</a></li><li><a href="testing.html">Testing with Bridge Lab</a></li><li><a href="faq.html">FAQ</a></li><li><a href="errors.html">Errors</a></li></ul>
+</nav>
+<main>
+<h1>Checking the ticket</h1>
+<p class="lead">Every call to your feed and answer endpoints carries a ticket from Adera. Check it on every call, offline, with Adera's public key. Then its <code>sub</code> is the user.</p>
+
+<h2 id="overview">Overview</h2>
+<p>The phone sends the ticket in the <code>Authorization</code> header:</p>
+<pre><code>Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Ii4uLiJ9.eyJpc3MiOiJhZGVyYSIs...</code></pre>
+<p>The ticket is a <strong>JSON Web Token</strong> (JWT): three base64url parts separated by dots (header, claims, signature). Adera signs it with its private key (RS256: an RSA signature over a SHA-256 hash). You check the signature with Adera's <strong>public</strong> key, which anyone can download. You do not call Adera to check a ticket, so checking costs you no network trip once the keys are cached.</p>
+<div class="callout why"><span class="label">Why a ticket</span><p>Your endpoints are on the open internet. Without the ticket anyone could ask your feed for any user's cards, or send answers in their name. The ticket proves that Adera, which knows who is signed in on the phone, sent this request for this user and this app, in the last 10 minutes.</p></div>
+
+<h2 id="claims">What is inside</h2>
+<pre><code>// header
+{ "alg": "RS256", "typ": "JWT", "kid": "&lt;Adera's key id&gt;" }
+
+// claims
+{
+  "iss": "adera",
+  "aud": "8c1d0f5e-2b7a-4f0e-9c1d-0b6c3a7e9f12",
+  "sub": "u_p_a77cb65c9b1b3057f9b66260f9142a30",
+  "scope": "activity",
+  "lang": "am",
+  "lim": { "types": ["yes_no", "dropdown"], "maxCards": 3, "maxHours": 24, "maxCardBytes": 4096 },
+  "iat": 1799830800,
+  "exp": 1799831400,
+  "jti": "5b0f8a52-6a0e-4d3c-9d6e-1f2a3b4c5d6e"
+}</code></pre>
+<div class="table-wrap"><table><thead><tr><th>Claim</th><th>Meaning</th><th>What you do with it</th></tr></thead><tbody>
+<tr><td><code>alg</code> (header)</td><td>Signature algorithm. Always <code>RS256</code>.</td><td>Refuse any other value. Never accept <code>none</code> or <code>HS256</code>.</td></tr>
+<tr><td><code>kid</code> (header)</td><td>Which of Adera's keys signed it.</td><td>Pick that key from the key set (below).</td></tr>
+<tr><td><code>iss</code></td><td>Issuer: who made the ticket. Always <code>"adera"</code> (the same as the launch token).</td><td>Must equal <code>"adera"</code>.</td></tr>
+<tr><td><code>aud</code></td><td>Audience: the app the ticket is for. Your app id.</td><td>Must equal your own app id. A ticket for another app is useless to you, and yours is useless to it.</td></tr>
+<tr><td><code>sub</code></td><td>Subject: the user's alias in your app (<code>u_p_...</code>).</td><td>This is the user. The same id you get in the launch token when the user opens your mini app.</td></tr>
+<tr><td><code>scope</code></td><td>What the ticket may be used for. Always <code>"activity"</code>.</td><td>Must equal <code>"activity"</code>. A launch token (which has no such scope) must not open your feed.</td></tr>
+<tr><td><code>lang</code></td><td>The user's language: <code>en</code>, <code>am</code> or <code>om</code>.</td><td>Use it if you write cards in one language only. If you send language maps, the phone picks.</td></tr>
+<tr><td><code>lim</code></td><td>Your limits now: <code>types</code>, <code>maxCards</code>, <code>maxHours</code>, <code>maxCardBytes</code>.</td><td>Build cards inside these limits. They change when staff change your settings.</td></tr>
+<tr><td><code>iat</code></td><td>Issued at, in seconds since 1970 (UTC).</td><td>For logs.</td></tr>
+<tr><td><code>exp</code></td><td>Expires at, in seconds. Always <code>iat + 600</code> (10 minutes).</td><td>Refuse when <code>exp</code> has passed, allowing 60 seconds for clock differences.</td></tr>
+<tr><td><code>jti</code></td><td>A unique id of this ticket.</td><td>For logs. The phone reuses one ticket for many calls during its 10 minutes, so do <strong>not</strong> refuse a repeated <code>jti</code>.</td></tr>
+</tbody></table></div>
+<p>There are no other claims. In particular there is no phone number, name or Adera user id.</p>
+
+<h2 id="checks">The checks, in order</h2>
+<ol>
+<li>The header is <code>Authorization: Bearer &lt;token&gt;</code> and the token has three parts.</li>
+<li>The header's <code>alg</code> is <code>RS256</code>.</li>
+<li>The key named by <code>kid</code> is in Adera's key set (refresh the set once if it is not).</li>
+<li>The signature is valid with that key.</li>
+<li><code>iss</code> is <code>"adera"</code>.</li>
+<li><code>aud</code> is your app id.</li>
+<li><code>scope</code> is <code>"activity"</code>.</li>
+<li><code>exp</code> is later than now minus 60 seconds.</li>
+<li><code>sub</code> is present.</li>
+</ol>
+<p>If any check fails, answer <code>401</code> with <code>{"error": "invalid_ticket"}</code> and do nothing else.</p>
+
+<h2 id="jwks">Adera's public keys</h2>
+<p><span class="method m-get">GET</span> <code>$ADERA_BASE/.well-known/jwks.json</code> (no sign-in). It returns a JWK Set:</p>
+<pre><code>{
+  "keys": [
+    { "kty": "RSA", "use": "sig", "alg": "RS256", "kid": "&lt;key id&gt;", "n": "&lt;modulus, base64url&gt;", "e": "AQAB" }
+  ]
+}</code></pre>
+<p>This is the same key set that signs launch tokens and Adera's answers to partner API calls, so if you already check launch tokens you can reuse that code: only the <code>scope</code> check and the absence of <code>env</code> differ.</p>
+<ul>
+<li><strong>Cache it</strong> for 1 hour. Do not fetch it for every request: the gateway limits this address to 120 calls a minute per address.</li>
+<li><strong>Refresh it on an unknown <code>kid</code></strong>, at most once every 30 seconds (so a stream of junk tickets cannot make you fetch it in a loop).</li>
+<li><strong>Key rotation.</strong> When Adera changes keys, the new key is published in the set before it is used, and the old key stays in the set until every ticket signed with it has expired. With "cache 1 hour, refresh on unknown <code>kid</code>" you never miss a rotation and never refuse a good ticket.</li>
+</ul>
+
+<h2 id="node-jose">Node.js with the jose library</h2>
+<p><code>npm install jose</code> (version 5 or later). <code>createRemoteJWKSet</code> caches the keys and refetches on an unknown <code>kid</code>.</p>
+<pre><code>// ticket.mjs
+import { createRemoteJWKSet, jwtVerify } from "jose";
+
+const ADERA_BASE = process.env.ADERA_BASE;     // for example https://api.adera.et
+const APP_ID = process.env.ADERA_APP_ID;       // your app id (a UUID)
+
+const jwks = createRemoteJWKSet(new URL(ADERA_BASE + "/.well-known/jwks.json"), {
+  cacheMaxAge: 60 * 60 * 1000,     // keep keys 1 hour
+  cooldownDuration: 30 * 1000,     // refetch on an unknown kid at most every 30 s
+  timeoutDuration: 3000,
+});
+
+export class TicketError extends Error {}
+
+/** Returns { alias, lang, lim } or throws TicketError. */
+export async function checkTicket(authorization) {
+  const m = /^Bearer (\S+)$/.exec(authorization || "");
+  if (!m) throw new TicketError("no ticket");
+  let payload;
+  try {
+    ({ payload } = await jwtVerify(m[1], jwks, {
+      algorithms: ["RS256"],
+      issuer: "adera",
+      audience: APP_ID,
+      clockTolerance: 60,
+      requiredClaims: ["sub", "exp", "iat"],
+    }));
+  } catch (e) {
+    throw new TicketError(e.code || e.message);
+  }
+  if (payload.scope !== "activity") throw new TicketError("wrong scope");
+  return { alias: payload.sub, lang: payload.lang || "en", lim: payload.lim };
+}
+
+// Express use:
+//   const user = await checkTicket(req.headers.authorization)
+//   on TicketError: res.status(401).json({ error: "invalid_ticket" })</code></pre>
+
+<h2 id="node-crypto">Node.js without any library (node:crypto)</h2>
+<p>Node 18 or later (it has <code>fetch</code> and reads JWK keys). Every check is written out, so this is also a good way to see what a JWT library does for you.</p>
+<pre><code>// ticket-plain.js
+"use strict";
+const crypto = require("node:crypto");
+
+const ADERA_BASE = process.env.ADERA_BASE;
+const APP_ID = process.env.ADERA_APP_ID;
+const SKEW = 60;                 // seconds allowed for clock differences
+const KEYS_TTL = 3600 * 1000;    // cache the key set 1 hour
+const REFETCH_GAP = 30 * 1000;   // at most one refetch per 30 s for unknown key ids
+
+let keys = new Map();
+let loadedAt = 0;
+let lastFetch = 0;
+
+async function loadKeys() {
+  lastFetch = Date.now();
+  const res = await fetch(ADERA_BASE + "/.well-known/jwks.json", { signal: AbortSignal.timeout(3000) });
+  if (!res.ok) throw new Error("JWKS answered " + res.status);
+  const body = await res.json();
+  const next = new Map();
+  for (const jwk of body.keys || []) {
+    if (jwk.kty === "RSA" &amp;&amp; jwk.kid) next.set(jwk.kid, crypto.createPublicKey({ key: jwk, format: "jwk" }));
+  }
+  keys = next;
+  loadedAt = Date.now();
+}
+
+async function keyFor(kid) {
+  const stale = Date.now() - loadedAt &gt; KEYS_TTL;
+  if ((stale || !keys.has(kid)) &amp;&amp; Date.now() - lastFetch &gt; REFETCH_GAP) await loadKeys();
+  return keys.get(kid);
+}
+
+function part(s) {
+  const v = JSON.parse(Buffer.from(s, "base64url").toString("utf8"));
+  if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("not an object");
+  return v;
+}
+
+class TicketError extends Error {}
+
+/** Returns { alias, lang, lim } or throws TicketError. */
+async function checkTicket(authorization) {
+  const m = /^Bearer ([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(authorization || "");
+  if (!m) throw new TicketError("no ticket");
+  const [, h, c, s] = m;
+  let header, claims;
+  try { header = part(h); claims = part(c); } catch { throw new TicketError("bad format"); }
+
+  if (header.alg !== "RS256") throw new TicketError("alg must be RS256");
+  const key = await keyFor(header.kid);
+  if (!key) throw new TicketError("unknown kid");
+  const ok = crypto.verify("RSA-SHA256", Buffer.from(h + "." + c, "ascii"), key, Buffer.from(s, "base64url"));
+  if (!ok) throw new TicketError("bad signature");
+
+  const now = Math.floor(Date.now() / 1000);
+  const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+  if (claims.iss !== "adera") throw new TicketError("wrong iss");
+  if (!aud.includes(APP_ID)) throw new TicketError("ticket is for another app");
+  if (claims.scope !== "activity") throw new TicketError("wrong scope");
+  if (typeof claims.exp !== "number" || claims.exp + SKEW &lt; now) throw new TicketError("expired");
+  if (typeof claims.iat === "number" &amp;&amp; claims.iat - SKEW &gt; now) throw new TicketError("issued in the future");
+  if (typeof claims.sub !== "string" || !claims.sub) throw new TicketError("no sub");
+
+  return { alias: claims.sub, lang: claims.lang || "en", lim: claims.lim };
+}
+
+module.exports = { checkTicket, TicketError };</code></pre>
+
+<h2 id="java">Java (Nimbus JOSE + JWT)</h2>
+<p>Add <code>com.nimbusds:nimbus-jose-jwt</code> (version 9.37 or later). Create the processor once and reuse it: it caches the keys and refetches on an unknown <code>kid</code>, rate-limited.</p>
+<pre><code>import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.jwk.source.JWKSource;
+import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
+import com.nimbusds.jose.proc.JWSVerificationKeySelector;
+import com.nimbusds.jose.proc.SecurityContext;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.proc.DefaultJWTClaimsVerifier;
+import com.nimbusds.jwt.proc.DefaultJWTProcessor;
+
+import java.net.URI;
+import java.util.Map;
+import java.util.Set;
+
+public final class AderaTicket {
+
+    public record User(String alias, String lang, Map&lt;String, Object&gt; lim) {}
+
+    public static final class TicketException extends Exception {
+        public TicketException(String m, Throwable cause) { super(m, cause); }
+    }
+
+    private final DefaultJWTProcessor&lt;SecurityContext&gt; processor = new DefaultJWTProcessor&lt;&gt;();
+
+    public AderaTicket(String aderaBase, String appId) throws Exception {
+        JWKSource&lt;SecurityContext&gt; keys = JWKSourceBuilder
+                .create(URI.create(aderaBase + "/.well-known/jwks.json").toURL())
+                .cache(60 * 60 * 1000L, 3_000L)   // keep keys 1 hour, 3 s to refresh
+                .rateLimited(30_000L)              // refetch on an unknown kid at most every 30 s
+                .build();
+        processor.setJWSKeySelector(new JWSVerificationKeySelector&lt;&gt;(JWSAlgorithm.RS256, keys));
+
+        DefaultJWTClaimsVerifier&lt;SecurityContext&gt; claims = new DefaultJWTClaimsVerifier&lt;&gt;(
+                appId,                                                     // aud must contain our app id
+                new JWTClaimsSet.Builder().issuer("adera").claim("scope", "activity").build(),
+                Set.of("sub", "exp", "iat"));
+        claims.setMaxClockSkew(60);
+        processor.setJWTClaimsSetVerifier(claims);
+    }
+
+    /** Checks "Authorization: Bearer ..." and returns the user, or throws. */
+    @SuppressWarnings("unchecked")
+    public User check(String authorization) throws TicketException {
+        if (authorization == null || !authorization.startsWith("Bearer ")) {
+            throw new TicketException("no ticket", null);
+        }
+        try {
+            JWTClaimsSet c = processor.process(authorization.substring(7).trim(), null);
+            String lang = c.getStringClaim("lang");
+            return new User(c.getSubject(), lang == null ? "en" : lang, (Map&lt;String, Object&gt;) c.getClaim("lim"));
+        } catch (Exception e) {
+            throw new TicketException(e.getMessage(), e);
+        }
+    }
+}
+
+// Use: on TicketException answer 401 {"error":"invalid_ticket"}.</code></pre>
+
+<h2 id="python">Python (PyJWT)</h2>
+<p><code>pip install "pyjwt[crypto]"</code> (version 2.8 or later). <code>PyJWKClient</code> caches the key set and fetches it again when a <code>kid</code> is unknown.</p>
+<pre><code># ticket.py
+import os
+import jwt
+from jwt import PyJWKClient
+
+ADERA_BASE = os.environ["ADERA_BASE"]      # for example https://api.adera.et
+APP_ID = os.environ["ADERA_APP_ID"]        # your app id (a UUID)
+
+_jwks = PyJWKClient(ADERA_BASE + "/.well-known/jwks.json",
+                    cache_jwk_set=True, lifespan=3600, timeout=3)
+
+
+class TicketError(Exception):
+    pass
+
+
+def check_ticket(authorization: str | None) -&gt; dict:
+    """Returns {"alias", "lang", "lim"} or raises TicketError."""
+    if not authorization or not authorization.startswith("Bearer "):
+        raise TicketError("no ticket")
+    token = authorization[7:].strip()
+    try:
+        key = _jwks.get_signing_key_from_jwt(token)
+        claims = jwt.decode(
+            token, key.key,
+            algorithms=["RS256"],
+            issuer="adera",
+            audience=APP_ID,
+            leeway=60,
+            options={"require": ["exp", "iat", "sub", "iss", "aud"]},
+        )
+    except Exception as e:  # jwt.PyJWTError, network errors
+        raise TicketError(str(e)) from e
+    if claims.get("scope") != "activity":
+        raise TicketError("wrong scope")
+    return {"alias": claims["sub"], "lang": claims.get("lang", "en"), "lim": claims.get("lim", {})}
+
+# Flask use:
+#   try: user = check_ticket(request.headers.get("Authorization"))
+#   except TicketError: return {"error": "invalid_ticket"}, 401</code></pre>
+
+<h2 id="gotchas">Things to get right</h2>
+<ul>
+<li><strong>Check on every call</strong>, also on the answer endpoint. The ticket of the answer call is what tells you who answered.</li>
+<li><strong>Use <code>sub</code>, not a value from the body</strong>, as the user. The body never carries a user id.</li>
+<li><strong>A ticket can be up to 10 minutes old.</strong> If staff stop your activities, a phone that already has a ticket could still call you for a few minutes. That is expected; phones stop calling at their next refresh.</li>
+<li><strong>Clocks.</strong> Keep your server's clock synchronised (NTP). The 60-second allowance covers small differences only.</li>
+<li><strong>Do not log the whole ticket.</strong> Log <code>jti</code> and <code>sub</code> if you need them.</li>
+</ul>
+
+<div class="pager"><a class="prev" href="setup.html"><small>Previous</small>Setup</a><a class="next" href="feed.html"><small>Next</small>Feed endpoint</a></div>
+<p class="footer">Adera guides &middot; activities for mini apps &middot; written 2026-12-13 against the activities contract and the Bridge Lab reference; examples are protocol examples, not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

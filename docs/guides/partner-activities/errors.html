@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Errors | Activities for mini apps</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities for mini apps</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="setup.html">Setup</a></li><li><a href="tickets.html">Checking the ticket</a></li><li><a href="feed.html">Feed endpoint</a></li><li><a href="answers.html">Answer endpoint</a></li><li><a href="cards.html">Card reference</a></li><li><a href="per-user.html">One card for all, or one per user</a></li><li><a href="refused-cards.html">What the app refuses</a></li><li><a href="kill-and-reports.html">Kill switch and reports</a></li><li><a href="testing.html">Testing with Bridge Lab</a></li><li><a href="faq.html">FAQ</a></li><li><a href="errors.html" class="current">Errors</a></li></ul>
+</nav>
+<main>
+<h1>Errors</h1>
+<p class="lead">Every status code your endpoints should return, and what the phone does with each.</p>
+
+<h2 id="overview">Overview</h2>
+<p>The phone reads the HTTP status. The body <code>{"error": "code"}</code> is for your own logs and for Bridge Lab; you may add a <code>"message"</code> for people. The phone never shows your error text to the user.</p>
+
+<h2 id="feed">Feed endpoint (<code>GET {feedUrl}</code>)</h2>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th>Body</th><th>When</th><th>The phone</th></tr></thead><tbody>
+<tr><td><code>200</code></td><td><code>{"cards": [...]}</code></td><td>Normal answer (the list may be empty).</td><td>Checks each card, replaces its copy of your cards.</td></tr>
+<tr><td><code>304</code></td><td>none</td><td><code>If-None-Match</code> equals your current ETag.</td><td>Keeps its copy; waits <code>max-age</code> again.</td></tr>
+<tr><td><code>401</code></td><td><code>{"error": "invalid_ticket"}</code></td><td>The ticket fails a check.</td><td>Gets a fresh ticket and tries once more at the next refresh. Not counted.</td></tr>
+<tr><td>any other, or no answer</td><td>any</td><td>Your server fails, is slow (over 1.5 s), or returns something that is not <code>{"cards": [...]}</code>.</td><td>Keeps its copy; counted as <code>feed_error</code> or <code>feed_timeout</code>.</td></tr>
+</tbody></table></div>
+
+<h2 id="answer">Answer endpoint (<code>POST {answerUrl}</code>)</h2>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th>Body</th><th>When</th><th>The phone</th></tr></thead><tbody>
+<tr><td><code>200</code></td><td><code>{"card": {...}}</code></td><td>Saved, or a repeated <code>answerId</code>.</td><td>Shows the returned card.</td></tr>
+<tr><td><code>400</code></td><td><code>{"error": "bad_request"}</code></td><td>The body is not a JSON object.</td><td>Drops the answer, refetches your feed.</td></tr>
+<tr><td><code>401</code></td><td><code>{"error": "invalid_ticket"}</code></td><td>The ticket fails a check.</td><td>Gets a fresh ticket, sends again with the same <code>answerId</code>.</td></tr>
+<tr><td><code>409</code></td><td><code>{"error": "already_answered"}</code> (optionally with <code>"card"</code>)</td><td>This user answered this card before with another <code>answerId</code>, or the <code>answerId</code> belongs to another answer.</td><td>Refetches your feed, shows what it says now.</td></tr>
+<tr><td><code>410</code></td><td><code>{"error": "expired"}</code></td><td>The card expired, was closed, or is unknown to you.</td><td>Removes the card, refetches your feed.</td></tr>
+<tr><td><code>422</code></td><td><code>{"error": "invalid_answer"}</code></td><td>The answer does not fit the card offered to this user.</td><td>Refetches your feed, shows the current card.</td></tr>
+<tr><td><code>5xx</code>, timeout, no network</td><td>any</td><td>Your server could not save it.</td><td>Keeps the answer, retries later with the same <code>answerId</code> until the card expires.</td></tr>
+</tbody></table></div>
+
+<h2 id="ticket-reasons">Why a ticket fails (for your logs)</h2>
+<div class="table-wrap"><table><thead><tr><th>Check</th><th>Typical cause</th></tr></thead><tbody>
+<tr><td>no <code>Authorization: Bearer</code></td><td>A request that did not come from the Adera app.</td></tr>
+<tr><td><code>alg</code> not RS256</td><td>A forged token.</td></tr>
+<tr><td>unknown <code>kid</code></td><td>Your key cache is old and refetching failed, or a forged token.</td></tr>
+<tr><td>bad signature</td><td>A forged or changed token.</td></tr>
+<tr><td><code>iss</code> not <code>"adera"</code></td><td>A token from somewhere else.</td></tr>
+<tr><td><code>aud</code> not your app id</td><td>A ticket for another app, or your <code>ADERA_APP_ID</code> setting is wrong.</td></tr>
+<tr><td><code>scope</code> not <code>"activity"</code></td><td>A launch token used as a ticket.</td></tr>
+<tr><td>expired</td><td>Your server's clock is wrong, or an old ticket was replayed.</td></tr>
+</tbody></table></div>
+
+<h2 id="drop-reasons">Drop reasons (counted by the phone)</h2>
+<div class="table-wrap"><table><thead><tr><th>Reason</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>type_not_allowed</code></td><td>Card type not approved for your app.</td></tr>
+<tr><td><code>expiry_too_long</code></td><td><code>expiresAt</code> later than now + <code>maxHours</code>.</td></tr>
+<tr><td><code>too_large</code></td><td>Card JSON bigger than <code>maxCardBytes</code>.</td></tr>
+<tr><td><code>over_max_cards</code></td><td>More valid cards than <code>maxCards</code>.</td></tr>
+<tr><td><code>invalid_card</code></td><td>Any other rule broken.</td></tr>
+<tr><td><code>feed_error</code></td><td>The feed answered with an error or a wrong body.</td></tr>
+<tr><td><code>feed_timeout</code></td><td>The feed did not answer within 1.5 seconds.</td></tr>
+</tbody></table></div>
+<p>Details: <a href="refused-cards.html">What the app refuses</a>.</p>
+
+<div class="pager"><a class="prev" href="faq.html"><small>Previous</small>FAQ</a></div>
+<p class="footer">Adera guides &middot; activities for mini apps &middot; written 2026-12-13 against the activities contract and the Bridge Lab reference; examples are protocol examples, not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

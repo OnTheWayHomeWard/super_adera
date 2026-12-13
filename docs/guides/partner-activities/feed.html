@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feed endpoint | Activities for mini apps</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities for mini apps</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="setup.html">Setup</a></li><li><a href="tickets.html">Checking the ticket</a></li><li><a href="feed.html" class="current">Feed endpoint</a></li><li><a href="answers.html">Answer endpoint</a></li><li><a href="cards.html">Card reference</a></li><li><a href="per-user.html">One card for all, or one per user</a></li><li><a href="refused-cards.html">What the app refuses</a></li><li><a href="kill-and-reports.html">Kill switch and reports</a></li><li><a href="testing.html">Testing with Bridge Lab</a></li><li><a href="faq.html">FAQ</a></li><li><a href="errors.html">Errors</a></li></ul>
+</nav>
+<main>
+<h1>Feed endpoint</h1>
+<p class="lead">Your <code>feedUrl</code> returns the cards of one user, right now. The phone calls it when the user opens the Adera app or the Activity tab, not more often than you and Adera allow.</p>
+
+<h2 id="overview">Overview</h2>
+<p>The feed is a plain <code>GET</code>. The user is the ticket's <code>sub</code>. You answer with every card that user should see now, or <code>304 Not Modified</code> if nothing changed since the phone's last copy. The phone keeps a copy of your last answer, so the tab opens instantly and works offline; your feed only refreshes that copy.</p>
+
+<details class="endpoint" id="ep-feed" open><summary><span class="method m-get">GET</span><span class="path">{feedUrl}</span><span class="sum">One user's current cards</span></summary><div class="body">
+<dl class="meta"><dt>Who calls</dt><dd>The user's phone (the Adera app), directly, from the user's network</dd><dt>Auth</dt><dd><code>Authorization: Bearer &lt;ticket&gt;</code>; see <a href="tickets.html">Checking the ticket</a></dd><dt>Time limit</dt><dd>The phone waits at most <strong>1.5 seconds</strong> for your answer</dd><dt>How often</dt><dd>At most once per <code>minRefreshSeconds</code> (default 120) per user, always; and not within your <code>Cache-Control: max-age</code> unless the user pulls to refresh</dd></dl>
+<h4>Request headers</h4>
+<div class="table-wrap"><table><thead><tr><th>Header</th><th>Always sent?</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>Authorization</code></td><td>yes</td><td><code>Bearer &lt;ticket&gt;</code>. Check it first.</td></tr>
+<tr><td><code>Accept-Language</code></td><td>yes</td><td>The user's language: <code>en</code>, <code>am</code> or <code>om</code>. The same as the ticket's <code>lang</code>.</td></tr>
+<tr><td><code>If-None-Match</code></td><td>when the phone has a copy</td><td>The <code>ETag</code> of your last <code>200</code> answer for this user. If your answer would be the same, return <code>304</code>.</td></tr>
+<tr><td><code>Accept</code></td><td>yes</td><td><code>application/json</code></td></tr>
+<tr><td><code>User-Agent</code></td><td>yes</td><td>The Adera app and its version, for your logs.</td></tr>
+</tbody></table></div>
+<p>No query string and no body.</p>
+
+<h4>Example request</h4>
+<pre><code>GET /adera/activities HTTP/1.1
+Host: rides.example.et
+Authorization: Bearer eyJhbGciOiJSUzI1NiIs...
+Accept: application/json
+Accept-Language: am
+If-None-Match: "u_p_a77c-v18"</code></pre>
+
+<h4>Answer: 200 with the cards</h4>
+<pre class="out"><code>HTTP/1.1 200 OK
+Content-Type: application/json
+ETag: "u_p_a77c-v19"
+Cache-Control: private, max-age=300
+
+{
+  "cards": [
+    {
+      "id": "timket-2027",
+      "type": "yes_no",
+      "version": 1,
+      "title": { "en": "Coming to Timket?", "am": "ለጥምቀት ይመጣሉ?" },
+      "body": { "en": "Free rides to Jan Meda on January 19." },
+      "options": [
+        { "value": "yes", "label": { "en": "Yes", "am": "አዎ" } },
+        { "value": "no", "label": { "en": "No", "am": "አይ" } }
+      ],
+      "expiresAt": "2027-01-19T06:00:00Z",
+      "answer": null
+    },
+    {
+      "id": "pickup-881",
+      "type": "dropdown",
+      "version": 3,
+      "title": { "en": "Pick your pickup time" },
+      "options": [
+        { "value": "09", "label": "9:00" },
+        { "value": "11", "label": "11:00" },
+        { "value": "14", "label": "14:00" }
+      ],
+      "placeholder": { "en": "Choose a time" },
+      "submitLabel": { "en": "Book" },
+      "expiresAt": "2027-01-18T20:00:00Z",
+      "answer": null
+    }
+  ]
+}</code></pre>
+<p>Example only (written for this guide, not captured).</p>
+
+<h4>Answer: nothing changed</h4>
+<pre class="out"><code>HTTP/1.1 304 Not Modified
+ETag: "u_p_a77c-v19"
+Cache-Control: private, max-age=300</code></pre>
+
+<h4>Answer: no cards for this user</h4>
+<pre class="out"><code>HTTP/1.1 200 OK
+Content-Type: application/json
+ETag: "u_p_a77c-empty"
+Cache-Control: private, max-age=600
+
+{ "cards": [] }</code></pre>
+
+<h4>Answer: bad ticket</h4>
+<pre class="out"><code>HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+
+{ "error": "invalid_ticket" }</code></pre>
+</div></details>
+
+<h2 id="answer-rules">Your answer, rule by rule</h2>
+<div class="table-wrap"><table><thead><tr><th>Part</th><th>Rule</th><th>Why</th></tr></thead><tbody>
+<tr><td>Body</td><td>A JSON object with one field, <code>cards</code>, an array. Empty array when there is nothing. At most 256 KB.</td><td>The phone replaces its whole copy of your cards with this array. A missing card means "gone".</td></tr>
+<tr><td>Order</td><td>Most important first. The phone shows the first <code>maxCards</code> valid cards and ignores the rest.</td><td>So you decide which cards win when there are too many.</td></tr>
+<tr><td>Each card</td><td>Follows <a href="cards.html">Card reference</a>. A card that breaks a rule is dropped alone; the others still show.</td><td>One bad card must not hide good ones.</td></tr>
+<tr><td>Answered cards</td><td>Either leave them out, or include them with <code>answer</code> filled. With <code>answer</code> filled, the phone shows them under "Done" until they expire.</td><td>The user sees what they answered, and the phone never asks twice.</td></tr>
+<tr><td><code>ETag</code></td><td>Send one on every <code>200</code>. It must change whenever the body would change, for this user. A hash of the JSON body works.</td><td>Lets you answer <code>304</code>, which costs you almost nothing and saves the user's data.</td></tr>
+<tr><td><code>Cache-Control</code></td><td><code>private, max-age=N</code>, where <code>N</code> is how many seconds the phone may wait before asking again. Use a larger value when your cards change rarely.</td><td>The phone uses the larger of <code>N</code> and <code>minRefreshSeconds</code>. <code>private</code> stops shared caches from keeping one user's cards.</td></tr>
+<tr><td>Status codes</td><td><code>200</code>, <code>304</code> or <code>401</code>. Anything else counts as an error.</td><td>See below.</td></tr>
+</tbody></table></div>
+
+<h2 id="etag">ETag and 304, step by step</h2>
+<ol>
+<li>Build the user's card list.</li>
+<li>Compute the ETag, for example <code>'"' + sha256(JSON of the list).slice(0, 16) + '"'</code>. Include the user's alias or make it from the body only; both work because the phone keeps one copy per user.</li>
+<li>If the request's <code>If-None-Match</code> equals it, answer <code>304</code> with no body.</li>
+<li>Otherwise answer <code>200</code> with the body and the ETag.</li>
+</ol>
+<p>If you write cards in one language only (from the ticket's <code>lang</code>), the body changes with the language, so the ETag changes too. That is correct.</p>
+<p>Cheaper still: keep a version number per user (raise it when anything about their cards changes) and compare it before you build the list at all. See <a href="per-user.html">One card for all, or one per user</a>.</p>
+
+<h2 id="timing">Time limits and failures</h2>
+<div class="table-wrap"><table><thead><tr><th>What happens</th><th>What the phone does</th><th>Counted as</th></tr></thead><tbody>
+<tr><td>No answer within 1.5 seconds</td><td>Gives up for this refresh. Keeps showing your last cards (until each one's <code>expiresAt</code>). Tries again at the next refresh.</td><td><code>feed_timeout</code></td></tr>
+<tr><td><code>401</code></td><td>Keeps your last cards. Gets a fresh ticket from Adera before trying again.</td><td>not counted</td></tr>
+<tr><td>Any other status (<code>404</code>, <code>500</code>, <code>503</code>...), a network error, or a body that is not <code>{"cards": [...]}</code></td><td>Keeps your last cards, tries again at the next refresh.</td><td><code>feed_error</code></td></tr>
+</tbody></table></div>
+<p>The counts reach Adera once a day (no user data in them). Staff can tell you how many of your fetches failed and why. See <a href="refused-cards.html">What the app refuses</a>.</p>
+<div class="callout warn"><span class="label">Keep it fast</span><p>1.5 seconds includes the user's mobile network. Aim for under 300 ms on your side. Check the ticket offline (cached keys), read one or two indexed rows, cache per user, answer <code>304</code> when you can. Do heavy work when your data changes, not when the phone asks.</p></div>
+
+<h2 id="load">How much traffic to expect</h2>
+<ul>
+<li>Only users who used your mini app in the last 90 days, have your app among their 20 most recent, and allowed <code>activity.post</code> ever call you.</li>
+<li>Each of them calls at most once per <code>minRefreshSeconds</code> (default 2 minutes) and, except on pull to refresh, not within your <code>max-age</code>. After a refused answer the phone fetches once more at once.</li>
+<li>Example: 50,000 such users opening Adera 5 times a day with <code>max-age=300</code> is at most 250,000 calls a day, most of them <code>304</code>.</li>
+<li>Calls come from the users' phones, spread over the day, not in bursts from Adera.</li>
+</ul>
+
+<h2 id="privacy">What you learn from a feed call</h2>
+<p>The alias and language of a user who opened Adera, and roughly when. Nothing else. Treat it like any other personal data: do not share it, and delete logs you do not need.</p>
+
+<div class="pager"><a class="prev" href="tickets.html"><small>Previous</small>Checking the ticket</a><a class="next" href="answers.html"><small>Next</small>Answer endpoint</a></div>
+<p class="footer">Adera guides &middot; activities for mini apps &middot; written 2026-12-13 against the activities contract and the Bridge Lab reference; examples are protocol examples, not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

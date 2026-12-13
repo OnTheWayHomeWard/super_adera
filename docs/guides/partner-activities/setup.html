@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setup | Activities for mini apps</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities for mini apps</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="setup.html" class="current">Setup</a></li><li><a href="tickets.html">Checking the ticket</a></li><li><a href="feed.html">Feed endpoint</a></li><li><a href="answers.html">Answer endpoint</a></li><li><a href="cards.html">Card reference</a></li><li><a href="per-user.html">One card for all, or one per user</a></li><li><a href="refused-cards.html">What the app refuses</a></li><li><a href="kill-and-reports.html">Kill switch and reports</a></li><li><a href="testing.html">Testing with Bridge Lab</a></li><li><a href="faq.html">FAQ</a></li><li><a href="errors.html">Errors</a></li></ul>
+</nav>
+<main>
+<h1>Setup</h1>
+<p class="lead">Four steps before your first card appears: staff switch activities on, you give them two addresses, you build two endpoints, and each user says yes once.</p>
+
+<h2 id="step-1">Step 1. Ask Adera staff</h2>
+<p>Activities are off for every app. Write to your Adera contact with:</p>
+<ul>
+<li>your app id (the UUID staff gave you when your app was created),</li>
+<li>the card types you need and one sentence on what each is for (for example: "<code>dropdown</code>: pick a pickup time after a booking"),</li>
+<li>how long your cards need to live (for example 24 hours) and how many you want to show at once,</li>
+<li>your two addresses (step 2).</li>
+</ul>
+<p>Staff then, in the backoffice:</p>
+<ol>
+<li>grant your app the capability <code>activity.post</code> (the same way as any other capability),</li>
+<li>turn on activities for your app and tick the approved types,</li>
+<li>set the limits (defaults below),</li>
+<li>enter your <code>feedUrl</code> and <code>answerUrl</code>.</li>
+</ol>
+<div class="table-wrap"><table><thead><tr><th>Setting</th><th>Default</th><th>Allowed</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>Approved types</td><td>none</td><td>any of the 8 types</td><td>Card types you may show. In the ticket as <code>lim.types</code>.</td></tr>
+<tr><td>Max cards</td><td>3</td><td>1 to 10</td><td>How many of your cards the phone shows at once. Extra cards are ignored. In the ticket as <code>lim.maxCards</code>.</td></tr>
+<tr><td>Max hours</td><td>24</td><td>1 to 720 (30 days)</td><td>The longest life of a card: its <code>expiresAt</code> may be at most this many hours after the moment the phone fetches it. In the ticket as <code>lim.maxHours</code>.</td></tr>
+<tr><td>Min refresh seconds</td><td>120</td><td>30 to 3600</td><td>The phone never fetches your feed more often than this for one user, whatever your <code>Cache-Control</code> says.</td></tr>
+<tr><td>Max card bytes</td><td>4096</td><td>512 to 8192</td><td>The largest size of one card's JSON. In the ticket as <code>lim.maxCardBytes</code>.</td></tr>
+</tbody></table></div>
+<div class="callout why"><span class="label">Why staff decide this</span><p>The Activity tab is shared by every mini app the user uses. Limits keep any one app from filling it, and approved types keep each app to what it agreed to show. Your app must also be <strong>live</strong> in the catalog: a paused or suspended app shows no activities.</p></div>
+
+<h2 id="step-2">Step 2. Choose your two addresses</h2>
+<div class="table-wrap"><table><thead><tr><th>Address</th><th>Method</th><th>Example</th></tr></thead><tbody>
+<tr><td><code>feedUrl</code></td><td>GET</td><td><code>https://rides.example.et/adera/activities</code></td></tr>
+<tr><td><code>answerUrl</code></td><td>POST</td><td><code>https://rides.example.et/adera/answers</code></td></tr>
+</tbody></table></div>
+<ul>
+<li>Both must start with <code>https://</code>. Plain <code>http://</code> is accepted only for <code>localhost</code> and <code>127.0.0.1</code>, for development.</li>
+<li>At most 500 characters each.</li>
+<li>The phone calls them exactly as registered. It adds no query string and no path.</li>
+<li>The phone calls them from the user's network, not from Adera's servers. Do not limit them to Adera's IP addresses. They must be reachable from the internet and answer fast (the phone waits at most 1.5 seconds for the feed).</li>
+<li>If you change an address, tell staff. Phones pick up the new one at their next refresh.</li>
+</ul>
+
+<h2 id="step-3">Step 3. Build the two endpoints</h2>
+<p>Follow <a href="tickets.html">Checking the ticket</a>, <a href="feed.html">Feed endpoint</a> and <a href="answers.html">Answer endpoint</a>. A complete working example is on <a href="per-user.html">One card for all, or one per user</a>. Compare your endpoints with Bridge Lab's (see <a href="testing.html">Testing</a>).</p>
+
+<h2 id="step-4">Step 4. Ask each user for <code>activity.post</code></h2>
+<p>A user's phone calls your feed only after the user allowed your app to "Post to your Activity". You ask from your mini app's page, with the bridge (the <code>window.adera</code> object the super app adds to your page):</p>
+<pre><code>// In your mini app's page, at a moment that makes sense to the user,
+// for example right after they booked a ride.
+async function offerActivityUpdates() {
+  if (!window.adera) return;                       // not running inside the Adera app
+  const state = await window.adera.getPermission("activity.post");
+  if (state === "granted" || state === "not_available") return;
+  // Explain first, in your own page: "Get pickup times and ride status in your Activity tab?"
+  const answer = await window.adera.requestPermission("activity.post");
+  // answer is "granted", "denied", "blocked" or "not_available"
+  if (answer === "granted") showToast("You will see updates in Activity.");
+}</code></pre>
+<div class="table-wrap"><table><thead><tr><th>Answer</th><th>Meaning</th><th>What to do</th></tr></thead><tbody>
+<tr><td><code>"granted"</code></td><td>The user said yes (now or before).</td><td>Nothing more. Their phone starts fetching your feed at its next refresh.</td></tr>
+<tr><td><code>"denied"</code></td><td>The user said no.</td><td>Do not ask again right away. You may ask again later at another good moment.</td></tr>
+<tr><td><code>"blocked"</code></td><td>The user said no several times. The super app will not show the question again.</td><td>Only the user can change it, in your app's menu (the ⋯ button) or in Me › App permissions.</td></tr>
+<tr><td><code>"not_available"</code></td><td>Staff did not grant <code>activity.post</code> to your app.</td><td>Ask staff (step 1).</td></tr>
+</tbody></table></div>
+<p>The super app shows its own sheet with Adera's text ("Show you questions and updates in Activity."). You cannot change that text. The user can switch the permission off at any time; their phone then deletes your cards and stops calling you. The full rules of the bridge are in the "Permissions, consent and the bridge" guide.</p>
+<div class="callout warn"><span class="label">Do not ask when the app opens</span><p>Users say yes more often when they see why. Ask after an action that will produce a card (a booking, an order, an event sign-up), not as the first thing they see.</p></div>
+
+<h2 id="checklist">Go-live checklist</h2>
+<ul>
+<li>Staff enabled activities, approved your types, and entered both addresses.</li>
+<li>Your app has the capability <code>activity.post</code> and is live.</li>
+<li>Your endpoints refuse a ticket with a bad signature, a wrong <code>aud</code>, a wrong <code>scope</code> or an expired <code>exp</code> (Bridge Lab can send you such tickets).</li>
+<li>Your feed answers in well under 1.5 seconds, sends an <code>ETag</code>, and answers <code>304</code> when nothing changed.</li>
+<li>Every card passes the rules on <a href="cards.html">Card reference</a>: only approved types, <code>expiresAt</code> within <code>maxHours</code>, size within <code>maxCardBytes</code>.</li>
+<li>A repeated <code>answerId</code> returns the same result and is not counted twice.</li>
+<li>Your page asks for <code>activity.post</code> at a sensible moment.</li>
+</ul>
+
+<div class="pager"><a class="prev" href="index.html"><small>Previous</small>Overview and contents</a><a class="next" href="tickets.html"><small>Next</small>Checking the ticket</a></div>
+<p class="footer">Adera guides &middot; activities for mini apps &middot; written 2026-12-13 against the activities contract and the Bridge Lab reference; examples are protocol examples, not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

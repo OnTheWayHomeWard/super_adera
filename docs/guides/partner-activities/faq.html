@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FAQ | Activities for mini apps</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities for mini apps</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="setup.html">Setup</a></li><li><a href="tickets.html">Checking the ticket</a></li><li><a href="feed.html">Feed endpoint</a></li><li><a href="answers.html">Answer endpoint</a></li><li><a href="cards.html">Card reference</a></li><li><a href="per-user.html">One card for all, or one per user</a></li><li><a href="refused-cards.html">What the app refuses</a></li><li><a href="kill-and-reports.html">Kill switch and reports</a></li><li><a href="testing.html">Testing with Bridge Lab</a></li><li><a href="faq.html" class="current">FAQ</a></li><li><a href="errors.html">Errors</a></li></ul>
+</nav>
+<main>
+<h1>FAQ</h1>
+<p class="lead">Short answers to common questions.</p>
+
+<h2 id="push">Can a card make the phone buzz?</h2>
+<p>No. Activities never use push notifications. The user sees your cards the next time they open Adera; a number on the Activity tab shows how many need them. If you must alert a user now, use Adera's notification API with an approved template (see the Mini-app backend API guide).</p>
+
+<h2 id="send">How do I send a card to a user?</h2>
+<p>You do not send it. Put it in your database and return it from your feed when that user's phone asks. That happens when they open Adera or the Activity tab.</p>
+
+<h2 id="all-users">How do I show one card to all my users?</h2>
+<p>Return the same card from your feed for every user who asks. One row in your database. See <a href="per-user.html">One card for all, or one per user</a>.</p>
+
+<h2 id="who">Which users will call my feed?</h2>
+<p>Users who have used your mini app, opened it in the last 90 days, have it among the 20 mini apps they opened most recently, and allowed <code>activity.post</code> for it. Nobody else.</p>
+
+<h2 id="which-user">How do I know who the user is?</h2>
+<p>The ticket's <code>sub</code>: the user's alias in your app (<code>u_p_...</code>), the same one your mini app gets when it opens. Adera never sends a phone number or a name.</p>
+
+<h2 id="answers-adera">Does Adera see the answers?</h2>
+<p>No. The phone sends them straight to your <code>answerUrl</code>. Adera sees a card's content only if a user reports it.</p>
+
+<h2 id="change-answer">Can a user change their answer?</h2>
+<p>Not on the same card: one card id gets one answer per user. To ask again, return a new card with a new id (or the same id with <code>answer: null</code> and a higher <code>version</code> from the answer endpoint).</p>
+
+<h2 id="results">Where do I see the results?</h2>
+<p>In your own database. You stored every answer.</p>
+
+<h2 id="update">How do I update a card the user already has?</h2>
+<p>Change it in your feed and raise its <code>version</code>. The phone picks it up at its next fetch. To remove it, leave it out of your feed or let it expire.</p>
+
+<h2 id="refresh">How often will the phone call me?</h2>
+<p>At most once per <code>minRefreshSeconds</code> (default 2 minutes) per user. Within your <code>Cache-Control: max-age</code> only when the user pulls to refresh. Once more right after you refuse an answer (409, 410, 422). Most calls should end in a <code>304</code>.</p>
+
+<h2 id="lang">Do I need all three languages?</h2>
+<p>No. Send a plain string, or a map with the languages you have. The phone shows the user's language, else English, else the first one in the map. The ticket's <code>lang</code> tells you the user's language if you prefer to send one.</p>
+
+<h2 id="images">Where can images come from?</h2>
+<p>Any <code>https://</code> address. The phone loads it directly, so your image server sees the user's network address, as when your mini app is open.</p>
+
+<h2 id="link">Can a button open my website or another app?</h2>
+<p>No. A button opens your own mini app at a path (for example <code>/orders/4471</code>). No outside links.</p>
+
+<h2 id="money">Can a card take a payment?</h2>
+<p>No. Open your mini app at a path with a button and take the payment there.</p>
+
+<h2 id="dev">Can I develop against my laptop?</h2>
+<p>Yes. Staff may register <code>http://localhost:...</code> or <code>http://127.0.0.1:...</code> addresses on a development deployment; everywhere else the addresses must be <code>https</code>.</p>
+
+<h2 id="dropped">My card does not appear. Why?</h2>
+<ol>
+<li>Has the user allowed <code>activity.post</code> for your app?</li>
+<li>Has the user opened your mini app in the last 90 days?</li>
+<li>Are activities enabled for your app, and not killed? Is the app live?</li>
+<li>Did your feed answer within 1.5 seconds with <code>200</code> and <code>{"cards": [...]}</code>?</li>
+<li>Does the card pass every rule on <a href="cards.html">Card reference</a>? Paste it into Bridge Lab's composer.</li>
+<li>Is it among the first <code>maxCards</code> valid cards?</li>
+<li>Did the user already answer it, report it, or hide your app's activities?</li>
+</ol>
+
+<h2 id="cost">What does it cost me?</h2>
+<p>Your own server and database: one feed call per user refresh (mostly <code>304</code>) and one write per answer. Adera charges nothing for activities.</p>
+
+<div class="pager"><a class="prev" href="testing.html"><small>Previous</small>Testing with Bridge Lab</a><a class="next" href="errors.html"><small>Next</small>Errors</a></div>
+<p class="footer">Adera guides &middot; activities for mini apps &middot; written 2026-12-13 against the activities contract and the Bridge Lab reference; examples are protocol examples, not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

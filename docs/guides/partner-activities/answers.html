@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Answer endpoint | Activities for mini apps</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities for mini apps</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="setup.html">Setup</a></li><li><a href="tickets.html">Checking the ticket</a></li><li><a href="feed.html">Feed endpoint</a></li><li><a href="answers.html" class="current">Answer endpoint</a></li><li><a href="cards.html">Card reference</a></li><li><a href="per-user.html">One card for all, or one per user</a></li><li><a href="refused-cards.html">What the app refuses</a></li><li><a href="kill-and-reports.html">Kill switch and reports</a></li><li><a href="testing.html">Testing with Bridge Lab</a></li><li><a href="faq.html">FAQ</a></li><li><a href="errors.html">Errors</a></li></ul>
+</nav>
+<main>
+<h1>Answer endpoint</h1>
+<p class="lead">Your <code>answerUrl</code> receives one user's answer to one card, saves it in your database and returns the updated card.</p>
+
+<h2 id="overview">Overview</h2>
+<p>When the user taps an option (or sends stars or text), the phone hides the card at once and sends the answer straight to you. The phone never sends answers to Adera; Adera never sees them. If the phone is offline, it keeps the answer and sends it later with the <strong>same</strong> <code>answerId</code>, so you must treat a repeated <code>answerId</code> as the same answer.</p>
+
+<details class="endpoint" id="ep-answer" open><summary><span class="method m-post">POST</span><span class="path">{answerUrl}</span><span class="sum">Save one user's answer to one card</span></summary><div class="body">
+<dl class="meta"><dt>Who calls</dt><dd>The user's phone, directly</dd><dt>Auth</dt><dd><code>Authorization: Bearer &lt;ticket&gt;</code>. The ticket's <code>sub</code> is the user who answered.</dd><dt>Headers</dt><dd><code>Content-Type: application/json</code>, <code>Accept-Language</code></dd></dl>
+<h4>Body</h4>
+<div class="table-wrap"><table><thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>cardId</code></td><td>string</td><td>yes</td><td>The <code>id</code> of your card.</td></tr>
+<tr><td><code>version</code></td><td>integer</td><td>only if your card had one</td><td>The card's <code>version</code> the user saw. Lets you notice that the user answered an older copy.</td></tr>
+<tr><td><code>answer</code></td><td>object</td><td>yes</td><td>The answer. Its shape depends on the card type (table below).</td></tr>
+<tr><td><code>answerId</code></td><td>string</td><td>yes</td><td>A unique id the phone made for this answer: a UUID (1 to 100 characters of <code>A-Z a-z 0-9 _ . : -</code>). The same value on every retry of the same answer.</td></tr>
+<tr><td><code>answeredAt</code></td><td>time</td><td>yes</td><td>When the user answered, by the phone's clock. Can be minutes earlier than now if the phone was offline.</td></tr>
+</tbody></table></div>
+<h4>Answer shape per card type</h4>
+<div class="table-wrap"><table><thead><tr><th>Type</th><th><code>answer</code></th><th>You check</th></tr></thead><tbody>
+<tr><td><code>yes_no</code>, <code>choice</code>, <code>dropdown</code></td><td><code>{"value": "11"}</code></td><td><code>value</code> is one of the option values you offered this user.</td></tr>
+<tr><td><code>multi_choice</code></td><td><code>{"values": ["tea", "cake"]}</code></td><td>Every value was offered, no repeats, count between <code>min</code> and <code>max</code>.</td></tr>
+<tr><td><code>rating</code></td><td><code>{"stars": 4, "comment": "Fast driver"}</code></td><td><code>stars</code> is 1 to <code>stars</code> of the card; <code>comment</code> only if comments are enabled, at most <code>comment.maxLength</code> characters.</td></tr>
+<tr><td><code>text</code></td><td><code>{"text": "Gate 2, blue door"}</code></td><td>Not empty after trimming, at most <code>maxLength</code> characters.</td></tr>
+<tr><td><code>info</code>, <code>status</code></td><td>never sent</td><td>These cards have no answer. Answer <code>422</code> if one arrives.</td></tr>
+</tbody></table></div>
+
+<h4>Example request</h4>
+<pre><code>POST /adera/answers HTTP/1.1
+Host: rides.example.et
+Authorization: Bearer eyJhbGciOiJSUzI1NiIs...
+Content-Type: application/json
+Accept-Language: en
+
+{
+  "cardId": "pickup-881",
+  "version": 3,
+  "answer": { "value": "11" },
+  "answerId": "6f1c2e7a-4b1d-4e55-a0f3-2c9d8e7b6a10",
+  "answeredAt": "2027-01-18T10:14:03Z"
+}</code></pre>
+
+<h4>Answer: 200 with the updated card</h4>
+<pre class="out"><code>HTTP/1.1 200 OK
+Content-Type: application/json
+
+{
+  "card": {
+    "id": "pickup-881",
+    "type": "dropdown",
+    "version": 3,
+    "title": { "en": "Pick your pickup time" },
+    "options": [
+      { "value": "09", "label": "9:00" },
+      { "value": "11", "label": "11:00" },
+      { "value": "14", "label": "14:00" }
+    ],
+    "expiresAt": "2027-01-18T20:00:00Z",
+    "answer": { "value": "11" },
+    "answeredText": { "en": "Booked for 11:00 ✓" }
+  }
+}</code></pre>
+<p>Example only (written for this guide, not captured).</p>
+
+<h4>Errors</h4>
+<pre class="out"><code>HTTP/1.1 409 Conflict
+{ "error": "already_answered" }
+
+HTTP/1.1 410 Gone
+{ "error": "expired" }
+
+HTTP/1.1 422 Unprocessable Entity
+{ "error": "invalid_answer" }
+
+HTTP/1.1 401 Unauthorized
+{ "error": "invalid_ticket" }</code></pre>
+</div></details>
+
+<h2 id="statuses">Which status to return</h2>
+<div class="table-wrap"><table><thead><tr><th>Situation</th><th>Return</th><th>What the phone does</th></tr></thead><tbody>
+<tr><td>Saved</td><td><code>200 {"card": ...}</code> with <code>answer</code> filled</td><td>Shows the returned card in "Done" (with <code>answeredText</code> if you gave one).</td></tr>
+<tr><td>The same <code>answerId</code> again (a retry)</td><td>The <strong>same</strong> <code>200</code> as the first time</td><td>As above. Nothing is counted twice.</td></tr>
+<tr><td>The answer is fine but you want to ask again (for example the slot was just taken)</td><td><code>200 {"card": ...}</code> with <code>answer: null</code> and new options (raise <code>version</code>)</td><td>Shows the returned card as a new question.</td></tr>
+<tr><td>This user already answered this card, with a different <code>answerId</code></td><td><code>409 {"error": "already_answered"}</code>; you may add <code>"card"</code> with the answered card</td><td>Fetches your feed again and shows what it says now.</td></tr>
+<tr><td>The card has expired, or you no longer know it</td><td><code>410 {"error": "expired"}</code></td><td>Removes the card, fetches your feed again.</td></tr>
+<tr><td>The answer does not fit the card (value not offered to this user, too many values, text too long, stars out of range, an answer to <code>info</code> or <code>status</code>)</td><td><code>422 {"error": "invalid_answer"}</code></td><td>Fetches your feed again and shows the current card.</td></tr>
+<tr><td>The body is not a JSON object</td><td><code>400 {"error": "bad_request"}</code></td><td>Does not retry; refetches your feed.</td></tr>
+<tr><td>Bad ticket</td><td><code>401 {"error": "invalid_ticket"}</code></td><td>Gets a fresh ticket from Adera and sends the answer again with the same <code>answerId</code>.</td></tr>
+<tr><td>Your server fails, times out (the phone waits up to 10 seconds) or cannot be reached</td><td>(<code>5xx</code> or nothing)</td><td>Keeps the answer and retries later with the same <code>answerId</code>, until the card expires.</td></tr>
+</tbody></table></div>
+<p>The phone does not show your error codes to the user. It refetches your feed, so the user sees whatever your feed returns now.</p>
+
+<h2 id="idempotency">Idempotency: the same answer twice</h2>
+<p>"Idempotent" means that doing the same thing twice has the same effect as doing it once. The phone retries when it is not sure you received the answer (no network, a timeout). Every retry carries the same <code>answerId</code>. Do this:</p>
+<ol>
+<li>Look up <code>answerId</code> in your answers table.</li>
+<li>If it exists and belongs to the same user (ticket <code>sub</code>) and card, return the same <code>200</code> card as before. Do not save again, do not book twice, do not send a second confirmation.</li>
+<li>If it exists for another user or another card, return <code>409 {"error": "already_answered"}</code>.</li>
+<li>Otherwise check the answer and save it with <code>answerId</code> in a column that has a unique index. If two retries arrive together, the unique index makes one of them fail; treat that failure as step 2.</li>
+</ol>
+<p>Keep each <code>answerId</code> at least until the card's <code>expiresAt</code> plus one day.</p>
+
+<h2 id="version">The card changed while the user was answering</h2>
+<p>If your card has a <code>version</code> and the answer carries an older one, decide by the answer, not the number: if the answer is still valid for the current card (the slot is still free), save it; if not, return <code>200</code> with the current card and <code>answer: null</code> (ask again) or <code>422</code>.</p>
+
+<h2 id="expiry">Expiry and offline answers</h2>
+<p>Decide expiry by your own clock when the answer arrives. <code>answeredAt</code> tells you when the user really answered; you may accept an answer that arrives a little after <code>expiresAt</code> if <code>answeredAt</code> was before it (for example within 10 minutes). That is your choice; be consistent.</p>
+
+<h2 id="answeredtext">The answered card</h2>
+<ul>
+<li>Return the whole card, not only the answer. The phone replaces its copy with it.</li>
+<li><code>answeredText</code> (optional, text or language map, up to 200 characters) is a short confirmation shown on the answered card, for example "Booked for 11:00 ✓". Without it the phone shows the chosen option.</li>
+<li>The returned card must still pass every rule on <a href="cards.html">Card reference</a>. If it does not, the phone keeps the user's answer on screen and ignores your card.</li>
+<li>Your feed should return the same answered card (or leave it out) from now on, so all of the user's devices agree.</li>
+</ul>
+
+<h2 id="security">Security checklist</h2>
+<ul>
+<li>Check the ticket on every call; the user is the ticket's <code>sub</code>.</li>
+<li>Check the value against what <strong>this user</strong> was offered, not a global list. A user could send any value.</li>
+<li>Check lengths yourself. The phone limits them, but your endpoint is on the internet.</li>
+<li>Treat <code>text</code> and <code>comment</code> as untrusted user input (escape it wherever you show it).</li>
+</ul>
+
+<div class="pager"><a class="prev" href="feed.html"><small>Previous</small>Feed endpoint</a><a class="next" href="cards.html"><small>Next</small>Card reference</a></div>
+<p class="footer">Adera guides &middot; activities for mini apps &middot; written 2026-12-13 against the activities contract and the Bridge Lab reference; examples are protocol examples, not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

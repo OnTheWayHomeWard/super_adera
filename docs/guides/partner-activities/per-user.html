@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One card for all, or one per user | Activities for mini apps</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities for mini apps</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="setup.html">Setup</a></li><li><a href="tickets.html">Checking the ticket</a></li><li><a href="feed.html">Feed endpoint</a></li><li><a href="answers.html">Answer endpoint</a></li><li><a href="cards.html">Card reference</a></li><li><a href="per-user.html" class="current">One card for all, or one per user</a></li><li><a href="refused-cards.html">What the app refuses</a></li><li><a href="kill-and-reports.html">Kill switch and reports</a></li><li><a href="testing.html">Testing with Bridge Lab</a></li><li><a href="faq.html">FAQ</a></li><li><a href="errors.html">Errors</a></li></ul>
+</nav>
+<main>
+<h1>One card for all, or one per user</h1>
+<p class="lead">Because your feed builds the cards when the phone asks, the same code can show one question to every user or fill a card from one user's own data. Here are suggested tables and a complete reference implementation.</p>
+
+<h2 id="overview">Overview</h2>
+<div class="table-wrap"><table><thead><tr><th>Case</th><th>Example</th><th>What you store</th></tr></thead><tbody>
+<tr><td>Same card for all your users</td><td>"Coming to Timket?" for everyone</td><td>One row. Your feed returns it to every user who asks.</td></tr>
+<tr><td>Same card for a list of users</td><td>"Rate your ride" for the 300 riders of yesterday</td><td>One row plus one small row per user.</td></tr>
+<tr><td>A card built from the user's data</td><td>"Pick your pickup time" with that user's free slots</td><td>Nothing extra. Your feed reads your own data (bookings, slots) and builds the card.</td></tr>
+</tbody></table></div>
+<p>In every case nothing is sent anywhere. "All users" means "every user whose phone asks": only users who use your app and allowed <code>activity.post</code> get a ticket for you, so you cannot reach anyone else even if your feed would answer for them.</p>
+
+<h2 id="tables">Suggested tables</h2>
+<p>Your database, your choice. These are a starting point (PostgreSQL).</p>
+<pre><code>-- One row per activity you show.
+CREATE TABLE activity (
+  id          TEXT PRIMARY KEY,                 -- becomes the card id (1..64 of A-Z a-z 0-9 _ . : -)
+  card        JSONB NOT NULL,                   -- the card without id/expiresAt/answer: type, title, options...
+  audience    TEXT NOT NULL CHECK (audience IN ('ALL', 'LIST', 'BUILT')),
+  version     INT  NOT NULL DEFAULT 1,
+  starts_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at  TIMESTAMPTZ NOT NULL,
+  closed_at   TIMESTAMPTZ                       -- set to stop showing it early
+);
+CREATE INDEX activity_live ON activity (expires_at) WHERE closed_at IS NULL;
+
+-- Only for audience 'LIST': who gets it, and optional per-user overrides (for example their own options).
+CREATE TABLE activity_target (
+  activity_id TEXT NOT NULL REFERENCES activity(id) ON DELETE CASCADE,
+  alias       TEXT NOT NULL,                    -- the user's u_p_... id in your app
+  variant     JSONB,                            -- fields that replace the card's for this user, or NULL
+  PRIMARY KEY (alias, activity_id)
+);
+
+-- One answer per user per activity. answer_id makes retries harmless.
+CREATE TABLE activity_answer (
+  activity_id  TEXT NOT NULL REFERENCES activity(id) ON DELETE CASCADE,
+  alias        TEXT NOT NULL,
+  answer       JSONB NOT NULL,                  -- {"value"} / {"values"} / {"stars","comment"} / {"text"}
+  answered_text JSONB,                          -- what you returned as answeredText
+  answer_id    TEXT NOT NULL UNIQUE,
+  answered_at  TIMESTAMPTZ,                     -- the phone's time
+  received_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (activity_id, alias)
+);
+
+-- Optional: a number per user that you raise whenever anything about their cards changes.
+-- Lets the feed answer 304 without building the cards.
+CREATE TABLE activity_feed_version (
+  alias   TEXT PRIMARY KEY,
+  version BIGINT NOT NULL DEFAULT 0
+);</code></pre>
+<p>Delete rows some days after <code>expires_at</code> (a daily job). Adera keeps none of this, so how long you keep answers is up to you and your privacy policy.</p>
+
+<h2 id="queries">The feed query for one user</h2>
+<pre><code>SELECT a.id, a.card, a.version, a.expires_at, a.audience, t.variant, ans.answer, ans.answered_text
+FROM activity a
+LEFT JOIN activity_target t   ON t.activity_id = a.id AND t.alias = $1
+LEFT JOIN activity_answer ans ON ans.activity_id = a.id AND ans.alias = $1
+WHERE a.closed_at IS NULL
+  AND now() &gt;= a.starts_at AND now() &lt; a.expires_at
+  AND (a.audience IN ('ALL', 'BUILT') OR t.alias IS NOT NULL)
+ORDER BY a.starts_at DESC
+LIMIT 20;</code></pre>
+<p>Indexed on <code>activity_target (alias, ...)</code> and the primary keys, this is one fast read per feed call.</p>
+
+<h2 id="reference">Reference implementation (Node.js, Express, PostgreSQL)</h2>
+<p>A complete feed and answer endpoint. It uses <code>checkTicket</code> from <a href="tickets.html#node-jose">Checking the ticket</a>, <code>express</code> and <code>pg</code>. Your own data access (<code>openBookingFor</code>, <code>freeSlots</code>, <code>bookSlot</code>) is marked; replace it with yours.</p>
+<pre><code>// activities.mjs
+import express from "express";
+import crypto from "node:crypto";
+import pg from "pg";
+import { checkTicket, TicketError } from "./ticket.mjs";
+
+const db = new pg.Pool();                       // PG* environment variables
+const app = express();
+app.use(express.json({ limit: "16kb" }));
+
+const MAX_AGE = 300;                            // seconds the phone may keep our answer
+const ID_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+
+// --- your own data (examples) -------------------------------------------------------------
+async function openBookingFor(alias) {          // the user's next booking, or null
+  const r = await db.query("SELECT id, day, area, slot, version FROM booking WHERE alias = $1 AND status = 'OPEN' LIMIT 1", [alias]);
+  return r.rows[0] || null;
+}
+async function freeSlots(day, area) {           // [{code: "09", label: "9:00"}, ...]
+  const r = await db.query("SELECT code, label FROM slot WHERE day = $1 AND area = $2 AND free ORDER BY code", [day, area]);
+  return r.rows;
+}
+async function bookSlot(bookingId, code) {      // true if booked, false if taken meanwhile
+  const r = await db.query("UPDATE slot SET free = false, booking_id = $1 WHERE code = $2 AND free RETURNING code", [bookingId, code]);
+  if (r.rowCount !== 1) return false;
+  await db.query("UPDATE booking SET slot = $2, version = version + 1 WHERE id = $1", [bookingId, code]);
+  return true;
+}
+
+// --- helpers ------------------------------------------------------------------------------
+const hoursFromNow = (h) =&gt; new Date(Date.now() + h * 3600_000);
+const earliest = (...dates) =&gt; new Date(Math.min(...dates.map((d) =&gt; +d))).toISOString().replace(/\.\d{3}Z$/, "Z");
+const etagOf = (body) =&gt; '"' + crypto.createHash("sha256").update(JSON.stringify(body)).digest("base64url").slice(0, 22) + '"';
+
+async function user(req, res) {
+  try {
+    return await checkTicket(req.headers.authorization);
+  } catch (e) {
+    if (e instanceof TicketError) { res.status(401).json({ error: "invalid_ticket" }); return null; }
+    throw e;
+  }
+}
+
+// One card per activity row, for this user. Returns null when the user gets nothing from it.
+async function buildCard(row, alias, lim) {
+  // never longer than this app may: min(our own end, now + maxHours) minus a minute of margin
+  const expiresAt = earliest(row.expires_at, hoursFromNow(lim.maxHours - 1 / 60));
+  let card = { ...row.card, ...(row.variant || {}), id: row.id, version: row.version, expiresAt };
+
+  if (row.audience === "BUILT" &amp;&amp; row.id === "pickup") {
+    // Built from the user's own data: no booking, no card. 3 free slots for one user, 2 for another.
+    const booking = await openBookingFor(alias);
+    if (!booking) return null;
+    const slots = await freeSlots(booking.day, booking.area);
+    if (!booking.slot &amp;&amp; slots.length &lt; 2) return null;            // a dropdown needs 2 options
+    card = {
+      ...card,
+      id: "pickup-" + booking.id,
+      version: booking.version,
+      type: "dropdown",
+      title: { en: "Pick your pickup time", am: "የመውሰጃ ሰዓት ይምረጡ" },
+      options: slots.slice(0, 20).map((s) =&gt; ({ value: s.code, label: s.label })),
+      submitLabel: { en: "Book" },
+      answer: booking.slot ? { value: booking.slot } : null,
+    };
+    if (booking.slot) card.answeredText = { en: "Booked for " + booking.slot + ":00 ✓" };
+    return card;
+  }
+  card.answer = row.answer || null;
+  if (row.answered_text) card.answeredText = row.answered_text;
+  return card;
+}
+
+// --- GET feed -----------------------------------------------------------------------------
+app.get("/adera/activities", async (req, res) =&gt; {
+  const u = await user(req, res);
+  if (!u) return;
+  const rows = (await db.query(FEED_SQL, [u.alias])).rows;   // the query from "The feed query for one user"
+  const cards = [];
+  for (const row of rows) {
+    const card = await buildCard(row, u.alias, u.lim);
+    if (!card) continue;
+    if (!u.lim.types.includes(card.type)) continue;                                  // not approved: do not send
+    if (Buffer.byteLength(JSON.stringify(card)) &gt; u.lim.maxCardBytes) continue;     // too big: do not send
+    cards.push(card);
+    if (cards.length === u.lim.maxCards) break;
+  }
+  const body = { cards };
+  const etag = etagOf(body);
+  res.set("ETag", etag).set("Cache-Control", "private, max-age=" + MAX_AGE);
+  if (req.headers["if-none-match"] === etag) return res.status(304).end();
+  res.json(body);
+});
+
+// --- POST answer --------------------------------------------------------------------------
+app.post("/adera/answers", async (req, res) =&gt; {
+  const u = await user(req, res);
+  if (!u) return;
+  const { cardId, answer, answerId, answeredAt } = req.body || {};
+  if (typeof cardId !== "string" || !ID_RE.test(cardId) || typeof answerId !== "string" || !answer || typeof answer !== "object") {
+    return res.status(422).json({ error: "invalid_answer" });
+  }
+
+  // 1. A retry? Same answerId: answer exactly as the first time.
+  const prior = (await db.query("SELECT activity_id, alias FROM activity_answer WHERE answer_id = $1", [answerId])).rows[0];
+  if (prior) {
+    if (prior.alias !== u.alias) return res.status(409).json({ error: "already_answered" });
+    const card = await currentCard(prior.activity_id, u);
+    return card ? res.json({ card }) : res.status(410).json({ error: "expired" });
+  }
+
+  // 2. Which card did this user get?
+  if (cardId.startsWith("pickup-")) return answerPickup(req, res, u, cardId.slice(7), answer, answerId);
+  const card = await currentCard(cardId, u);
+  if (!card) return res.status(410).json({ error: "expired" });
+  if (card.answer) return res.status(409).json({ error: "already_answered", card });
+
+  // 3. Is the answer one of the things THIS card offered?
+  if (!fits(card, answer)) return res.status(422).json({ error: "invalid_answer" });
+
+  // 4. Save. The unique answer_id and the primary key make a race harmless.
+  const answeredText = { en: "Thanks, we got your answer ✓" };
+  try {
+    await db.query(
+      "INSERT INTO activity_answer (activity_id, alias, answer, answered_text, answer_id, answered_at) VALUES ($1, $2, $3, $4, $5, $6)",
+      [cardId, u.alias, answer, answeredText, answerId, typeof answeredAt === "string" ? answeredAt : null]);
+  } catch (e) {
+    if (e.code !== "23505") throw e;                                  // unique violation: a parallel retry won
+  }
+  res.json({ card: await currentCard(cardId, u) });
+});
+
+async function currentCard(id, u) {
+  const row = (await db.query(FEED_SQL_ONE, [u.alias, id])).rows[0];  // FEED_SQL with "AND a.id = $2"
+  return row ? buildCard(row, u.alias, u.lim) : null;
+}
+
+async function answerPickup(req, res, u, bookingId, answer, answerId) {
+  const booking = await openBookingFor(u.alias);
+  if (!booking || String(booking.id) !== bookingId) return res.status(410).json({ error: "expired" });
+  if (booking.slot) return res.status(409).json({ error: "already_answered" });
+  const offered = (await freeSlots(booking.day, booking.area)).map((s) =&gt; s.code);
+  if (typeof answer.value !== "string" || !offered.includes(answer.value)) return res.status(422).json({ error: "invalid_answer" });
+  await bookSlot(booking.id, answer.value);       // false if someone else took it a moment ago
+  // record the answerId either way, so a retry gets the same result
+  await db.query("INSERT INTO activity_answer (activity_id, alias, answer, answer_id) VALUES ('pickup', $1, $2, $3) ON CONFLICT DO NOTHING",
+    [u.alias, answer, answerId]);
+  // booked: the card comes back answered ("Booked for 11:00"); taken meanwhile: fresh options, no answer (pick again)
+  const row = (await db.query(FEED_SQL_ONE, [u.alias, "pickup"])).rows[0];
+  const card = row &amp;&amp; await buildCard(row, u.alias, u.lim);
+  return card ? res.json({ card }) : res.status(410).json({ error: "expired" });
+}
+
+function fits(card, a) {
+  const values = (card.options || []).map((o) =&gt; o.value);
+  switch (card.type) {
+    case "yes_no": case "choice": case "dropdown":
+      return typeof a.value === "string" &amp;&amp; values.includes(a.value);
+    case "multi_choice": {
+      const v = a.values, min = card.min ?? 1, max = card.max ?? values.length;
+      return Array.isArray(v) &amp;&amp; new Set(v).size === v.length &amp;&amp; v.every((x) =&gt; values.includes(x)) &amp;&amp; v.length &gt;= min &amp;&amp; v.length &lt;= max;
+    }
+    case "rating":
+      return Number.isInteger(a.stars) &amp;&amp; a.stars &gt;= 1 &amp;&amp; a.stars &lt;= (card.stars ?? 5)
+        &amp;&amp; (a.comment == null || a.comment === "" || (card.comment?.enabled &amp;&amp; typeof a.comment === "string" &amp;&amp; [...a.comment].length &lt;= (card.comment.maxLength ?? 500)));
+    case "text":
+      return typeof a.text === "string" &amp;&amp; a.text.trim() !== "" &amp;&amp; [...a.text].length &lt;= card.maxLength;
+    default:
+      return false;                                                     // info, status: no answers
+  }
+}
+
+app.listen(process.env.PORT || 8080);</code></pre>
+<p><code>FEED_SQL</code> is the query above; <code>FEED_SQL_ONE</code> is the same with <code>AND a.id = $2</code> added. The pickup booking is stored as one activity row with <code>id = 'pickup'</code>, <code>audience = 'BUILT'</code> and <code>card = {"type": "dropdown"}</code>: the row only switches the feature on; the content comes from the booking.</p>
+
+<h2 id="tips">Tips</h2>
+<ul>
+<li><strong>Check the value against what this user was offered</strong> (their free slots, their booking), not against a global list.</li>
+<li><strong>Clip <code>expiresAt</code></strong> to <code>now + lim.maxHours</code> (minus a minute for clock differences), as <code>buildCard</code> does. A card that asks for longer is not shown.</li>
+<li><strong>Do not send what will be refused.</strong> Skip types not in <code>lim.types</code> and cards over <code>lim.maxCardBytes</code>, and stop at <code>lim.maxCards</code>. They would only be counted as dropped.</li>
+<li><strong>Keep it fast.</strong> Precompute heavy parts when your data changes; read one user's rows by index; answer <code>304</code>. The phone waits at most 1.5 seconds.</li>
+<li><strong>Same id, new content:</strong> raise <code>version</code> when you change a card the user may have on screen.</li>
+<li><strong>Follow-up questions</strong> get a new <code>id</code> (for example <code>"pickup-881-2"</code>). One card id gets one answer per user.</li>
+</ul>
+
+<div class="pager"><a class="prev" href="cards.html"><small>Previous</small>Card reference</a><a class="next" href="refused-cards.html"><small>Next</small>What the app refuses</a></div>
+<p class="footer">Adera guides &middot; activities for mini apps &middot; written 2026-12-13 against the activities contract and the Bridge Lab reference; examples are protocol examples, not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

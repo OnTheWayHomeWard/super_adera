@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What the app refuses | Activities for mini apps</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities for mini apps</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="setup.html">Setup</a></li><li><a href="tickets.html">Checking the ticket</a></li><li><a href="feed.html">Feed endpoint</a></li><li><a href="answers.html">Answer endpoint</a></li><li><a href="cards.html">Card reference</a></li><li><a href="per-user.html">One card for all, or one per user</a></li><li><a href="refused-cards.html" class="current">What the app refuses</a></li><li><a href="kill-and-reports.html">Kill switch and reports</a></li><li><a href="testing.html">Testing with Bridge Lab</a></li><li><a href="faq.html">FAQ</a></li><li><a href="errors.html">Errors</a></li></ul>
+</nav>
+<main>
+<h1>What the app refuses</h1>
+<p class="lead">The phone checks every card before it draws it. A card that breaks a rule is not shown, and the phone counts it. Here is every reason, in the order the phone checks, and how to find out.</p>
+
+<h2 id="overview">Overview</h2>
+<p>The phone does not trust any feed, Adera's own included. It checks each card on its own: one bad card is dropped and the others still show. Once a day, each phone sends Adera a count per app and per reason, for example "<code>expiry_too_long</code>: 37". The count has no user, no card and no content in it. Staff can see these counts for your app and tell you.</p>
+<div class="callout why"><span class="label">Why the phone checks, not Adera</span><p>Your cards go straight from your server to the phone; Adera never sees them. The phone is the only place where the rules can be enforced. The rules are the same on every phone, so what one user sees, all users see.</p></div>
+
+<h2 id="feed-level">When the whole feed fails</h2>
+<div class="table-wrap"><table><thead><tr><th>Reason</th><th>When</th><th>What the user sees</th></tr></thead><tbody>
+<tr><td><code>feed_timeout</code></td><td>No answer within 1.5 seconds.</td><td>Your last cards from the phone's copy (until each expires).</td></tr>
+<tr><td><code>feed_error</code></td><td>A status other than 200, 304 or 401; a network or TLS error; a body that is not JSON or not <code>{"cards": [...]}</code>.</td><td>The same.</td></tr>
+</tbody></table></div>
+<p>A <code>401</code> is not counted: the phone thinks its ticket was old, gets a fresh one and tries again.</p>
+
+<h2 id="card-level">When one card fails</h2>
+<p>For each card, the phone checks every rule and reports the card once, under the most important reason, in this order:</p>
+<div class="table-wrap"><table><thead><tr><th>#</th><th>Reason</th><th>The card</th><th>Fix</th></tr></thead><tbody>
+<tr><td>1</td><td><code>type_not_allowed</code></td><td>has a <code>type</code> that is not one of the eight, or not in your approved types (<code>lim.types</code>).</td><td>Send only the types in the ticket's <code>lim.types</code>. Ask staff to approve a new type before you use it.</td></tr>
+<tr><td>2</td><td><code>expiry_too_long</code></td><td>has an <code>expiresAt</code> later than now + <code>lim.maxHours</code>.</td><td>Clip <code>expiresAt</code> to <code>now + lim.maxHours</code> when you build the card, minus a minute for clock differences.</td></tr>
+<tr><td>3</td><td><code>too_large</code></td><td>is bigger than <code>lim.maxCardBytes</code> as JSON.</td><td>Shorter texts, fewer options, fewer languages; no extra fields.</td></tr>
+<tr><td>4</td><td><code>invalid_card</code></td><td>breaks any other rule: bad or repeated <code>id</code>, missing or too long <code>title</code>, wrong number of options, an <code>expiresAt</code> that is missing or not a time, a non-https image, a button on a question card, an empty text, an unknown language key...</td><td>Check against <a href="cards.html">Card reference</a>. Bridge Lab's composer shows the exact field.</td></tr>
+<tr><td>5</td><td><code>over_max_cards</code></td><td>is valid, but <code>lim.maxCards</code> valid cards came before it in your list.</td><td>Put the important cards first; send at most <code>lim.maxCards</code>.</td></tr>
+</tbody></table></div>
+<p>Not counted, because they are not mistakes:</p>
+<ul>
+<li>A card whose <code>expiresAt</code> has passed: hidden.</li>
+<li>A card with <code>answer</code> filled: shown under "Done", not under "Needs you".</li>
+<li>A card the user answered on this phone: hidden from "Needs you" until its <code>expiresAt</code>, even if your feed still returns it unanswered.</li>
+<li>A card the user reported or whose app the user hid.</li>
+</ul>
+
+<h2 id="example">Example</h2>
+<p>Limits: types <code>yes_no</code>, <code>dropdown</code>; max 3 cards; max 24 hours. Your feed returns five cards:</p>
+<div class="table-wrap"><table><thead><tr><th>Card</th><th>Problem</th><th>Result</th></tr></thead><tbody>
+<tr><td><code>a</code> (yes_no)</td><td>none</td><td>shown (1 of 3)</td></tr>
+<tr><td><code>b</code> (rating)</td><td>rating is not approved</td><td>dropped, <code>type_not_allowed</code></td></tr>
+<tr><td><code>c</code> (yes_no)</td><td>expires in 3 days</td><td>dropped, <code>expiry_too_long</code></td></tr>
+<tr><td><code>d</code> (dropdown)</td><td>only 1 option</td><td>dropped, <code>invalid_card</code></td></tr>
+<tr><td><code>e</code> (dropdown)</td><td>none</td><td>shown (2 of 3)</td></tr>
+</tbody></table></div>
+
+<h2 id="finding-out">How to find out</h2>
+<ul>
+<li><strong>Before you go live:</strong> point Bridge Lab's tests at your cards, or paste a card into its composer: it shows, for each card, whether the super app should show or drop it and why. See <a href="testing.html">Testing</a>.</li>
+<li><strong>In your own code:</strong> apply the rules from <a href="cards.html#limits">All limits in one table</a> before you return a card; skip what would be refused and log it.</li>
+<li><strong>After you go live:</strong> ask Adera staff for your dropped-card counts. They see them per day and per reason in the backoffice (Apps › your app › Activities). There is no partner endpoint for these counts yet.</li>
+</ul>
+
+<h2 id="never">What can never be shown</h2>
+<p>Some things are not refused, because there is no way to express them: HTML, scripts, styles, colours, fonts, links to other sites, payment requests, phone calls. A button only opens your own mini app at a path. The phone draws everything with Adera's components.</p>
+
+<div class="pager"><a class="prev" href="per-user.html"><small>Previous</small>One card for all, or one per user</a><a class="next" href="kill-and-reports.html"><small>Next</small>Kill switch and reports</a></div>
+<p class="footer">Adera guides &middot; activities for mini apps &middot; written 2026-12-13 against the activities contract and the Bridge Lab reference; examples are protocol examples, not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

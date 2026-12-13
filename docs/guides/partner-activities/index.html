@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overview and contents | Activities for mini apps</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities for mini apps</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html" class="current">Overview and contents</a></li><li><a href="setup.html">Setup</a></li><li><a href="tickets.html">Checking the ticket</a></li><li><a href="feed.html">Feed endpoint</a></li><li><a href="answers.html">Answer endpoint</a></li><li><a href="cards.html">Card reference</a></li><li><a href="per-user.html">One card for all, or one per user</a></li><li><a href="refused-cards.html">What the app refuses</a></li><li><a href="kill-and-reports.html">Kill switch and reports</a></li><li><a href="testing.html">Testing with Bridge Lab</a></li><li><a href="faq.html">FAQ</a></li><li><a href="errors.html">Errors</a></li></ul>
+</nav>
+<main>
+<h1>Activities for mini apps</h1>
+<p class="lead">How a mini app shows its users small cards (a question, a choice, a rating, an order status) in the Activity tab of the Adera app. You host the cards and the answers on your own server; the Adera app fetches them, checks them and draws them.</p>
+
+<div class="callout"><span class="label">Audience</span><p><strong>Mini app developers</strong> (partner engineers) who build the two endpoints, and Adera staff who help them. You can be handed this folder on its own: nothing here links outside it.</p></div>
+
+<h2 id="what">What an activity is</h2>
+<p>An <strong>activity</strong> is one small card in the <strong>Activity tab</strong> of the Adera app (the "super app"). It belongs to your mini app and is shown with your app's name and logo. It can be:</p>
+<ul>
+<li>a piece of news with an optional button that opens your mini app (<code>info</code>),</li>
+<li>a question the user answers without opening your mini app (<code>yes_no</code>, <code>choice</code>, <code>dropdown</code>, <code>multi_choice</code>, <code>rating</code>, <code>text</code>),</li>
+<li>a progress bar for something in motion, such as an order (<code>status</code>).</li>
+</ul>
+<p>You do not send cards to Adera. Your server answers when the user's phone asks: "which cards do you have for this user right now?". When the user answers a question, the phone sends the answer straight to your server. Adera stores <strong>no activity and no answer</strong>.</p>
+
+<h2 id="how">How it works, in five steps</h2>
+<ol>
+<li>The user opens the Activity tab (or the Adera app).</li>
+<li>The phone asks Adera which mini apps it may fetch cards from. Adera answers with a list. For each mini app it gives your two addresses (<code>feedUrl</code>, <code>answerUrl</code>), your limits, and a <strong>ticket</strong>: a short signed token that says "this request is for user <code>u_p_...</code> of your app".</li>
+<li>The phone calls your <code>feedUrl</code> with the ticket. You check the ticket with Adera's public key (no call to Adera), look up that user's cards in your own database and return them.</li>
+<li>The phone checks every card against the rules on <a href="refused-cards.html">What the app refuses</a>, drops the ones that break a rule, and draws the rest with Adera's own design.</li>
+<li>When the user answers, the phone calls your <code>answerUrl</code> with the ticket and the answer. You save it and return the updated card ("Booked for 11:00").</li>
+</ol>
+
+<h2 id="rules">The rules</h2>
+<div class="table-wrap"><table><thead><tr><th>Rule</th><th>What it means for you</th></tr></thead><tbody>
+<tr><td><strong>Staff switch it on</strong></td><td>Activities are off for every app until Adera staff enable them for your app and register your two addresses. See <a href="setup.html">Setup</a>.</td></tr>
+<tr><td><strong>Approved types only</strong></td><td>Staff approve a list of card types for your app (for example <code>yes_no</code> and <code>dropdown</code>). A card of another type is not shown. The list is inside every ticket (<code>lim.types</code>).</td></tr>
+<tr><td><strong>Your own users only</strong></td><td>The phone only asks you about users who have used your mini app (they have an id for your app). You can never reach anyone else, even if your feed would answer.</td></tr>
+<tr><td><strong>Consent</strong></td><td>The user must have said yes to the permission <code>activity.post</code> ("Post to your Activity") for your app. You ask for it from inside your mini app. Without it the phone never calls you for that user.</td></tr>
+<tr><td><strong>Recent users only</strong></td><td>The phone asks only the 20 mini apps the user opened most recently, and only if they opened yours in the last 90 days.</td></tr>
+<tr><td><strong>Limits</strong></td><td>At most <code>maxCards</code> cards per app (default 3), each living at most <code>maxHours</code> (default 24), each at most <code>maxCardBytes</code> of JSON (default 4096). Exact rules: <a href="cards.html">Card reference</a>.</td></tr>
+<tr><td><strong>No push</strong></td><td>Activities never make the phone buzz. Users see them when they open the Adera app. To alert a user, use Adera's notification API (a separate guide).</td></tr>
+<tr><td><strong>No code from you</strong></td><td>You send data (JSON), never HTML, CSS or script. A button can only open your own mini app at a path. No outside links, no payments.</td></tr>
+<tr><td><strong>Adera stores nothing</strong></td><td>Cards and answers live in your database, at your cost. Adera keeps only your settings, the user's consent, a count of refused cards, and the copy of a card a user reported.</td></tr>
+<tr><td><strong>Instant stop</strong></td><td>Staff can stop your activities at any time (the kill switch). Phones then stop calling you and delete your cards. See <a href="kill-and-reports.html">Kill switch and reports</a>.</td></tr>
+</tbody></table></div>
+
+<h2 id="at-a-glance">The protocol at a glance</h2>
+<div class="table-wrap"><table><thead><tr><th>Direction</th><th>Call</th><th>What it does</th><th>Page</th></tr></thead><tbody>
+<tr><td>Phone to you</td><td><span class="method m-get">GET</span> <em>your <code>feedUrl</code></em></td><td>"This user's cards, please." You return <code>{"cards": [...]}</code>.</td><td><a href="feed.html">Feed endpoint</a></td></tr>
+<tr><td>Phone to you</td><td><span class="method m-post">POST</span> <em>your <code>answerUrl</code></em></td><td>"This user answered this card." You return the updated card.</td><td><a href="answers.html">Answer endpoint</a></td></tr>
+<tr><td>You to Adera</td><td><span class="method m-get">GET</span> <code>/.well-known/jwks.json</code></td><td>Adera's public keys, to check tickets. Cache them.</td><td><a href="tickets.html">Checking the ticket</a></td></tr>
+</tbody></table></div>
+<p>That is all. There is no Adera endpoint you call to create, send or delete an activity.</p>
+
+<h2 id="pages">Pages in this guide</h2>
+<div class="cards">
+<div class="card"><h3>Setup</h3><p>Ask staff, register your two addresses, ask the user for <code>activity.post</code>.</p><a class="stretch" href="setup.html" aria-label="Setup"></a></div>
+<div class="card"><h3>Checking the ticket</h3><p>Claims, Adera's public keys, key rotation. Full code in Node (jose and plain node:crypto), Java and Python.</p><a class="stretch" href="tickets.html" aria-label="Checking the ticket"></a></div>
+<div class="card"><h3>Feed endpoint</h3><p>The request, the answer, ETag and 304, Cache-Control, timeouts.</p><a class="stretch" href="feed.html" aria-label="Feed endpoint"></a></div>
+<div class="card"><h3>Answer endpoint</h3><p>Answer shapes, idempotency by <code>answerId</code>, 409, 410, 422, the updated card.</p><a class="stretch" href="answers.html" aria-label="Answer endpoint"></a></div>
+<div class="card"><h3>Card reference</h3><p>Every field and limit, all eight types with a JSON example each.</p><a class="stretch" href="cards.html" aria-label="Card reference"></a></div>
+<div class="card"><h3>One card for all, or one per user</h3><p>Suggested tables and a complete reference implementation.</p><a class="stretch" href="per-user.html" aria-label="Per-user content"></a></div>
+<div class="card"><h3>What the app refuses</h3><p>Every reason a card is dropped, and how to find out.</p><a class="stretch" href="refused-cards.html" aria-label="What the app refuses"></a></div>
+<div class="card"><h3>Kill switch and reports</h3><p>What happens when staff stop your activities or a user reports a card.</p><a class="stretch" href="kill-and-reports.html" aria-label="Kill switch and reports"></a></div>
+<div class="card"><h3>Testing with Bridge Lab</h3><p>Adera's test mini app has working feed and answer endpoints to compare with yours.</p><a class="stretch" href="testing.html" aria-label="Testing"></a></div>
+<div class="card"><h3>FAQ</h3><p>Short answers to common questions.</p><a class="stretch" href="faq.html" aria-label="FAQ"></a></div>
+<div class="card"><h3>Errors</h3><p>Every status code on both sides and what to do.</p><a class="stretch" href="errors.html" aria-label="Errors"></a></div>
+</div>
+
+<h2 id="conventions">Conventions</h2>
+<ul>
+<li><strong>Your addresses</strong> must use <code>https</code> (plain <code>http</code> only for <code>localhost</code> and <code>127.0.0.1</code> while you develop) and be at most 500 characters.</li>
+<li><strong>JSON</strong> in and out, UTF-8, <code>Content-Type: application/json</code>.</li>
+<li><strong>Times</strong> are ISO-8601 in UTC, for example <code>2027-01-18T20:00:00Z</code>.</li>
+<li><strong>Languages</strong> are <code>en</code> (English), <code>am</code> (Amharic) and <code>om</code> (Afaan Oromo). Any text in a card is either a plain string or a map such as <code>{"en": "Yes", "am": "አዎ"}</code>. The ticket tells you the user's language.</li>
+<li><strong>Errors</strong> you return have the shape <code>{"error": "code"}</code>. The phone reads the status code; the <code>error</code> value helps you in your own logs.</li>
+<li><strong><code>$ADERA_BASE</code></strong> in examples is Adera's public API address, which staff give you. On Adera's dev machine it is <code>http://127.0.0.1:9080</code>.</li>
+</ul>
+
+<h2 id="glossary">Glossary</h2>
+<div class="table-wrap"><table><thead><tr><th>Term</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>Super app</td><td>The Adera app that users install. It hosts mini apps.</td></tr>
+<tr><td>Mini app</td><td>Your service, opened inside the super app. Its server is "you" in this guide.</td></tr>
+<tr><td>Activity, card</td><td>One item in the Activity tab. "Activity" is the feature, "card" is one item. This guide uses both.</td></tr>
+<tr><td>Activity tab</td><td>The tab of the super app that lists cards from all mini apps the user allowed.</td></tr>
+<tr><td>Source</td><td>One mini app the phone fetches cards from. Each source has a feed address and an answer address.</td></tr>
+<tr><td>Feed</td><td>Your endpoint that returns one user's cards (<code>feedUrl</code>).</td></tr>
+<tr><td>Answer endpoint</td><td>Your endpoint that receives one user's answer (<code>answerUrl</code>).</td></tr>
+<tr><td>Ticket</td><td>A JSON Web Token (JWT): a signed piece of JSON that says who the user is and what you may show. Signed by Adera, valid 10 minutes, only for your app.</td></tr>
+<tr><td>Alias, <code>u_p_...</code></td><td>The id of one Adera user inside your app. The same user has a different alias in every app. You already get it when the user opens your mini app (the launch token).</td></tr>
+<tr><td>JWKS</td><td>JSON Web Key Set: Adera's public keys, at <code>$ADERA_BASE/.well-known/jwks.json</code>. You use them to check that a ticket really comes from Adera.</td></tr>
+<tr><td><code>kid</code></td><td>Key id. The ticket's header names the key that signed it.</td></tr>
+<tr><td>ETag</td><td>A short label for one version of an answer. The phone sends it back in <code>If-None-Match</code>; if nothing changed you answer <code>304 Not Modified</code> with no body.</td></tr>
+<tr><td><code>activity.post</code></td><td>The permission ("Post to your Activity") a user gives your app. Without it you get no feed calls for that user.</td></tr>
+<tr><td>Kill switch</td><td>Staff's way to stop one app's activities, or all activities, at once.</td></tr>
+<tr><td>Dropped card</td><td>A card the phone refused because it broke a rule. The phone sends Adera a daily count per reason.</td></tr>
+</tbody></table></div>
+
+<div class="pager"><span class="placeholder"></span><a class="next" href="setup.html"><small>Next</small>Setup</a></div>
+<p class="footer">Adera guides &middot; activities for mini apps &middot; written 2026-12-13 against the activities contract and the Bridge Lab reference; examples are protocol examples, not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
