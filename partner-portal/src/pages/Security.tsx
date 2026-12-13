@@ -191,7 +191,7 @@ function ActivityLog() {
             scroll={{ x: true }}
             columns={[
               { title: sec.when, render: (_, e) => formatTime(e.at ?? e.createdAt) },
-              { title: sec.who, render: (_, e) => e.actor?.name ?? e.actorName ?? e.actor?.email ?? "-" },
+              { title: sec.who, render: (_, e) => e.memberName ?? e.actor?.name ?? e.actorName ?? e.actor?.email ?? "-" },
               { title: sec.action, dataIndex: "action", render: (v: string) => <code>{v}</code> },
               {
                 title: sec.target,

@@ -8,7 +8,7 @@ import { canAnywhere } from "../lib/abilities";
 import { normalizeDocuments, openSlots, slotName } from "../lib/documents";
 import { formatDate, formatMoney, formatTime, i18nText } from "../lib/format";
 import { useApiQuery } from "../lib/hooks";
-import { normalizeSummary } from "../lib/money";
+import { normalizeSummary, thisMonthLines } from "../lib/money";
 import { payloadSummary } from "../lib/requests";
 import type { BalanceRow, ChangeRequest, MoneySummary, Paged } from "../lib/types";
 
@@ -151,17 +151,11 @@ function MoneyCards() {
 }
 
 function ThisMonth({ summary }: { summary: MoneySummary }) {
-  const m = summary.thisMonth;
-  if (!m || typeof m !== "object") return null;
-  const entries: [string, { count: number; net: number }][] =
-    "count" in m && typeof (m as { count: unknown }).count === "number"
-      ? [[(m as { currency?: string }).currency ?? summary.totals[0]?.currency ?? "", m as { count: number; net: number }]]
-      : (Object.entries(m) as [string, { count: number; net: number }][]);
-  if (!entries.length) return null;
+  const m = thisMonthLines(summary.thisMonth, summary.totals[0]?.currency);
+  if (!m.perCurrency.length) return null;
   return (
     <Typography.Paragraph style={{ marginTop: 12, marginBottom: 0 }}>
-      <strong>{s.home.thisMonth}:</strong>{" "}
-      {entries.map(([cur, v]) => fill(s.home.thisMonthLine, { count: v.count, net: cur ? formatMoney(v.net, cur) : String(v.net) })).join(" · ")}
+      <strong>{s.home.thisMonth}:</strong> {fill(s.home.thisMonthLine, { count: m.count ?? "-", net: m.perCurrency.map((p) => formatMoney(p.net, p.currency)).join(" + ") })}
     </Typography.Paragraph>
   );
 }

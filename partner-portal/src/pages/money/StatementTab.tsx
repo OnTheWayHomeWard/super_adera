@@ -4,7 +4,7 @@ import type { Dayjs } from "dayjs";
 import { useState } from "react";
 import { useMe } from "../../auth/MeContext";
 import { ErrorBox, Money, useAppName } from "../../components/common";
-import { s } from "../../i18n";
+import { label, s } from "../../i18n";
 import { appsWith } from "../../lib/abilities";
 import { apiBlob } from "../../lib/client";
 import { toCsv } from "../../lib/csv";
@@ -12,22 +12,71 @@ import { describeError } from "../../lib/errors";
 import { formatTime, fromMinor, saveBlob } from "../../lib/format";
 import { useApiQuery } from "../../lib/hooks";
 import { withRunningBalance } from "../../lib/money";
-import { CURRENCIES, type Currency, type StatementLine } from "../../lib/types";
+import { CURRENCIES, type Currency } from "../../lib/types";
 
-/** GET /money/statement: a bare list, or {items|lines, openingBalance}. */
-export function statementLines(raw: unknown): { opening: number; lines: (StatementLine & { balance: number })[] } {
-  const body = (Array.isArray(raw) ? { items: raw } : (raw ?? {})) as { items?: StatementLine[]; lines?: StatementLine[]; openingBalance?: number };
-  const opening = typeof body.openingBalance === "number" ? body.openingBalance : 0;
-  return { opening, lines: withRunningBalance(body.items ?? body.lines ?? [], opening) };
+export interface Balances {
+  pending: number;
+  available: number;
+  reserved: number;
+  paidOut: number;
+  total: number;
 }
 
-function credit(l: StatementLine): number | null {
-  if (typeof l.credit === "number") return l.credit || null;
-  return typeof l.amount === "number" && l.amount > 0 ? l.amount : null;
+export interface Line {
+  key: string;
+  at: string;
+  kind: string;
+  reference: string;
+  changes: Partial<Balances>;
+  balances: Balances;
 }
-function debit(l: StatementLine): number | null {
-  if (typeof l.debit === "number") return l.debit || null;
-  return typeof l.amount === "number" && l.amount < 0 ? -l.amount : null;
+
+const ZERO: Balances = { pending: 0, available: 0, reserved: 0, paidOut: 0, total: 0 };
+
+function balancesOf(raw: unknown): Balances {
+  const b = (raw ?? {}) as Partial<Balances>;
+  const pending = b.pending ?? 0;
+  const available = b.available ?? 0;
+  const reserved = b.reserved ?? 0;
+  return { pending, available, reserved, paidOut: b.paidOut ?? 0, total: b.total ?? pending + available + reserved };
+}
+
+/**
+ * GET /money/statement. payment-service answers {opening, lines:[{at, kind, orderRef, paymentId, withdrawalId, memo, changes, balances}], closing}
+ * (balances per account: pending, available, reserved, paidOut, total). A plain list of {amount|credit|debit, balance} is read too.
+ */
+export function statementLines(raw: unknown): { opening: Balances; closing: Balances; lines: Line[] } {
+  const body = (Array.isArray(raw) ? { items: raw } : (raw ?? {})) as Record<string, unknown>;
+  const list = (body.lines ?? body.items ?? []) as Record<string, unknown>[];
+  if (list.length && list.every((l) => l.balances && typeof l.balances === "object")) {
+    const lines = list.map((l, i) => ({
+      key: `${l.at}-${i}`,
+      at: String(l.at ?? ""),
+      kind: String(l.kind ?? ""),
+      reference: String(l.orderRef ?? l.reference ?? l.withdrawalId ?? l.paymentId ?? ""),
+      changes: (l.changes ?? {}) as Partial<Balances>,
+      balances: balancesOf(l.balances),
+    }));
+    const opening = body.opening && typeof body.opening === "object" ? balancesOf(body.opening) : ZERO;
+    return { opening, closing: body.closing && typeof body.closing === "object" ? balancesOf(body.closing) : lines[lines.length - 1].balances, lines };
+  }
+  // simple ledger: one running balance (counted as "available")
+  const openingNumber = typeof body.openingBalance === "number" ? body.openingBalance : 0;
+  const simple = withRunningBalance(list as { credit?: number; debit?: number; amount?: number; balance?: number }[], openingNumber);
+  const lines = simple.map((l, i) => {
+    const raw = list[i];
+    const delta = typeof l.credit === "number" || typeof l.debit === "number" ? (l.credit ?? 0) - (l.debit ?? 0) : (l.amount ?? 0);
+    return {
+      key: `${raw.at}-${i}`,
+      at: String(raw.at ?? ""),
+      kind: String(raw.kind ?? raw.description ?? ""),
+      reference: String(raw.reference ?? raw.paymentId ?? raw.withdrawalId ?? ""),
+      changes: { available: delta },
+      balances: { ...ZERO, available: l.balance, total: l.balance },
+    };
+  });
+  const opening = { ...ZERO, available: openingNumber, total: openingNumber };
+  return { opening, closing: lines.length ? lines[lines.length - 1].balances : opening, lines };
 }
 
 export function StatementTab() {
@@ -48,18 +97,21 @@ export function StatementTab() {
     setBusy(true);
     try {
       const file = await apiBlob("money/statement.csv", { query, headers: { Accept: "text/csv" } });
-      saveBlob(file.filename ?? "statement.csv", file.blob);
+      saveBlob(file.filename ?? `statement-${currency}.csv`, file.blob);
     } catch (e) {
       if (data?.lines.length) {
         const csv = toCsv(data.lines, [
           { header: "at", value: (l) => l.at },
-          { header: "description", value: (l) => l.description ?? l.kind },
-          { header: "reference", value: (l) => l.reference ?? l.paymentId ?? l.withdrawalId },
-          { header: "in", value: (l) => fromMinor(credit(l), currency) },
-          { header: "out", value: (l) => fromMinor(debit(l), currency) },
-          { header: "balance", value: (l) => fromMinor(l.balance, currency) },
+          { header: "kind", value: (l) => l.kind },
+          { header: "reference", value: (l) => l.reference },
+          { header: "pendingChange", value: (l) => fromMinor(l.changes.pending ?? null, currency) },
+          { header: "availableChange", value: (l) => fromMinor(l.changes.available ?? null, currency) },
+          { header: "reservedChange", value: (l) => fromMinor(l.changes.reserved ?? null, currency) },
+          { header: "paidOutChange", value: (l) => fromMinor(l.changes.paidOut ?? null, currency) },
+          { header: "available", value: (l) => fromMinor(l.balances.available, currency) },
+          { header: "total", value: (l) => fromMinor(l.balances.total, currency) },
         ]);
-        saveBlob("statement.csv", new Blob([csv], { type: "text/csv" }));
+        saveBlob(`statement-${currency}.csv`, new Blob([csv], { type: "text/csv" }));
       } else {
         message.error(describeError(e));
       }
@@ -67,6 +119,24 @@ export function StatementTab() {
       setBusy(false);
     }
   };
+
+  const change = (v: number | undefined) => (v ? <Money minor={v} currency={currency} /> : <span className="muted">-</span>);
+  const totals = (b: Balances) => (
+    <Space wrap size="large">
+      <span>
+        {st.availableCol}: <Money minor={b.available} currency={currency} strong />
+      </span>
+      <span>
+        {st.pendingCol}: <Money minor={b.pending} currency={currency} />
+      </span>
+      <span>
+        {st.reservedCol}: <Money minor={b.reserved} currency={currency} />
+      </span>
+      <span>
+        {st.paidOutCol}: <Money minor={b.paidOut} currency={currency} />
+      </span>
+    </Space>
+  );
 
   return (
     <Card>
@@ -84,24 +154,32 @@ export function StatementTab() {
       ) : q.isError ? (
         <ErrorBox error={q.error} retry={() => q.refetch()} />
       ) : (
-        <Table<StatementLine & { balance: number }>
-          rowKey={(l, i) => l.id ?? `${l.at}-${i}`}
+        <Table<Line>
+          rowKey="key"
           loading={q.isPending}
           dataSource={data?.lines ?? []}
           pagination={{ pageSize: 50, hideOnSinglePage: true }}
           scroll={{ x: true }}
           title={() => (
             <span>
-              {st.opening}: <Money minor={data?.opening ?? 0} currency={currency} />
+              <strong>{st.opening}</strong> {data ? totals(data.opening) : null}
+            </span>
+          )}
+          footer={() => (
+            <span>
+              <strong>{st.closing}</strong> {data ? totals(data.closing) : null}
             </span>
           )}
           columns={[
             { title: s.common.date, dataIndex: "at", render: formatTime },
-            { title: st.line, render: (_, l) => l.description ?? l.kind ?? "-" },
-            { title: s.money.withdrawals.reference, render: (_, l) => <code>{(l.reference ?? l.paymentId ?? l.withdrawalId ?? "").slice(0, 24) || "-"}</code>, responsive: ["md"] },
-            { title: st.credit, align: "right", render: (_, l) => (credit(l) ? <Money minor={credit(l)} currency={currency} /> : "") },
-            { title: st.debit, align: "right", render: (_, l) => (debit(l) ? <Money minor={debit(l)} currency={currency} /> : "") },
-            { title: st.balance, align: "right", render: (_, l) => <Money minor={l.balance} currency={currency} strong /> },
+            { title: st.line, dataIndex: "kind", render: (v: string) => label(st.kinds, v) },
+            { title: st.reference, dataIndex: "reference", render: (v: string) => (v ? <code>{v.slice(0, 32)}</code> : "-"), responsive: ["md"] },
+            { title: st.pendingCol, align: "right", render: (_, l) => change(l.changes.pending) },
+            { title: st.availableCol, align: "right", render: (_, l) => change(l.changes.available) },
+            { title: st.reservedCol, align: "right", render: (_, l) => change(l.changes.reserved), responsive: ["lg"] },
+            { title: st.paidOutCol, align: "right", render: (_, l) => change(l.changes.paidOut), responsive: ["lg"] },
+            { title: `${st.availableCol} (${st.balance})`, align: "right", render: (_, l) => <Money minor={l.balances.available} currency={currency} strong /> },
+            { title: st.totalCol, align: "right", render: (_, l) => <Money minor={l.balances.total} currency={currency} />, responsive: ["md"] },
           ]}
         />
       )}

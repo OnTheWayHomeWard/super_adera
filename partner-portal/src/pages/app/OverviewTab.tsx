@@ -66,7 +66,7 @@ export function OverviewTab({ appId }: { appId: string }) {
                     render: (v: string, r) => (
                       <Space>
                         {v}
-                        {r.active ? <StatusTag status="ACTIVE" /> : null}
+                        {r.active || (cfg.environment && cfg.environment === v) ? <StatusTag status="ACTIVE" /> : null}
                       </Space>
                     ),
                   },

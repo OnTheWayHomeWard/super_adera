@@ -81,9 +81,14 @@ describe("request payloads", () => {
   });
 
   it("listing and status", () => {
-    expect(buildPayload("LISTING", {}).errors.name).toBeDefined();
-    expect(buildPayload("LISTING", { description: "New text" }).payload).toEqual({ description: "New text" });
-    expect(buildPayload("LISTING", { name: "x".repeat(61) }).errors.name).toMatch(/60/);
+    expect(buildPayload("LISTING", {}).errors.nameEn).toBeDefined();
+    const current = { name: { en: "Shop", am: "ሱቅ" }, description: { en: "Old" }, category: "shopping" };
+    const same = { nameEn: "Shop", nameAm: "ሱቅ", descriptionEn: "Old", category: "shopping" };
+    expect(buildPayload("LISTING", same, current).errors.nameEn).toMatch(/at least one/);
+    expect(buildPayload("LISTING", { ...same, descriptionEn: "New text", descriptionOm: "Haaraa" }, current).payload).toEqual({ description: { en: "New text", om: "Haaraa" } });
+    expect(buildPayload("LISTING", { ...same, nameEn: "" , nameAm: "ሱቅ" }, current).errors.nameEn).toBe("Required");
+    expect(buildPayload("LISTING", { ...same, category: "" }, current).payload).toEqual({ category: null });
+    expect(buildPayload("LISTING", { nameEn: "x".repeat(101) }).errors.nameEn).toMatch(/100/);
     expect(buildPayload("STATUS", { target: "KILLED" }).errors.target).toBeDefined();
     expect(buildPayload("STATUS", { target: "PAUSED" }).payload).toEqual({ target: "PAUSED" });
   });

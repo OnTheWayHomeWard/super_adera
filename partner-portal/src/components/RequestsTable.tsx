@@ -54,7 +54,7 @@ export function RequestsTable({ appId }: { appId?: string }) {
           <Table<ChangeRequest>
             rowKey="id"
             loading={q.isPending}
-            dataSource={q.items}
+            dataSource={type ? q.items.filter((r) => r.type === type) : q.items}
             pagination={false}
             scroll={{ x: true }}
             onRow={(r) => ({ onClick: () => navigate(`/requests/${r.id}`), style: { cursor: "pointer" } })}

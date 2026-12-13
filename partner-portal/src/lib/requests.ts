@@ -121,8 +121,13 @@ export interface Built {
 /**
  * Turns the "New request" form into the payload the server expects for this type, and collects the problems to show
  * next to each field. The server checks again with the staff rules; this only catches the obvious ones early.
+ * `current` (LISTING only): the listing as it is now ({name, description, category}), so unchanged parts are not sent.
  */
-export function buildPayload(type: RequestType, v: FormValues): Built {
+function sortKeys(o: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(o).filter(([, x]) => x).sort(([a], [b]) => a.localeCompare(b)));
+}
+
+export function buildPayload(type: RequestType, v: FormValues, current?: Record<string, unknown>): Built {
   const errors: Record<string, string> = {};
   const payload: Record<string, unknown> = {};
   const req = s.requests.validation;
@@ -210,13 +215,25 @@ export function buildPayload(type: RequestType, v: FormValues): Built {
       break;
     }
     case "LISTING": {
-      const limits: Record<string, number> = { name: 60, description: 2000, category: 40 };
-      for (const field of ["name", "description", "category"]) {
-        if (!str(v[field])) continue;
-        if (str(v[field]).length > limits[field]) errors[field] = fill(req.tooLong, { max: limits[field] });
-        payload[field] = str(v[field]);
+      // name and description are {en, am, om} (English required); only the parts that differ from the current listing are sent
+      const cur = current ?? {};
+      for (const [field, max] of [["name", 100], ["description", 1000]] as const) {
+        const value: Record<string, string> = {};
+        for (const lang of ["En", "Am", "Om"]) {
+          const text = str(v[`${field}${lang}`]);
+          if (text.length > max) errors[`${field}${lang}`] = fill(req.tooLong, { max });
+          if (text) value[lang.toLowerCase()] = text;
+        }
+        const was = (cur[field] ?? {}) as Record<string, string>;
+        const changed = JSON.stringify(sortKeys(value)) !== JSON.stringify(sortKeys(was));
+        if (!changed) continue;
+        if (!value.en) errors[`${field}En`] = req.required;
+        payload[field] = value;
       }
-      if (!Object.keys(payload).length && !Object.keys(errors).length) errors.name = req.nothingChanged;
+      const category = str(v.category);
+      if (category.length > 40) errors.category = fill(req.tooLong, { max: 40 });
+      if (category !== str(cur.category)) payload.category = category || null;
+      if (!Object.keys(payload).length && !Object.keys(errors).length) errors.nameEn = req.nothingChanged;
       break;
     }
     case "STATUS":

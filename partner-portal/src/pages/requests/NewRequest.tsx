@@ -22,15 +22,40 @@ export const FIELDS_BY_TYPE: Record<RequestType, string[]> = {
   PAYMENT_SETTINGS: ["allowedCurrencies", "minAmount", "maxAmount"],
   APP_URLS: ["entryUrl", "allowedOrigins", "callbackUrl"],
   APP_IPS: ["allowedIps"],
-  LISTING: ["name", "description", "category"],
+  LISTING: ["nameEn", "nameAm", "nameOm", "descriptionEn", "descriptionAm", "descriptionOm", "category"],
   STATUS: ["target"],
 };
 
 /** Server field name -> form field name (purpose.en -> purposeEn, minAmountMinor -> minAmount). */
 export function formFieldFor(serverField: string): string {
   const f = serverField.replace(/^payload\./, "");
-  const map: Record<string, string> = { "purpose.en": "purposeEn", "purpose.am": "purposeAm", "purpose.om": "purposeOm", minAmountMinor: "minAmount", maxAmountMinor: "maxAmount" };
+  const map: Record<string, string> = {
+    "purpose.en": "purposeEn",
+    "purpose.am": "purposeAm",
+    "purpose.om": "purposeOm",
+    purpose: "purposeEn",
+    minAmountMinor: "minAmount",
+    maxAmountMinor: "maxAmount",
+    name: "nameEn",
+    "name.en": "nameEn",
+    "name.am": "nameAm",
+    "name.om": "nameOm",
+    description: "descriptionEn",
+    "description.en": "descriptionEn",
+    "description.am": "descriptionAm",
+    "description.om": "descriptionOm",
+    categories: "category",
+    payload: "message",
+  };
   return map[f] ?? f;
+}
+
+/** The listing as {name, description, category} with name/description as {en, am, om} (a plain string counts as English). */
+export function listingNow(cfg: AppConfig | undefined): { name?: Record<string, string>; description?: Record<string, string>; category?: string } {
+  const l = cfg?.listing ?? {};
+  const asI18n = (v: unknown) => (typeof v === "string" ? { en: v } : ((v ?? {}) as Record<string, string>));
+  const category = Array.isArray(l.category) ? l.category[0] : l.category;
+  return { name: asI18n(l.name), description: asI18n(l.description), category: category ?? "" };
 }
 
 /** Current values of the app, so the form starts from what is set now. */
@@ -56,6 +81,20 @@ function initialFor(type: RequestType, cfg: AppConfig | undefined, channel?: str
       return { allowedIps: (cfg.allowedIps ?? []).join("\n") };
     case "STATUS":
       return { target: cfg.status === "LIVE" ? "PAUSED" : "LIVE" };
+    case "LISTING": {
+      const l = listingNow(cfg);
+      const name = (l.name ?? {}) as Record<string, string>;
+      const description = (l.description ?? {}) as Record<string, string>;
+      return {
+        nameEn: name.en ?? "",
+        nameAm: name.am ?? "",
+        nameOm: name.om ?? "",
+        descriptionEn: description.en ?? "",
+        descriptionAm: description.am ?? "",
+        descriptionOm: description.om ?? "",
+        category: l.category ?? "",
+      };
+    }
     default:
       return {};
   }
@@ -113,7 +152,7 @@ export function NewRequestPage() {
   const submit = async () => {
     if (!appId || !type) return;
     const values = form.getFieldsValue(true) as Record<string, unknown>;
-    const built = buildPayload(type, values);
+    const built = buildPayload(type, values, type === "LISTING" ? listingNow(cfg.data) : undefined);
     form.setFields(FIELDS_BY_TYPE[type].map((name) => ({ name, errors: built.errors[name] ? [built.errors[name]] : [] })));
     if (Object.keys(built.errors).length) return;
     setBusy(true);
@@ -262,11 +301,23 @@ export function NewRequestPage() {
 
           {appId && type === "LISTING" && (
             <>
-              <Form.Item name="name" label={f.name}>
-                <Input maxLength={60} />
+              <Form.Item name="nameEn" label={f.name}>
+                <Input maxLength={100} />
               </Form.Item>
-              <Form.Item name="description" label={f.description}>
-                <Input.TextArea rows={4} maxLength={2000} showCount />
+              <Form.Item name="nameAm" label={f.nameAm}>
+                <Input maxLength={100} />
+              </Form.Item>
+              <Form.Item name="nameOm" label={f.nameOm}>
+                <Input maxLength={100} />
+              </Form.Item>
+              <Form.Item name="descriptionEn" label={f.description}>
+                <Input.TextArea rows={3} maxLength={1000} showCount />
+              </Form.Item>
+              <Form.Item name="descriptionAm" label={f.descriptionAm}>
+                <Input.TextArea rows={3} maxLength={1000} showCount />
+              </Form.Item>
+              <Form.Item name="descriptionOm" label={f.descriptionOm}>
+                <Input.TextArea rows={3} maxLength={1000} showCount />
               </Form.Item>
               <Form.Item name="category" label={f.category}>
                 <Input maxLength={40} />

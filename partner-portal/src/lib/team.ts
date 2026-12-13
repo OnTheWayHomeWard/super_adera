@@ -22,6 +22,11 @@ export function phoneProblem(value: string | undefined): string | null {
   return /^\+\d{8,15}$/.test(v) ? null : s.team.phoneHint;
 }
 
+/** INVITED until the first sign-in (the server's status wins when it sends one). */
+export function memberStatus(m: TeamMember): string {
+  return m.status ?? (m.lastSignInAt ? "ACTIVE" : "INVITED");
+}
+
 export function teamList(raw: unknown): TeamMember[] {
   if (Array.isArray(raw)) return raw as TeamMember[];
   const body = (raw ?? {}) as { items?: unknown; members?: unknown };

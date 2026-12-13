@@ -8,7 +8,7 @@ import { isOwner, isSuspended } from "../lib/abilities";
 import { ApiError, describeError } from "../lib/errors";
 import { formatTime } from "../lib/format";
 import { useApiMutation, useApiQuery } from "../lib/hooks";
-import { accessProblem, memberIdOf, phoneProblem, teamList } from "../lib/team";
+import { accessProblem, memberIdOf, memberStatus, phoneProblem, teamList } from "../lib/team";
 import { MEMBER_ROLES, type AppRole, type TeamMember } from "../lib/types";
 
 export function TeamPage() {
@@ -75,7 +75,7 @@ export function TeamPage() {
                     </Space>
                   ),
               },
-              { title: s.common.status, dataIndex: "status", render: (v: string | undefined) => (v ? <StatusTag status={v} /> : "-") },
+              { title: s.common.status, render: (_, m) => <StatusTag status={memberStatus(m)} /> },
               { title: t.lastSignIn, dataIndex: "lastSignInAt", render: formatTime, responsive: ["md"] },
               {
                 title: "",

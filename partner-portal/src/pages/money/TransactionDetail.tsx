@@ -9,7 +9,7 @@ import type { Transaction } from "../../lib/types";
 /** The timeline from the server, or one built from the payment's own dates when the server sends none. */
 export function timelineOf(tx: Transaction): { at: string; text: string }[] {
   if (tx.timeline?.length) {
-    return tx.timeline.map((t) => ({ at: t.at, text: [t.event ?? label(s.status, t.status ?? ""), t.note].filter(Boolean).join(" - ") }));
+    return tx.timeline.map((t) => ({ at: t.at, text: [t.event ?? label(s.status, t.type ?? t.status ?? ""), t.note].filter(Boolean).join(" - ") }));
   }
   const out: { at: string; text: string }[] = [];
   if (tx.createdAt) out.push({ at: tx.createdAt, text: label(s.status, "CREATED") });

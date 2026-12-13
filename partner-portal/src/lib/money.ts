@@ -78,6 +78,7 @@ export function balanceFor(summary: MoneySummary | undefined, appId: string, cur
 /** An account withdrawals can go to right now: APPROVED and past its 48 h waiting time. */
 export function isUsable(account: PayoutAccount, now: Date = new Date()): boolean {
   if (account.status !== "APPROVED") return false;
+  if (typeof account.usableNow === "boolean" && !account.usableFrom) return account.usableNow;
   return !account.usableFrom || new Date(account.usableFrom).getTime() <= now.getTime();
 }
 
@@ -116,4 +117,23 @@ export function withRunningBalance<T extends { credit?: number; debit?: number; 
     balance += delta;
     return { ...l, balance };
   });
+}
+
+/**
+ * This month's net per currency, whatever shape it comes in: {count, net: {USD, ETB}} (payment-service: amounts per
+ * currency, one count for all), {count, net, currency}, or {USD: {count, net}, ETB: {...}}.
+ */
+export function thisMonthLines(m: unknown, fallbackCurrency = ""): { count: number | null; perCurrency: { currency: string; net: number }[] } {
+  if (!m || typeof m !== "object") return { count: null, perCurrency: [] };
+  const o = m as Record<string, unknown>;
+  if (o.net && typeof o.net === "object") {
+    const nets = Object.entries(o.net as Record<string, unknown>).filter(([, v]) => typeof v === "number") as [string, number][];
+    return { count: typeof o.count === "number" ? o.count : null, perCurrency: nets.map(([currency, net]) => ({ currency, net })) };
+  }
+  if (typeof o.net === "number") {
+    return { count: typeof o.count === "number" ? o.count : null, perCurrency: [{ currency: String(o.currency ?? fallbackCurrency), net: o.net }] };
+  }
+  const entries = Object.entries(o).filter(([, v]) => v && typeof v === "object" && typeof (v as { net?: unknown }).net === "number") as [string, { count?: number; net: number }][];
+  const count = entries.reduce((sum, [, v]) => sum + (v.count ?? 0), 0);
+  return { count: entries.length ? count : null, perCurrency: entries.map(([currency, v]) => ({ currency, net: v.net })) };
 }

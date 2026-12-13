@@ -56,6 +56,8 @@ export interface NotificationLimit {
   maxPerDay: number | null;
   maxDistinctUsersPerDay: number | null;
   maxTotal: number | null;
+  /** Today's usage when the server knows it (null = not available). */
+  usedToday?: number | null;
 }
 
 export interface NotificationUsage {
@@ -93,6 +95,8 @@ export interface AppConfig {
   allowedIps?: string[];
   callbackUrl?: string | null;
   environments?: Environment[];
+  /** The environment this deployment runs (DEV or PROD); its row is the one in use. */
+  environment?: string;
   notificationLimits?: NotificationLimit[];
   notificationUsage?: NotificationUsage[];
   activitySettings?: ActivitySettings | null;
@@ -227,6 +231,8 @@ export interface AuditEntry {
   createdAt?: string;
   actor?: { memberId?: string; name?: string | null; email?: string | null } | null;
   actorName?: string | null;
+  memberName?: string | null;
+  memberId?: string | null;
   action: string;
   targetType?: string | null;
   targetId?: string | null;
@@ -273,7 +279,7 @@ export interface Transaction {
   availableAt?: string | null;
   withdrawalId?: string | null;
   description?: I18n | null;
-  timeline?: { at: string; status?: string; event?: string; note?: string | null }[];
+  timeline?: { at: string; type?: string; status?: string; event?: string; note?: string | null }[];
 }
 
 export interface StatementLine {
@@ -312,6 +318,10 @@ export interface PayoutAccount {
   usableFrom?: string | null;
   isDefault: boolean;
   rejectReason?: string | null;
+  /** Staff's note on approval or rejection. */
+  statusNote?: string | null;
+  /** The server's own "usable right now" (APPROVED and past usableFrom). */
+  usableNow?: boolean;
 }
 
 export type WithdrawalStatus = "REQUESTED" | "APPROVED" | "PAID" | "REJECTED" | "FAILED" | "CANCELLED";
@@ -325,6 +335,7 @@ export interface Withdrawal {
   status: WithdrawalStatus | string;
   note?: string | null;
   rejectReason?: string | null;
+  failureReason?: string | null;
   reference?: string | null;
   requestedBy?: { memberId: string; name: string } | null;
   requestedAt: string;

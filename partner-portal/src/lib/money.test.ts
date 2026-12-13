@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amountProblem, isUsable, minimumFor, normalizeSummary, totalsByCurrency, usableAccounts, withdrawalBlocker, withRunningBalance } from "./money";
+import { thisMonthLines, amountProblem, isUsable, minimumFor, normalizeSummary, totalsByCurrency, usableAccounts, withdrawalBlocker, withRunningBalance } from "./money";
 import type { PayoutAccount } from "./types";
 
 const row = (appId: string | null, currency: "USD" | "ETB", available: number, pending = 0, reserved = 0, nextReleaseAt: string | null = null) => ({ appId, currency, available, pending, reserved, nextReleaseAt });
@@ -69,5 +69,16 @@ describe("statement running balance", () => {
   it("adds credits, subtracts debits, follows the server's balance when given", () => {
     const lines = withRunningBalance([{ credit: 100 }, { debit: 30 }, { amount: -10 }, { credit: 5, balance: 1000 }, { amount: 1 }], 0);
     expect(lines.map((l) => l.balance)).toEqual([100, 70, 60, 1000, 1001]);
+  });
+});
+
+describe("this month", () => {
+  it("reads payment-service's maps per currency", () => {
+    expect(thisMonthLines({ count: 3, gross: { USD: 10 }, fees: {}, net: { USD: 950, ETB: 100 } })).toEqual({ count: 3, perCurrency: [{ currency: "USD", net: 950 }, { currency: "ETB", net: 100 }] });
+  });
+  it("reads a single currency or a map of currencies", () => {
+    expect(thisMonthLines({ count: 1, net: 5 }, "USD")).toEqual({ count: 1, perCurrency: [{ currency: "USD", net: 5 }] });
+    expect(thisMonthLines({ USD: { count: 1, net: 5 }, ETB: { count: 2, net: 7 } })).toEqual({ count: 3, perCurrency: [{ currency: "USD", net: 5 }, { currency: "ETB", net: 7 }] });
+    expect(thisMonthLines(null)).toEqual({ count: null, perCurrency: [] });
   });
 });

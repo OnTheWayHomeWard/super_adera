@@ -32,7 +32,7 @@ export function LimitsTab({ appId }: { appId: string }) {
                   { title: l.perDay, dataIndex: "maxPerDay", render: (v) => limitText(v, s.common.unlimited) },
                   { title: l.distinctUsersPerDay, dataIndex: "maxDistinctUsersPerDay", render: (v) => limitText(v, s.common.unlimited) },
                   { title: l.total, dataIndex: "maxTotal", render: (v) => limitText(v, s.common.unlimited) },
-                  { title: l.today, render: (_, r) => usage.get(r.channel)?.today ?? 0 },
+                  { title: l.today, render: (_, r) => r.usedToday ?? usage.get(r.channel)?.today ?? "-" },
                 ]}
               />
             </Card>

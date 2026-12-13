@@ -62,7 +62,7 @@ export function WithdrawalsTab() {
                 render: (_, r) => (
                   <Space direction="vertical" size={0}>
                     <StatusTag status={r.status} />
-                    {r.rejectReason ? <span className="muted">{r.rejectReason}</span> : null}
+                    {r.rejectReason || r.failureReason ? <span className="muted">{r.rejectReason ?? r.failureReason}</span> : null}
                     {r.reference ? (
                       <span className="muted">
                         {w.reference}: {r.reference}
