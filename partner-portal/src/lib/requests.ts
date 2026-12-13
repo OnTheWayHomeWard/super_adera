@@ -249,3 +249,9 @@ export function payloadSummary(type: RequestType | string, payload: Record<strin
       return "";
   }
 }
+
+/** The address of the "New request" form, filled in for one app and type (and e.g. the capability). */
+export function newRequestLink(appId: string, type?: RequestType, extra: Record<string, string> = {}): string {
+  const q = new URLSearchParams({ appId, ...(type ? { type } : {}), ...extra });
+  return `/requests/new?${q.toString()}`;
+}

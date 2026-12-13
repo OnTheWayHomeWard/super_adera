@@ -3,6 +3,7 @@ import { App as AntApp, ConfigProvider } from "antd";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { AuthEvents, RequireSession } from "./auth/MeContext";
 import { PortalLayout } from "./components/PortalLayout";
+import { AppDetailPage } from "./pages/app/AppDetail";
 import { AppListPage } from "./pages/app/AppList";
 import { HomePage } from "./pages/Home";
 import { LoginPage } from "./pages/Login";
@@ -16,6 +17,7 @@ function Protected() {
         <Routes>
           <Route index element={<HomePage />} />
           <Route path="apps" element={<AppListPage />} />
+          <Route path="apps/:appId" element={<AppDetailPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </PortalLayout>
