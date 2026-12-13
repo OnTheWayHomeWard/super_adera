@@ -1,0 +1,788 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Adera super app: design proposal (clickable)</title>
+<style>
+:root {
+  --g900: #073d2b; --g800: #0a5238; --g700: #0e6b4a; --g600: #13865c; --g500: #1fa06a; --g100: #dff3e8; --g50: #eef8f2;
+  --bg: #f1f5f3; --card: #ffffff; --text: #13211b; --muted: #5d6b65; --line: #e3e9e6; --gold: #e0a100; --red: #d6453d;
+  --blue: #2563eb; --shadow: 0 6px 18px rgba(10, 60, 40, .08), 0 1px 3px rgba(10, 60, 40, .06);
+  --r: 20px;
+  --font: "Noto Sans Ethiopic", "Abyssinica SIL", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.dark { --bg: #0c1411; --card: #15201b; --text: #e6efe9; --muted: #9db0a6; --line: #24332c; --g50: #12241b; --g100: #173226;
+  --shadow: 0 6px 18px rgba(0,0,0,.35); }
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 var(--font); background: #e8ece9; color: #1c2520; }
+.page { display: grid; grid-template-columns: 270px 420px minmax(300px, 1fr); gap: 24px; padding: 22px; max-width: 1400px; margin: 0 auto; align-items: start; }
+@media (max-width: 1100px) { .page { grid-template-columns: 1fr; } .phone-col { order: -1; } }
+h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 16px; margin: 18px 0 8px; } h3 { font-size: 14px; margin: 14px 0 6px; }
+.side { background: #fff; border-radius: 16px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.06); position: sticky; top: 16px; }
+.side small { color: #5d6b65; }
+.nav-list button, .seg button { font: inherit; font-size: 14px; border: 1px solid #d6ddd9; background: #fff; border-radius: 10px; padding: 6px 10px; cursor: pointer; color: #1c2520; }
+.nav-list { display: grid; gap: 6px; } .nav-list button { text-align: left; }
+.nav-list button.on, .seg button.on { background: var(--g700); color: #fff; border-color: var(--g700); }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 8px; background: #eef8f2; color: var(--g700); margin-left: 4px; font-weight: 600; }
+.tag.later { background: #fff4d6; color: #8a6100; }
+.notes { background: #fff; border-radius: 16px; padding: 18px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.notes ul { padding-left: 18px; margin: 6px 0; } .notes li { margin: 4px 0; }
+.fix { color: #b42318; font-weight: 600; } .new { color: var(--g700); font-weight: 600; }
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.shot { background: #fff; border-radius: 12px; padding: 8px; box-shadow: 0 1px 3px rgba(0,0,0,.06); font-size: 12.5px; }
+.shot img { width: 100%; border-radius: 8px; display: block; cursor: zoom-in; }
+.shot ol { padding-left: 16px; margin: 6px 0 0; }
+.zoom { position: fixed; inset: 0; background: rgba(0,0,0,.8); display: none; place-items: center; z-index: 99; cursor: zoom-out; }
+.zoom img { max-height: 92vh; border-radius: 12px; }
+
+/* ---------- phone ---------- */
+.phone-col { position: sticky; top: 16px; }
+.phone { width: 390px; height: 820px; margin: 0 auto; border-radius: 46px; background: #0b0f0d; padding: 12px; box-shadow: 0 20px 50px rgba(0,0,0,.25); }
+.screen { position: relative; width: 100%; height: 100%; border-radius: 36px; overflow: hidden; background: var(--bg); color: var(--text); }
+.status { position: absolute; top: 0; left: 0; right: 0; height: 40px; z-index: 30; display: flex; justify-content: space-between; align-items: center; padding: 0 26px; font-size: 13px; font-weight: 600;
+  background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); }
+.status.on-green { background: var(--g800); color: #fff; }
+.view { position: absolute; inset: 0; overflow-y: auto; padding: 40px 0 110px; scrollbar-width: none; }
+.view::-webkit-scrollbar { display: none; }
+.hidden { display: none !important; }
+.pad { padding: 0 16px; }
+
+/* bottom nav */
+.tabbar { position: absolute; left: 14px; right: 14px; bottom: 14px; height: 66px; z-index: 25; background: color-mix(in srgb, var(--card) 92%, transparent); backdrop-filter: blur(12px);
+  border-radius: 24px; box-shadow: var(--shadow); display: grid; grid-template-columns: repeat(5, 1fr); align-items: center; }
+.tabbar button { font: inherit; background: none; border: 0; color: var(--muted); display: grid; justify-items: center; gap: 1px; font-size: 11px; cursor: pointer; position: relative; }
+.tabbar button .ic { font-size: 20px; line-height: 1; }
+.tabbar button.on { color: var(--g700); font-weight: 700; }
+.dark .tabbar button.on { color: #6fdca8; }
+.tabbar .scan { width: 54px; height: 54px; border-radius: 18px; background: linear-gradient(135deg, var(--g600), var(--g800)); color: #fff; margin: -24px auto 0; box-shadow: 0 8px 18px rgba(14,107,74,.35); align-content: center; }
+.badge { position: absolute; top: -4px; right: 18px; background: var(--red); color: #fff; font-size: 10px; font-weight: 700; border-radius: 9px; min-width: 17px; height: 17px; display: grid; place-items: center; padding: 0 4px; }
+
+/* home header */
+.hello { display: flex; align-items: center; gap: 10px; padding: 8px 16px 6px; }
+.avatar { width: 40px; height: 40px; border-radius: 14px; background: linear-gradient(135deg, #f2c14e, #e07b39); display: grid; place-items: center; color: #fff; font-weight: 800; }
+.hello .who { flex: 1; line-height: 1.2; } .hello .who b { font-size: 17px; } .hello .who small { color: var(--muted); font-size: 12px; }
+.city { font: inherit; font-size: 12.5px; border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 20px; padding: 5px 10px; cursor: pointer; }
+.iconbtn { width: 40px; height: 40px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); color: var(--text); display: grid; place-items: center; cursor: pointer; font-size: 17px; position: relative; }
+.search { margin: 8px 16px 10px; display: flex; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 11px 14px; color: var(--muted); cursor: text; box-shadow: var(--shadow); }
+.datestrip { display: flex; gap: 8px; padding: 0 16px 12px; overflow-x: auto; scrollbar-width: none; }
+.chip { flex: none; font-size: 12px; background: var(--g50); color: var(--g700); border-radius: 12px; padding: 5px 10px; white-space: nowrap; border: 0; font-family: inherit; cursor: pointer; }
+.dark .chip { color: #8fe3bb; }
+.chip.on { background: var(--g700); color: #fff; }
+
+/* hero */
+.hero { margin: 0 16px; position: relative; height: 176px; border-radius: 26px; overflow: hidden; box-shadow: var(--shadow); }
+.slide { position: absolute; inset: 0; display: flex; align-items: flex-end; padding: 18px; color: #fff; transition: opacity .45s; }
+.slide .art { position: absolute; right: -6px; top: -6px; font-size: 118px; line-height: 1; filter: drop-shadow(0 8px 12px rgba(0,0,0,.25)); }
+.slide .txt { position: relative; max-width: 66%; }
+.slide .spons { font-size: 10.5px; background: rgba(255,255,255,.22); padding: 2px 8px; border-radius: 8px; display: inline-block; margin-bottom: 6px; }
+.slide b { display: block; font-size: 19px; line-height: 1.2; }
+.slide small { opacity: .9; display: block; margin: 3px 0 10px; font-size: 12.5px; }
+.slide .cta { font: inherit; font-size: 13px; font-weight: 700; border: 0; background: #fff; color: var(--g800); border-radius: 14px; padding: 6px 14px; cursor: pointer; }
+.dots { display: flex; justify-content: center; gap: 6px; margin: 8px 0 4px; }
+.dots i { width: 7px; height: 7px; border-radius: 4px; background: var(--line); cursor: pointer; transition: width .3s; }
+.dots i.on { width: 20px; background: var(--g600); }
+
+/* sections */
+.sec { display: flex; align-items: center; justify-content: space-between; padding: 16px 16px 8px; }
+.sec h4 { margin: 0; font-size: 16.5px; display: flex; align-items: center; gap: 8px; }
+.sec h4 .si { width: 26px; height: 26px; border-radius: 9px; background: var(--g50); display: grid; place-items: center; font-size: 14px; }
+.sec a { color: var(--g600); font-size: 13px; font-weight: 600; cursor: pointer; }
+.dark .sec a { color: #6fdca8; }
+.row { display: flex; gap: 12px; overflow-x: auto; padding: 2px 16px 8px; scrollbar-width: none; scroll-snap-type: x mandatory; }
+.row::-webkit-scrollbar { display: none; }
+.row > * { scroll-snap-align: start; }
+
+/* app grid */
+.grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 6px; padding: 0 12px; }
+.app { display: grid; justify-items: center; gap: 6px; cursor: pointer; background: none; border: 0; font: inherit; color: var(--text); padding: 0; }
+.app .ico { width: 62px; height: 62px; border-radius: 20px; display: grid; place-items: center; font-size: 30px; box-shadow: var(--shadow); position: relative; }
+.app .ico .pin { position: absolute; top: -4px; right: -4px; font-size: 12px; background: var(--card); border-radius: 8px; width: 20px; height: 20px; display: grid; place-items: center; box-shadow: var(--shadow); }
+.app span { font-size: 12px; line-height: 1.25; text-align: center; max-width: 84px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: normal; word-break: keep-all; hyphens: none; }
+
+/* activity preview strip */
+.mini { flex: none; width: 250px; background: var(--card); border-radius: 18px; padding: 12px; box-shadow: var(--shadow); cursor: pointer; }
+.mini .top { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.mini .top .lg { width: 24px; height: 24px; border-radius: 8px; display: grid; place-items: center; font-size: 13px; }
+.mini b { display: block; margin: 6px 0 4px; font-size: 14px; line-height: 1.3; }
+.live { color: var(--red); font-weight: 700; font-size: 11px; }
+.live::before { content: "● "; animation: blink 1.2s infinite; }
+@keyframes blink { 50% { opacity: .2; } }
+.bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; } .bar i { display: block; height: 100%; background: var(--g500); border-radius: 3px; }
+
+/* tiles */
+.tile { flex: none; width: 160px; height: 150px; border-radius: 22px; padding: 14px; color: #fff; position: relative; overflow: hidden; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; }
+.tile .ti { width: 44px; height: 44px; border-radius: 14px; background: rgba(255,255,255,.95); display: grid; place-items: center; font-size: 24px; }
+.tile b { font-size: 16px; } .tile small { font-size: 12.5px; opacity: .92; }
+.tile .go { position: absolute; right: 12px; bottom: 12px; width: 28px; height: 28px; border-radius: 14px; background: #fff; color: #333; display: grid; place-items: center; font-size: 14px; }
+.event { flex: none; width: 230px; background: var(--card); border-radius: 20px; overflow: hidden; box-shadow: var(--shadow); cursor: pointer; }
+.event .pic { height: 104px; display: grid; place-items: center; font-size: 52px; position: relative; }
+.event .when { position: absolute; left: 10px; top: 10px; background: var(--card); color: var(--text); border-radius: 12px; padding: 3px 9px; text-align: center; line-height: 1.1; font-size: 11px; }
+.event .when b { display: block; font-size: 17px; }
+.event .body { padding: 10px 12px 12px; } .event .body b { display: block; font-size: 14.5px; line-height: 1.3; }
+.event .body small { color: var(--muted); font-size: 12px; display: block; }
+.event .foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+.price { font-weight: 800; color: var(--g700); } .dark .price { color: #6fdca8; }
+.btn { font: inherit; font-size: 13px; font-weight: 700; border: 0; border-radius: 12px; padding: 7px 14px; cursor: pointer; background: var(--g700); color: #fff; }
+.btn.ghost { background: var(--g50); color: var(--g700); } .dark .btn.ghost { color: #8fe3bb; }
+.btn.block { width: 100%; padding: 12px; font-size: 15px; border-radius: 16px; }
+.btn:disabled { opacity: .5; }
+.deal { flex: none; width: 200px; background: var(--card); border-radius: 20px; box-shadow: var(--shadow); padding: 12px; cursor: pointer; position: relative; }
+.deal .off { position: absolute; top: 10px; right: 10px; background: var(--red); color: #fff; font-weight: 800; font-size: 12px; border-radius: 10px; padding: 2px 8px; }
+.deal .dp { font-size: 40px; } .deal b { display: block; font-size: 14px; line-height: 1.3; margin-top: 4px; } .deal small { color: var(--muted); font-size: 12px; }
+.recent { display: flex; align-items: center; gap: 12px; background: var(--card); border-radius: 18px; padding: 10px 12px; margin: 0 16px 8px; box-shadow: var(--shadow); cursor: pointer; }
+.recent .ico { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; font-size: 22px; flex: none; }
+.recent div { flex: 1; min-width: 0; } .recent b { display: block; font-size: 14px; } .recent small { color: var(--muted); font-size: 12px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.travel { margin: 8px 16px 0; border-radius: 22px; padding: 14px; background: linear-gradient(120deg, #13306b, #2563eb); color: #fff; display: flex; gap: 12px; align-items: center; cursor: pointer; }
+.travel .fl { font-size: 34px; } .travel b { display: block; } .travel small { opacity: .9; font-size: 12.5px; }
+
+/* skeleton */
+.sk { background: linear-gradient(90deg, var(--line) 25%, color-mix(in srgb, var(--line) 50%, var(--card)) 50%, var(--line) 75%); background-size: 200% 100%; animation: sh 1.2s infinite; border-radius: 12px; }
+@keyframes sh { to { background-position: -200% 0; } }
+
+/* page headers */
+.ph { padding: 10px 16px 12px; display: flex; align-items: center; gap: 10px; }
+.ph h2 { margin: 0; font-size: 22px; flex: 1; }
+.ph .back { width: 38px; height: 38px; border-radius: 13px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; font-size: 17px; }
+.chips { display: flex; gap: 8px; overflow-x: auto; padding: 0 16px 12px; scrollbar-width: none; }
+.chips .chip { font-size: 13px; padding: 7px 13px; }
+.cards2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 16px; }
+.acard { background: var(--card); border-radius: 22px; padding: 12px; box-shadow: var(--shadow); cursor: pointer; position: relative; overflow: hidden; }
+.acard .ico { width: 52px; height: 52px; border-radius: 17px; display: grid; place-items: center; font-size: 26px; }
+.acard .info { position: absolute; right: 10px; top: 10px; width: 28px; height: 28px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); color: var(--muted); font-size: 13px; cursor: pointer; }
+.acard b { display: block; margin-top: 8px; font-size: 14.5px; line-height: 1.25; }
+.acard p { margin: 3px 0 8px; font-size: 12px; color: var(--muted); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 32px; }
+.acard .meta { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+.cat { font-size: 11px; font-weight: 700; border-radius: 8px; padding: 2px 8px; background: var(--g50); color: var(--g700); white-space: nowrap; }
+.dark .cat { color: #8fe3bb; }
+
+/* activity cards */
+.feedtabs { display: flex; gap: 8px; padding: 0 16px 12px; }
+.ac { background: var(--card); border-radius: 22px; box-shadow: var(--shadow); margin: 0 16px 12px; overflow: hidden; }
+.ac .hd { display: flex; align-items: center; gap: 8px; padding: 12px 14px 4px; font-size: 12px; color: var(--muted); }
+.ac .hd .lg { width: 26px; height: 26px; border-radius: 9px; display: grid; place-items: center; font-size: 14px; }
+.ac .hd .menu { margin-left: auto; cursor: pointer; padding: 0 4px; }
+.ac .im { height: 110px; display: grid; place-items: center; font-size: 56px; margin: 6px 0; }
+.ac .t { font-weight: 800; font-size: 15.5px; padding: 2px 14px; line-height: 1.3; }
+.ac .b { padding: 2px 14px 6px; color: var(--muted); font-size: 13.5px; }
+.ac .acts { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 14px 14px; }
+.ac .acts .btn { flex: 1; }
+.ac select, .ac textarea { width: 100%; font: inherit; font-size: 14px; border: 1px solid var(--line); border-radius: 12px; padding: 9px; background: var(--bg); color: var(--text); }
+.ac .done { margin: 0 14px 14px; padding: 9px 12px; border-radius: 12px; background: var(--g50); color: var(--g700); font-weight: 700; font-size: 13.5px; }
+.dark .ac .done { color: #8fe3bb; }
+.stars span { font-size: 30px; cursor: pointer; color: var(--line); } .stars span.lit { color: var(--gold); }
+.steps { padding: 4px 14px 12px; }
+.step { display: flex; gap: 10px; align-items: center; font-size: 13.5px; color: var(--muted); padding: 3px 0; }
+.step .d { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--line); flex: none; }
+.step.p { color: var(--text); } .step.p .d { background: var(--g500); border-color: var(--g500); }
+.step.n { color: var(--text); font-weight: 800; } .step.n .d { background: var(--blue); border-color: var(--blue); box-shadow: 0 0 0 4px rgba(37,99,235,.18); }
+.map { margin: 4px 14px 8px; height: 110px; border-radius: 16px; background: repeating-linear-gradient(45deg, #dfe9e4 0 10px, #e9f1ed 10px 20px); position: relative; overflow: hidden; }
+.dark .map { background: repeating-linear-gradient(45deg, #1c2b24 0 10px, #17241e 10px 20px); }
+.map .car { position: absolute; top: 44px; font-size: 26px; transition: left 1s; } .map .me { position: absolute; right: 22px; top: 40px; font-size: 24px; }
+
+/* mini app container */
+.mapp-top { position: absolute; top: 40px; left: 0; right: 0; height: 50px; z-index: 20; display: flex; align-items: center; padding: 0 12px; gap: 10px; background: #c8202f; color: #fff; }
+.mapp-top b { flex: 1; font-size: 16px; }
+.capsule { display: flex; align-items: center; background: rgba(255,255,255,.92); border-radius: 18px; height: 32px; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+.capsule button { border: 0; background: none; width: 40px; height: 32px; cursor: pointer; font-size: 15px; color: #1c2520; }
+.capsule i { width: 1px; height: 16px; background: #cfd6d2; }
+.mapp { position: absolute; inset: 90px 0 0; overflow-y: auto; background: #fff; color: #222; }
+.mapp .heroimg { height: 170px; background: linear-gradient(160deg, #3a2a17, #7b4b20); color: #fff; padding: 18px; display: flex; flex-direction: column; justify-content: flex-end; }
+.mapp .heroimg b { font-size: 22px; line-height: 1.15; }
+.rest { display: flex; gap: 12px; padding: 12px 16px; border-bottom: 1px solid #eee; align-items: center; }
+.rest .rp { width: 58px; height: 58px; border-radius: 14px; display: grid; place-items: center; font-size: 30px; background: #fdf1e7; flex: none; }
+
+/* sheets */
+.scrim { position: absolute; inset: 0; background: rgba(0,0,0,.38); z-index: 40; opacity: 0; pointer-events: none; transition: opacity .25s; }
+.scrim.on { opacity: 1; pointer-events: auto; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 41; background: var(--card); color: var(--text); border-radius: 28px 28px 0 0; padding: 10px 18px 26px; transform: translateY(105%); transition: transform .3s cubic-bezier(.2,.8,.2,1); max-height: 86%; overflow-y: auto; }
+.sheet.on { transform: none; }
+.sheet .grab { width: 42px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 12px; }
+.sheet h3 { font-size: 18px; margin: 4px 0 10px; }
+.opt { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 16px; margin-bottom: 8px; cursor: pointer; }
+.opt.on { border-color: var(--g600); background: var(--g50); }
+.opt .oi { font-size: 24px; } .opt div { flex: 1; } .opt small { display: block; color: var(--muted); font-size: 12px; }
+.sw { width: 44px; height: 26px; border-radius: 13px; background: var(--line); position: relative; cursor: pointer; flex: none; transition: background .2s; border: 0; }
+.sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: left .2s; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+.sw.on { background: var(--g600); } .sw.on::after { left: 21px; }
+.lrow { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.lrow div { flex: 1; } .lrow small { display: block; color: var(--muted); font-size: 12px; }
+.grid-ops { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; text-align: center; font-size: 12px; margin: 6px 0 14px; }
+.grid-ops div { cursor: pointer; } .grid-ops span { width: 50px; height: 50px; border-radius: 16px; background: var(--g50); display: grid; place-items: center; margin: 0 auto 4px; font-size: 22px; }
+
+.toast { position: absolute; left: 50%; bottom: 96px; transform: translate(-50%, 20px); background: #13211b; color: #fff; font-size: 13px; padding: 9px 14px; border-radius: 14px; opacity: 0; transition: all .3s; z-index: 60; white-space: nowrap; pointer-events: none; }
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+.prof { margin: 0 16px; border-radius: 24px; padding: 16px; background: linear-gradient(135deg, var(--g700), var(--g900)); color: #fff; display: flex; gap: 12px; align-items: center; }
+.box { background: var(--card); border-radius: 20px; margin: 12px 16px 0; padding: 4px 14px; box-shadow: var(--shadow); }
+.qr { width: 220px; height: 220px; margin: 30px auto 10px; border-radius: 28px; border: 4px solid #fff; position: relative; box-shadow: 0 0 0 999px rgba(0,0,0,.55); }
+.qr::after { content: ""; position: absolute; left: 10px; right: 10px; height: 3px; background: #4ade80; top: 10px; animation: scanl 2s infinite alternate; box-shadow: 0 0 12px #4ade80; }
+@keyframes scanl { to { top: 205px; } }
+</style>
+</head>
+<body>
+<div class="page">
+
+<!-- ================= left: controls ================= -->
+<aside class="side">
+  <h1>Adera super app</h1>
+  <small>Design proposal, clickable. 2026-12-13. Every button on the phone works.</small>
+  <h2>Screens</h2>
+  <div class="nav-list" id="screens"></div>
+  <h2>Try</h2>
+  <div><small>Language</small><div class="seg" id="langSeg"><button data-l="en" class="on">English</button><button data-l="am">አማርኛ</button></div></div>
+  <div><small>Where the user is</small><div class="seg" id="citySeg"><button data-c="add" class="on">Addis Ababa</button><button data-c="dc">Washington DC</button></div></div>
+  <div><small>Theme</small><div class="seg" id="themeSeg"><button data-th="light" class="on">Light</button><button data-th="dark">Dark</button></div></div>
+  <div><small>Network</small><div class="seg"><button id="loadBtn">Show loading state</button></div></div>
+  <h2>Legend</h2>
+  <small><span class="fix">Fix</span> = a problem in the current app &middot; <span class="new">New</span> = a new feature &middot; <span class="tag later">later</span> = needs backend work first</small>
+</aside>
+
+<!-- ================= center: phone ================= -->
+<div class="phone-col">
+<div class="phone"><div class="screen" id="scr">
+  <div class="status" id="status"><span id="clock">9:41</span><span>●●● 4G ▮</span></div>
+
+  <!-- HOME -->
+  <div class="view" id="v-home">
+    <div class="hello">
+      <div class="avatar">A</div>
+      <div class="who"><small data-t="hello">Good morning</small><br><b>Abebe 👋</b></div>
+      <button class="city" id="cityBtn">📍 <span id="cityName">Addis Ababa</span> ▾</button>
+      <button class="iconbtn" data-go="activity" title="Activity">🔔<span class="badge" id="bellBadge">3</span></button>
+    </div>
+    <div class="search" data-go="search">🔍 <span data-t="search">Search apps, services, events</span></div>
+    <div class="datestrip" id="dates"></div>
+    <div id="homeBody"></div>
+  </div>
+
+  <!-- APPS -->
+  <div class="view hidden" id="v-apps">
+    <div class="ph"><h2 data-t="allApps">All mini apps</h2><button class="iconbtn" data-go="search">🔍</button></div>
+    <div class="chips" id="catChips"></div>
+    <div class="sec" style="padding-top:0"><h4><span class="si">📌</span><span data-t="pinned">Pinned</span></h4><a id="editPins" data-t="edit">Edit</a></div>
+    <div class="grid" id="pinGrid"></div>
+    <div class="sec"><h4><span class="si">✨</span><span data-t="browse">Browse</span></h4></div>
+    <div class="cards2" id="appCards"></div>
+  </div>
+
+  <!-- SEARCH -->
+  <div class="view hidden" id="v-search">
+    <div class="ph"><button class="back" data-go="back">←</button>
+      <input id="q" style="flex:1;font:inherit;font-size:15px;padding:11px 14px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--text)" placeholder="Search apps, services, events"></div>
+    <div class="chips" id="qChips"></div>
+    <div id="qRes"></div>
+  </div>
+
+  <!-- ACTIVITY -->
+  <div class="view hidden" id="v-activity">
+    <div class="ph"><h2 data-t="activity">Activity</h2><button class="iconbtn" id="markAll" title="Settings">⚙️</button></div>
+    <div class="feedtabs"><button class="chip on" data-f="open"><span data-t="needsYou">Needs you</span> (<span id="openN">3</span>)</button><button class="chip" data-f="all" data-t="all">All</button></div>
+    <div id="feed"></div>
+  </div>
+
+  <!-- ME -->
+  <div class="view hidden" id="v-me">
+    <div class="ph"><h2 data-t="me">Me</h2></div>
+    <div class="prof"><div class="avatar" style="width:54px;height:54px;font-size:22px">A</div><div style="flex:1"><b style="font-size:17px">Abebe Kebede</b><br><small style="opacity:.85">+251 9•• ••• 482 · ✓ Verified</small></div><button class="btn ghost" style="background:rgba(255,255,255,.18);color:#fff" id="showQR">My QR</button></div>
+    <div class="box">
+      <div class="lrow"><span>🌐</span><div><b data-t="language">Language</b><small>English · አማርኛ · Afaan Oromo</small></div><div class="seg" id="langSeg2" style="margin:0"><button data-l="en">EN</button><button data-l="am">አማ</button></div></div>
+      <div class="lrow"><span>📍</span><div><b data-t="myCity">My city</b><small id="meCity">Addis Ababa · prices in ETB</small></div><button class="btn ghost" id="cityBtn2" data-t="change">Change</button></div>
+      <div class="lrow"><span>✈️</span><div><b data-t="trip">Trip mode</b><small data-t="tripSub">Plan for the city you're traveling to</small></div><button class="sw" id="tripSw"></button></div>
+      <div class="lrow"><span>🌙</span><div><b data-t="dark">Dark mode</b></div><button class="sw" id="darkSw"></button></div>
+    </div>
+    <div class="box">
+      <div class="lrow"><span>🔐</span><div><b data-t="perms">App permissions</b><small data-t="permsSub">What each mini app may see: location, contact, notifications</small></div><span>›</span></div>
+      <div class="lrow"><span>🔔</span><div><b data-t="notifs">Notifications</b><small data-t="notifsSub">Mute an app, quiet hours</small></div><span>›</span></div>
+      <div class="lrow"><span>🧾</span><div><b data-t="payments">Payments & receipts</b><small><span class="tag later">later</span> telebirr, CBE Birr, cards</small></div><span>›</span></div>
+      <div class="lrow"><span>📱</span><div><b data-t="devices">Devices</b><small>2 signed in</small></div><span>›</span></div>
+      <div class="lrow" style="border:0"><span>💬</span><div><b data-t="help">Help & report a problem</b></div><span>›</span></div>
+    </div>
+    <div class="pad" style="margin-top:14px"><button class="btn ghost block" data-t="signout">Sign out</button></div>
+  </div>
+
+  <!-- SCAN -->
+  <div class="view hidden" id="v-scan" style="background:#111;color:#fff">
+    <div class="ph"><button class="back" data-go="back" style="background:#222;color:#fff;border-color:#333">←</button><h2 style="color:#fff" data-t="scan">Scan</h2></div>
+    <div class="qr"></div>
+    <p style="text-align:center;margin:18px 30px 6px;font-size:14px" data-t="scanHelp">Scan a shop, a ticket, a table or a friend's code</p>
+    <div class="chips" style="justify-content:center"><button class="chip" id="fakeScan" style="background:#1f2d27;color:#8fe3bb">Simulate: café table QR</button></div>
+  </div>
+
+  <!-- MINI APP CONTAINER -->
+  <div class="hidden" id="v-mapp">
+    <div class="mapp-top" id="mappTop"><b id="mappName">Deliver Addis</b>
+      <div class="capsule"><button id="capMore" title="More">•••</button><i></i><button id="capClose" title="Close">✕</button></div></div>
+    <div class="mapp" id="mappBody"></div>
+  </div>
+
+  <!-- tab bar -->
+  <nav class="tabbar" id="tabbar">
+    <button data-go="home" class="on"><span class="ic">🏠</span><span data-t="home">Home</span></button>
+    <button data-go="apps"><span class="ic">🧩</span><span data-t="apps">Apps</span></button>
+    <button data-go="scan"><span class="scan"><span class="ic">⌗</span></span></button>
+    <button data-go="activity"><span class="ic">⚡</span><span data-t="activity">Activity</span><span class="badge" id="tabBadge">3</span></button>
+    <button data-go="me"><span class="ic">👤</span><span data-t="me">Me</span></button>
+  </nav>
+
+  <div class="scrim" id="scrim"></div>
+  <div class="sheet" id="sheet"></div>
+  <div class="toast" id="toast"></div>
+</div></div>
+</div>
+
+<!-- ================= right: notes ================= -->
+<section class="notes">
+  <div id="notes"></div>
+  <h2>The current app (your screenshots)</h2>
+  <p style="margin:0 0 10px;color:#5d6b65;font-size:13.5px">What I saw in <code>docs/superApp/super_adera_1..8.png</code>. Click a picture to enlarge it.</p>
+  <div class="shots" id="shots"></div>
+</section>
+</div>
+<div class="zoom" id="zoom"><img alt=""></div>
+
+<script>
+(function () {
+"use strict";
+var $ = function (s) { return document.querySelector(s); };
+var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
+var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]; }); };
+
+/* ================= state ================= */
+var S = { lang: "en", city: "add", dark: false, trip: false, loading: false, view: "home", hist: [], slide: 0, cat: "all",
+  pins: ["food", "ride", "events", "edir"], feedFilter: "open", answers: {}, carPos: 18, step: 1 };
+
+/* ================= text ================= */
+var T = {
+  hello: ["Good morning", "እንደምን አደሩ"], search: ["Search apps, services, events", "መተግበሪያ፣ አገልግሎት፣ ዝግጅት ይፈልጉ"],
+  forYou: ["For you today", "ለእርስዎ ዛሬ"], services: ["Your mini apps", "የእርስዎ መተግበሪያዎች"], seeAll: ["See all", "ሁሉንም"],
+  pros: ["Book a pro", "ባለሙያ ይዘዙ"], events: ["Events near you", "በአቅራቢያዎ ያሉ ዝግጅቶች"], deals: ["Deals", "ቅናሾች"],
+  recent: ["Continue where you left", "ካቆሙበት ይቀጥሉ"], home: ["Home", "መነሻ"], apps: ["Apps", "መተግበሪያዎች"], activity: ["Activity", "እንቅስቃሴ"],
+  me: ["Me", "እኔ"], scan: ["Scan", "ይቃኙ"], allApps: ["All mini apps", "ሁሉም መተግበሪያዎች"], pinned: ["Pinned", "የተሰኩ"], edit: ["Edit", "አስተካክል"],
+  browse: ["Browse", "ያስሱ"], needsYou: ["Needs you", "እርስዎን የሚጠብቁ"], all: ["All", "ሁሉም"], language: ["Language", "ቋንቋ"], myCity: ["My city", "ከተማዬ"],
+  change: ["Change", "ቀይር"], trip: ["Trip mode", "የጉዞ ሁኔታ"], tripSub: ["Plan for the city you're traveling to", "ለሚጓዙበት ከተማ ያቅዱ"], dark: ["Dark mode", "ጨለማ ገጽታ"],
+  perms: ["App permissions", "የመተግበሪያ ፈቃዶች"], permsSub: ["What each mini app may see: location, contact, notifications", "እያንዳንዱ መተግበሪያ ምን ማየት እንደሚችል"],
+  notifs: ["Notifications", "ማሳወቂያዎች"], notifsSub: ["Mute an app, quiet hours", "መተግበሪያ ዝም ማሰኘት"], payments: ["Payments & receipts", "ክፍያዎች እና ደረሰኞች"],
+  devices: ["Devices", "መሣሪያዎች"], help: ["Help & report a problem", "እገዛ እና ችግር ሪፖርት"], signout: ["Sign out", "ውጣ"],
+  scanHelp: ["Scan a shop, a ticket, a table or a friend's code", "የሱቅ፣ የትኬት፣ የጠረጴዛ ወይም የጓደኛ ኮድ ይቃኙ"],
+  open: ["Open", "ክፈት"], going: ["Going?", "ይመጣሉ?"], sponsored: ["Sponsored", "ማስታወቂያ"]
+};
+var t = function (k) { return T[k] ? T[k][S.lang === "am" ? 1 : 0] : k; };
+var L = function (en, am) { return S.lang === "am" && am ? am : en; };
+
+/* ================= data ================= */
+var APPS = [
+  {id: "food", en: "Food Delivery", am: "ምግብ አቅርቦት", e: "🍲", bg: "linear-gradient(135deg,#ffe3c2,#ffc58a)", cat: "food", r: 4.6, d: ["Restaurants near you, in 30 minutes", "በ30 ደቂቃ ከአቅራቢያዎ ምግብ ቤቶች"]},
+  {id: "ride", en: "Ride", am: "ጉዞ", e: "🚕", bg: "linear-gradient(135deg,#d9ecff,#a9d0ff)", cat: "travel", r: 4.4, d: ["Cars, bajaj and airport rides", "መኪና፣ ባጃጅ እና የአየር ማረፊያ ጉዞ"]},
+  {id: "events", en: "Events", am: "ዝግጅቶች", e: "🎉", bg: "linear-gradient(135deg,#ffd9ec,#ffadd2)", cat: "community", r: 4.8, d: ["Concerts, club nights, church events", "ኮንሰርቶች፣ ምሽቶች፣ የቤተክርስቲያን ዝግጅቶች"]},
+  {id: "edir", en: "Edir", am: "እድር", e: "🤝", bg: "linear-gradient(135deg,#d8f5e5,#9fe2bf)", cat: "community", r: 4.9, d: ["Your Edir: dues, meetings, support", "እድርዎ፡ መዋጮ፣ ስብሰባ፣ ድጋፍ"]},
+  {id: "market", en: "Habesha Market", am: "ገበያ", e: "🛍️", bg: "linear-gradient(135deg,#fff0c9,#ffd970)", cat: "shopping", r: 4.3, d: ["Spices, coffee, kemis, crafts", "ቅመም፣ ቡና፣ ቀሚስ፣ የእጅ ሥራ"]},
+  {id: "pickup", en: "Airport Pickup", am: "የአየር ማረፊያ", e: "✈️", bg: "linear-gradient(135deg,#e1e6ff,#b4c0ff)", cat: "travel", r: 4.7, d: ["Prepaid SUV pickup, Bole and DC airports", "ከቦሌ እና ዲሲ አየር ማረፊያ"]},
+  {id: "fix", en: "Handyman", am: "ጥገና", e: "🧰", bg: "linear-gradient(135deg,#e7e3ff,#c7bcff)", cat: "services", r: 4.5, d: ["Plumbers, electricians, cleaners", "የቧንቧ፣ የኤሌክትሪክ፣ የጽዳት ባለሙያዎች"]},
+  {id: "homes", en: "Homes & Rooms", am: "ቤቶች", e: "🏠", bg: "linear-gradient(135deg,#dff6ff,#a6e3ff)", cat: "services", r: 4.2, d: ["Rooms, apartments, short stays", "ክፍሎች፣ አፓርታማዎች፣ አጭር ቆይታ"]},
+  {id: "jobs", en: "Jobs", am: "ሥራ", e: "💼", bg: "linear-gradient(135deg,#f3e6d8,#e4c29d)", cat: "services", r: 4.1, d: ["Jobs from Habesha businesses", "ከሐበሻ ንግዶች የሥራ ማስታወቂያዎች"]},
+  {id: "cal", en: "Calendar", am: "ቀን መቁጠሪያ", e: "📅", bg: "linear-gradient(135deg,#e6f7d9,#bfe9a0)", cat: "tools", r: 4.9, d: ["Ethiopian dates, fasting days, holidays", "የኢትዮጵያ ቀናት፣ ጾሞች፣ በዓላት"]},
+  {id: "faith", en: "Church & Mosque", am: "ቤተ እምነት", e: "⛪", bg: "linear-gradient(135deg,#fff3dc,#f7d28d)", cat: "community", r: 4.8, d: ["Service times, live streams, giving", "የአገልግሎት ሰዓት፣ ቀጥታ ስርጭት"]},
+  {id: "lab", en: "Bridge Lab", am: "ብሪጅ ላብ", e: "🧪", bg: "linear-gradient(135deg,#e9eef5,#c9d3e3)", cat: "tools", r: 0, d: ["Test mini app for the bridge", "የሙከራ መተግበሪያ"]}
+];
+var CATS = [["all", "All", "ሁሉም"], ["food", "Food", "ምግብ"], ["travel", "Travel", "ጉዞ"], ["community", "Community", "ማኅበረሰብ"], ["shopping", "Shopping", "ግብይት"], ["services", "Services", "አገልግሎቶች"], ["tools", "Tools", "መሣሪያዎች"]];
+var app = function (id) { return APPS.filter(function (a) { return a.id === id; })[0]; };
+var CITY = {
+  add: { name: ["Addis Ababa", "አዲስ አበባ"], cur: "ETB", tz: "Africa/Addis_Ababa",
+    pros: [["Plumbing", "ቧንቧ", "🚰", 400, "#0f6f8f,#1593b8"], ["Electrical", "ኤሌክትሪክ", "💡", 350, "#b5650d,#e08a1e"], ["Cleaning", "ጽዳት", "🧽", 300, "#2f7d32,#4caf50"], ["Beauty", "ውበት", "💇🏾‍♀️", 250, "#8e2a6b,#c2418f"]],
+    events: [["Timket at Jan Meda", "ጥምቀት በጃንሜዳ", "🕊️", "JAN", "19", "Jan Meda · free", "Free", "#e3f0ff"], ["Ethio-jazz night", "የኢትዮ ጃዝ ምሽት", "🎷", "DEC", "20", "Fendika Cultural Center", "500 ETB", "#fdeacc"], ["Genna family market", "የገና ገበያ", "🎄", "JAN", "4", "Meskel Square", "Free", "#dff5e7"]],
+    deals: [["20%", "Buna for two", "የሁለት ሰው ቡና", "☕", "Tomoca · ends in 2 days"], ["15%", "First Ride trip", "የመጀመሪያ ጉዞ", "🚕", "Ride · new users"], ["2 for 1", "Injera pack", "የእንጀራ ጥቅል", "🫓", "Mama's Kitchen · today"]],
+    hero: [["New Year's Eve party", "የአዲስ ዓመት ምሽት", "DJ nights across Addis · tickets on Adera", "🎆", "#4a1d7a,#a23ea8", "events"], ["Food in 30 minutes", "ምግብ በ30 ደቂቃ", "Order from restaurants near you", "🍲", "#073d2b,#1fa06a", "food"], ["Coming home for Genna?", "ለገና ወደ አገር ቤት?", "Airport pickup, booked before you fly", "✈️", "#13306b,#2563eb", "pickup"]] },
+  dc: { name: ["Washington DC", "ዋሽንግተን ዲሲ"], cur: "USD", tz: "America/New_York",
+    pros: [["Tax help", "የግብር እገዛ", "🧾", 60, "#0f6f8f,#1593b8"], ["Braiding", "ሹሩባ", "💇🏾‍♀️", 90, "#8e2a6b,#c2418f"], ["Movers", "ዕቃ አጓጓዥ", "📦", 120, "#b5650d,#e08a1e"], ["Notary", "ኖታሪ", "🖋️", 25, "#2f7d32,#4caf50"]],
+    events: [["Genna celebration", "የገና በዓል አከባበር", "⛪", "JAN", "7", "St. Mary Church, DC", "Free", "#e3f0ff"], ["Habesha night", "የሐበሻ ምሽት", "🎶", "DEC", "27", "U Street · 21+", "$25", "#fdeacc"], ["Edir annual meeting", "የእድር ዓመታዊ ስብሰባ", "🤝", "JAN", "11", "Silver Spring", "Members", "#dff5e7"]],
+    deals: [["10%", "Injera weekly", "ሳምንታዊ እንጀራ", "🫓", "Habesha Bakery · Silver Spring"], ["$15 off", "Airport pickup Bole", "የቦሌ አየር ማረፊያ", "✈️", "Book before you fly"], ["Free", "Tax checkup", "የግብር ምርመራ", "🧾", "Selam Tax · Jan only"]],
+    hero: [["Habesha night on U Street", "የሐበሻ ምሽት", "Live band · tickets on Adera", "🎶", "#4a1d7a,#a23ea8", "events"], ["Flying home for Genna?", "ለገና ወደ አገር ቤት?", "Book your Bole pickup and a car now", "✈️", "#13306b,#2563eb", "pickup"], ["Injera at your door", "እንጀራ እቤትዎ", "Weekly delivery from Habesha bakeries", "🫓", "#073d2b,#1fa06a", "food"]] }
+};
+var C = function () { return CITY[S.city]; };
+var money = function (n) { return C().cur === "USD" ? "$" + n : n + " ETB"; };
+
+/* ================= activity cards ================= */
+var FEED = [
+  {id: "pick", app: "pickup", kind: "status", live: true, t: ["Your driver is on the way", "ሾፌርዎ በመንገድ ላይ ነው"], b: ["Dawit · Toyota V8 · AA 3-B48211", "ዳዊት · ቶዮታ V8"], steps: [["Booked", "ተይዟል"], ["Driver on the way", "ሾፌሩ በመንገድ ላይ"], ["At the airport", "አየር ማረፊያ ደርሷል"], ["Done", "ተጠናቋል"]], ago: "now"},
+  {id: "timket", app: "events", kind: "yesno", t: ["Are you coming to Timket?", "ለጥምቀት ይመጣሉ?"], b: ["Jan 19 · Jan Meda · we'll save you a spot", "ጥር 11 · ጃንሜዳ"], im: "🕊️", imbg: "#e3f0ff", ago: "12 min"},
+  {id: "slot", app: "fix", kind: "dropdown", t: ["Pick a time for the plumber", "ለቧንቧ ሠራተኛው ሰዓት ይምረጡ"], b: ["Kitchen sink leak · Hana Plumbing", "የወጥ ቤት ቧንቧ"], opts: ["Today 16:00", "Tomorrow 09:00", "Tomorrow 11:30"], ago: "1 h"},
+  {id: "rate", app: "food", kind: "rating", t: ["How was your lunch from Mama's Kitchen?", "ከማማ ኪችን ምሳዎ እንዴት ነበር?"], b: ["Shiro, tibs, 2 injera", "ሽሮ፣ ጥብስ"], ago: "yesterday", closed: false, answered: true, ans: "★★★★★"},
+  {id: "dues", app: "edir", kind: "pay", later: true, t: ["March dues: " , "የመጋቢት መዋጮ፡ "], amount: {add: 200, dc: 20}, b: ["Due Friday · 46 of 80 members paid", "እስከ ዓርብ · 46 ከ80 አባላት ከፍለዋል"], progress: 58, ago: "2 h"},
+  {id: "news", app: "faith", kind: "info", t: ["Christmas Eve service times", "የገና ዋዜማ የአገልግሎት ሰዓት"], b: ["Jan 6, 18:00 until morning · live stream on Adera", "ጥር 6 ከ18:00 ጀምሮ"], im: "⛪", imbg: "#fff3dc", ago: "3 h", answered: false}
+];
+FEED.forEach(function (f) { if (f.answered) S.answers[f.id] = f.ans; });
+var openCount = function () { return FEED.filter(function (f) { return f.kind !== "info" && f.kind !== "status" && !S.answers[f.id]; }).length; };
+
+/* ================= Ethiopian date & time ================= */
+var EM = ["መስከረም", "ጥቅምት", "ኅዳር", "ታኅሣሥ", "ጥር", "የካቲት", "መጋቢት", "ሚያዝያ", "ግንቦት", "ሰኔ", "ሐምሌ", "ነሐሴ", "ጳጉሜን"];
+var EMen = ["Meskerem", "Tikimt", "Hidar", "Tahsas", "Tir", "Yekatit", "Megabit", "Miyazya", "Ginbot", "Sene", "Hamle", "Nehase", "Pagume"];
+var WD = ["እሑድ", "ሰኞ", "ማክሰኞ", "ረቡዕ", "ሐሙስ", "ዓርብ", "ቅዳሜ"];
+function ethDate(d) {
+  var y = d.getFullYear(), leapNext = ((y + 1) % 4 === 0 && (y + 1) % 100 !== 0) || (y + 1) % 400 === 0;
+  var ny = new Date(Date.UTC(y, 8, leapNext ? 12 : 11)), cur = Date.UTC(y, d.getMonth(), d.getDate()), ey;
+  if (cur < ny.getTime()) { var py = y - 1, lp = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; ny = new Date(Date.UTC(py, 8, lp ? 12 : 11)); ey = py - 7; } else ey = y - 7;
+  var days = Math.round((cur - ny.getTime()) / 864e5);
+  return { y: ey, m: Math.floor(days / 30), d: days % 30 + 1, wd: d.getDay() };
+}
+function renderDates() {
+  var now = new Date(), e = ethDate(now);
+  var addis = new Date(now.toLocaleString("en-US", {timeZone: "Africa/Addis_Ababa"}));
+  var h = addis.getHours(), eh = (h + 6) % 12 || 12, part = h >= 6 && h < 18 ? L("day", "ቀን") : L("night", "ሌሊት");
+  var dc = new Date(now.toLocaleString("en-US", {timeZone: "America/New_York"}));
+  var hm = function (x) { return String(x.getHours()).padStart(2, "0") + ":" + String(x.getMinutes()).padStart(2, "0"); };
+  $("#dates").innerHTML =
+    '<span class="chip">📅 ' + (S.lang === "am" ? WD[e.wd] + "፣ " + EM[e.m] + " " + e.d + "፣ " + e.y : EMen[e.m] + " " + e.d + ", " + e.y + " E.C.") + '</span>' +
+    '<span class="chip">🕰️ ' + L("Ethiopian time ", "የኢትዮጵያ ሰዓት ") + eh + ":" + String(addis.getMinutes()).padStart(2, "0") + " " + part + '</span>' +
+    '<span class="chip">' + (S.city === "dc" ? "🇪🇹 Addis " + hm(addis) : "🇺🇸 DC " + hm(dc)) + '</span>';
+  $("#clock").textContent = hm(S.city === "dc" ? dc : addis);
+}
+
+/* ================= HOME ================= */
+function iconHTML(a, size) { return '<div class="ico" style="background:' + a.bg + (size ? ";width:" + size + "px;height:" + size + "px" : "") + '">' + a.e + '</div>'; }
+function renderHome() {
+  var c = C();
+  $("#cityName").textContent = c.name[S.lang === "am" ? 1 : 0];
+  if (S.loading) {
+    $("#homeBody").innerHTML = '<div class="sk" style="height:176px;margin:0 16px;border-radius:26px"></div>' +
+      '<div class="sec"><div class="sk" style="width:140px;height:20px"></div></div>' +
+      '<div class="grid">' + Array(8).join('<div style="display:grid;justify-items:center;gap:6px"><div class="sk" style="width:62px;height:62px;border-radius:20px"></div><div class="sk" style="width:52px;height:10px"></div></div>') + '</div>' +
+      '<div class="sec"><div class="sk" style="width:120px;height:20px"></div></div><div class="row"><div class="sk" style="flex:none;width:230px;height:190px;border-radius:20px"></div><div class="sk" style="flex:none;width:230px;height:190px;border-radius:20px"></div></div>';
+    return;
+  }
+  var h = '<div class="hero" id="hero">' + c.hero.map(function (s, i) {
+    return '<div class="slide" style="background:linear-gradient(120deg,' + s[4] + ');opacity:' + (i === S.slide ? 1 : 0) + ';pointer-events:' + (i === S.slide ? "auto" : "none") + '"><div class="art">' + s[3] + '</div>' +
+      '<div class="txt"><span class="spons">' + t("sponsored") + '</span><b>' + esc(L(s[0], s[1])) + '</b><small>' + esc(s[2]) + '</small><button class="cta" data-open="' + s[5] + '">' + t("open") + ' →</button></div></div>';
+  }).join("") + '</div><div class="dots" id="dots">' + c.hero.map(function (_, i) { return '<i class="' + (i === S.slide ? "on" : "") + '" data-s="' + i + '"></i>'; }).join("") + '</div>';
+
+  // for you today
+  var open = FEED.filter(function (f) { return !S.answers[f.id] && f.kind !== "info"; }).slice(0, 3);
+  h += '<div class="sec"><h4><span class="si">⚡</span>' + t("forYou") + '</h4><a data-go="activity">' + t("seeAll") + '</a></div><div class="row">' +
+    open.map(function (f) {
+      var a = app(f.app), extra = f.kind === "status" ? '<span class="live">LIVE</span> · ' + L(f.steps[S.step][0], f.steps[S.step][1]) :
+        f.kind === "pay" ? '<div class="bar" style="margin-top:6px"><i style="width:' + f.progress + '%"></i></div>' :
+        '<span style="color:var(--g600);font-weight:700;font-size:12.5px">' + L("Tap to answer", "ለመመለስ ይንኩ") + ' →</span>';
+      return '<div class="mini" data-go="activity"><div class="top"><span class="lg" style="background:' + a.bg + '">' + a.e + '</span>' + esc(L(a.en, a.am)) + ' · ' + f.ago + '</div><b>' + esc(cardTitle(f)) + '</b>' + extra + '</div>';
+    }).join("") + '</div>';
+
+  // apps
+  var mine = ["food", "ride", "events", "edir", "market", "pickup", "fix"];
+  h += '<div class="sec"><h4><span class="si">🧩</span>' + t("services") + '</h4><a data-go="apps">' + t("seeAll") + '</a></div><div class="grid">' +
+    mine.map(function (id) { var a = app(id); return '<button class="app" data-open="' + id + '">' + iconHTML(a).replace('</div>', (S.pins.indexOf(id) >= 0 ? '<span class="pin">📌</span>' : '') + '</div>') + '<span>' + esc(L(a.en, a.am)) + '</span></button>'; }).join("") +
+    '<button class="app" data-go="apps"><div class="ico" style="background:var(--card);font-size:22px">⋯</div><span>' + L("More", "ተጨማሪ") + '</span></button></div>';
+
+  // travel
+  if (S.trip || S.city === "add") {
+    h += S.city === "add"
+      ? '<div class="travel" id="tripCard"><span class="fl">🇺🇸</span><div><b>' + L("Going to the USA?", "ወደ አሜሪካ ይሄዳሉ?") + '</b><small>' + L("See Habesha businesses, rooms and churches in your new city", "በአዲሱ ከተማዎ ያሉ የሐበሻ ንግዶችን ይመልከቱ") + '</small></div></div>'
+      : '';
+  } else {
+    h += '<div class="travel" id="tripCard"><span class="fl">🇪🇹</span><div><b>' + L("Flying home soon?", "በቅርቡ ወደ አገር ቤት?") + '</b><small>' + L("Plan Addis before you land: pickup, car, events", "ከማረፍዎ በፊት ያቅዱ") + '</small></div></div>';
+  }
+
+  // pros
+  h += '<div class="sec"><h4><span class="si">🧑🏾‍🔧</span>' + t("pros") + '</h4><a data-open="fix">' + t("seeAll") + '</a></div><div class="row">' +
+    c.pros.map(function (p) { return '<div class="tile" data-open="fix" style="background:linear-gradient(135deg,' + p[4] + ')"><span class="ti">' + p[2] + '</span><div><b>' + esc(L(p[0], p[1])) + '</b><br><small>' + L("from ", "ከ ") + money(p[3]) + '</small></div><span class="go">↗</span></div>'; }).join("") + '</div>';
+
+  // events
+  h += '<div class="sec"><h4><span class="si">🎉</span>' + t("events") + '</h4><a data-open="events">' + t("seeAll") + '</a></div><div class="row">' +
+    c.events.map(function (ev) { return '<div class="event" data-open="events"><div class="pic" style="background:' + ev[7] + '">' + ev[2] + '<div class="when">' + ev[3] + '<b>' + ev[4] + '</b></div></div><div class="body"><b>' + esc(L(ev[0], ev[1])) + '</b><small>📍 ' + esc(ev[5]) + '</small><div class="foot"><span class="price">' + ev[6] + '</span><button class="btn ghost goingBtn">' + t("going") + '</button></div></div></div>'; }).join("") + '</div>';
+
+  // deals
+  h += '<div class="sec"><h4><span class="si">🏷️</span>' + t("deals") + '</h4><a>' + t("seeAll") + '</a></div><div class="row">' +
+    c.deals.map(function (d) { return '<div class="deal"><span class="off">' + d[0] + '</span><div class="dp">' + d[3] + '</div><b>' + esc(L(d[1], d[2])) + '</b><small>' + esc(d[4]) + '</small><div style="margin-top:8px"><button class="btn ghost claim">' + L("Get coupon", "ኩፖን ያግኙ") + '</button></div></div>'; }).join("") + '</div>';
+
+  // recent
+  h += '<div class="sec"><h4><span class="si">🕘</span>' + t("recent") + '</h4></div>' +
+    [["food", L("Order #4471 · Mama's Kitchen · delivered", "ትዕዛዝ #4471 · ደርሷል")], ["lab", L("Bridge tests · 41 of 116 done", "41 ከ116 ሙከራዎች")]].map(function (r) { var a = app(r[0]); return '<div class="recent" data-open="' + r[0] + '">' + iconHTML(a) + '<div><b>' + esc(L(a.en, a.am)) + '</b><small>' + esc(r[1]) + '</small></div><span style="color:var(--g600)">▶</span></div>'; }).join("");
+  $("#homeBody").innerHTML = h;
+}
+
+/* ================= APPS ================= */
+function renderApps() {
+  $("#catChips").innerHTML = CATS.map(function (c) { return '<button class="chip' + (S.cat === c[0] ? " on" : "") + '" data-cat="' + c[0] + '">' + L(c[1], c[2]) + '</button>'; }).join("");
+  $("#pinGrid").innerHTML = S.pins.map(function (id) { var a = app(id); return '<button class="app" data-open="' + id + '">' + iconHTML(a) + '<span>' + esc(L(a.en, a.am)) + '</span></button>'; }).join("");
+  $("#appCards").innerHTML = APPS.filter(function (a) { return S.cat === "all" || a.cat === S.cat; }).map(function (a) {
+    var cat = CATS.filter(function (c) { return c[0] === a.cat; })[0];
+    return '<div class="acard" data-open="' + a.id + '"><button class="info" data-info="' + a.id + '">i</button>' + iconHTML(a) +
+      '<b>' + esc(L(a.en, a.am)) + '</b><p>' + esc(L(a.d[0], a.d[1])) + '</p><div class="meta"><span>' + (a.r ? '<span style="color:var(--gold)">★</span> ' + a.r : '<span style="color:var(--muted)">' + L("New", "አዲስ") + '</span>') + '</span><span class="cat">' + L(cat[1], cat[2]) + '</span></div></div>';
+  }).join("");
+}
+
+/* ================= SEARCH ================= */
+function renderSearch() {
+  var q = ($("#q").value || "").toLowerCase().trim();
+  $("#q").placeholder = t("search");
+  $("#qChips").innerHTML = (q ? "" : ["injera", "plumber", "Timket", "airport"].map(function (s) { return '<button class="chip qs">' + s + '</button>'; }).join(""));
+  if (!q) { $("#qRes").innerHTML = '<div class="sec"><h4>' + L("Popular in ", "ተወዳጅ በ") + C().name[S.lang === "am" ? 1 : 0] + '</h4></div>' + APPS.slice(0, 4).map(rowApp).join(""); return; }
+  var apps = APPS.filter(function (a) { return (a.en + a.am + a.d[0] + a.cat).toLowerCase().indexOf(q) >= 0; });
+  var evs = C().events.filter(function (e) { return (e[0] + e[1] + e[5]).toLowerCase().indexOf(q) >= 0; });
+  var pros = C().pros.filter(function (p) { return (p[0] + p[1]).toLowerCase().indexOf(q) >= 0 || (q.indexOf("plumb") >= 0 && p[0] === "Plumbing"); });
+  var deals = C().deals.filter(function (d) { return (d[1] + d[4]).toLowerCase().indexOf(q) >= 0; });
+  var h = "";
+  if (apps.length) h += '<div class="sec"><h4>' + t("apps") + '</h4></div>' + apps.map(rowApp).join("");
+  if (pros.length) h += '<div class="sec"><h4>' + t("pros") + '</h4></div>' + pros.map(function (p) { return '<div class="recent" data-open="fix"><div class="ico" style="background:linear-gradient(135deg,' + p[4] + ')">' + p[2] + '</div><div><b>' + esc(L(p[0], p[1])) + '</b><small>' + L("from ", "ከ ") + money(p[3]) + '</small></div></div>'; }).join("");
+  if (evs.length) h += '<div class="sec"><h4>' + t("events") + '</h4></div>' + evs.map(function (e) { return '<div class="recent" data-open="events"><div class="ico" style="background:' + e[7] + '">' + e[2] + '</div><div><b>' + esc(L(e[0], e[1])) + '</b><small>' + e[3] + " " + e[4] + " · " + esc(e[5]) + '</small></div></div>'; }).join("");
+  if (deals.length) h += '<div class="sec"><h4>' + t("deals") + '</h4></div>' + deals.map(function (d) { return '<div class="recent"><div class="ico" style="background:#ffe8e6">' + d[3] + '</div><div><b>' + d[0] + " · " + esc(L(d[1], d[2])) + '</b><small>' + esc(d[4]) + '</small></div></div>'; }).join("");
+  $("#qRes").innerHTML = h || '<p class="pad" style="color:var(--muted)">' + L("Nothing found. Try “injera” or “Timket”.", "ምንም አልተገኘም።") + '</p>';
+}
+function rowApp(a) { return '<div class="recent" data-open="' + a.id + '">' + iconHTML(a) + '<div><b>' + esc(L(a.en, a.am)) + '</b><small>' + esc(L(a.d[0], a.d[1])) + '</small></div><button class="btn ghost">' + t("open") + '</button></div>'; }
+
+/* ================= ACTIVITY ================= */
+function cardTitle(f) { return f.kind === "pay" ? L(f.t[0], f.t[1]) + money(f.amount[S.city]) : L(f.t[0], f.t[1]); }
+function renderFeed() {
+  var list = FEED.filter(function (f) { return S.feedFilter === "all" || (!S.answers[f.id] && f.kind !== "info") || f.kind === "status"; });
+  $("#feed").innerHTML = list.map(function (f) {
+    var a = app(f.app), done = S.answers[f.id];
+    var h = '<div class="ac" data-card="' + f.id + '"><div class="hd"><span class="lg" style="background:' + a.bg + '">' + a.e + '</span><b style="color:var(--text)">' + esc(L(a.en, a.am)) + '</b> · ' + f.ago + (f.live ? ' · <span class="live">LIVE</span>' : '') + '<span class="menu" data-menu="' + f.id + '">⋯</span></div>';
+    if (f.im) h += '<div class="im" style="background:' + f.imbg + '">' + f.im + '</div>';
+    h += '<div class="t">' + esc(cardTitle(f)) + '</div><div class="b">' + esc(L(f.b[0], f.b[1])) + '</div>';
+    if (f.kind === "status") {
+      h += '<div class="map"><span class="car" style="left:' + S.carPos + '%">🚙</span><span class="me">📍</span></div><div class="steps">' + f.steps.map(function (s, i) { return '<div class="step ' + (i < S.step ? "p" : i === S.step ? "n" : "") + '"><span class="d"></span>' + esc(L(s[0], s[1])) + '</div>'; }).join("") + '</div>' +
+        '<div class="acts"><button class="btn ghost" data-act="call">📞 ' + L("Call", "ደውል") + '</button><button class="btn ghost" data-act="share">📍 ' + L("Share my location", "አካባቢዬን አጋራ") + '</button></div>';
+    } else if (done) {
+      h += '<div class="done">✓ ' + L("Sent to ", "ተልኳል ለ ") + esc(L(a.en, a.am)) + ' · ' + esc(done) + '</div>';
+    } else if (f.kind === "yesno") {
+      h += '<div class="acts"><button class="btn" data-ans="' + L("Yes", "አዎ") + '">' + L("Yes, I'm coming", "አዎ፣ እመጣለሁ") + '</button><button class="btn ghost" data-ans="' + L("No", "አይ") + '">' + L("Not this time", "በዚህ ጊዜ አይደለም") + '</button></div>';
+    } else if (f.kind === "dropdown") {
+      h += '<div class="acts"><select id="sel-' + f.id + '"><option value="">' + L("Choose a time", "ሰዓት ይምረጡ") + '</option>' + f.opts.map(function (o) { return "<option>" + o + "</option>"; }).join("") + '</select><button class="btn" data-ans="#sel-' + f.id + '">' + L("Book", "ያዝ") + '</button></div>';
+    } else if (f.kind === "rating") {
+      h += '<div class="acts"><div class="stars" data-stars="' + f.id + '">' + [1,2,3,4,5].map(function (i) { return '<span data-s="' + i + '">★</span>'; }).join("") + '</div><textarea rows="2" placeholder="' + L("Anything to tell the kitchen?", "ለወጥ ቤቱ የሚሉት ነገር?") + '"></textarea><button class="btn" data-ans="*stars">' + L("Send", "ላክ") + '</button></div>';
+    } else if (f.kind === "pay") {
+      h += '<div class="pad" style="padding:0 14px 4px"><div class="bar"><i style="width:' + f.progress + '%"></i></div></div><div class="acts"><button class="btn" data-pay="' + f.id + '">' + L("Pay ", "ይክፈሉ ") + money(f.amount[S.city]) + '</button><button class="btn ghost" data-ans="' + L("Remind me Friday", "ዓርብ አስታውሰኝ") + '">' + L("Remind me Friday", "ዓርብ አስታውሰኝ") + '</button></div>';
+    } else if (f.kind === "info") {
+      h += '<div class="acts"><button class="btn ghost" data-open="' + f.app + '">' + L("Open ", "ክፈት ") + esc(L(a.en, a.am)) + ' →</button></div>';
+    }
+    return h + '</div>';
+  }).join("") || '<p class="pad" style="color:var(--muted);text-align:center;margin-top:40px">🎉 ' + L("All done. Nothing needs you right now.", "ሁሉም ተጠናቋል።") + '</p>';
+  var n = openCount();
+  $("#openN").textContent = n; $("#tabBadge").textContent = n; $("#bellBadge").textContent = n;
+  $("#tabBadge").classList.toggle("hidden", !n); $("#bellBadge").classList.toggle("hidden", !n);
+}
+
+/* ================= MINI APP ================= */
+var CAP_COLORS = { food: "#c8202f", ride: "#1559c7", events: "#8e2a6b", edir: "#0e6b4a", market: "#b47a00", pickup: "#13306b", fix: "#5b3fc4", homes: "#0f6f8f", jobs: "#7a5230", cal: "#2f7d32", faith: "#9a6a00", lab: "#33415c" };
+function openApp(id) {
+  var a = app(id); if (!a) return;
+  S.mapp = id;
+  $("#mappName").textContent = id === "food" ? "Deliver Addis" : L(a.en, a.am);
+  $("#mappTop").style.background = CAP_COLORS[id];
+  var body;
+  if (id === "food") {
+    body = '<div class="heroimg"><small>🍽️ Deliver Addis</small><b>' + L("Your favorite food, delivered to your door.", "የሚወዱት ምግብ እቤትዎ ድረስ።") + '</b></div>' +
+      [["Mama's Kitchen", "Shiro, tibs, kitfo · 25–35 min", "🍲", "4.8"], ["Yod Abyssinia", "Traditional · live music · 40 min", "🥘", "4.7"], ["Kaldi's Coffee", "Coffee, cakes · 15 min", "☕", "4.5"], ["Sishu", "Burgers, sandwiches · 30 min", "🍔", "4.6"]]
+        .map(function (r) { return '<div class="rest"><div class="rp">' + r[2] + '</div><div style="flex:1"><b>' + r[0] + '</b><br><small style="color:#666">' + r[1] + '</small></div><span>★ ' + r[3] + '</span></div>'; }).join("") +
+      '<div style="padding:16px"><button class="btn block" style="background:#c8202f" id="mappPay">' + L("Checkout ", "ይክፈሉ ") + money(S.city === "dc" ? 32 : 640) + '</button><p style="font-size:12px;color:#888;text-align:center">' + L("Payment opens Adera's own sheet", "ክፍያ በአደራ ይከፈታል") + ' <span class="tag later">later</span></p></div>';
+  } else {
+    body = '<div style="padding:40px 20px;text-align:center"><div style="font-size:64px">' + a.e + '</div><h2 style="color:#222">' + esc(L(a.en, a.am)) + '</h2><p style="color:#666">' + esc(L(a.d[0], a.d[1])) + '</p><p style="color:#999;font-size:13px">' + L("The partner's own web page loads here. Adera only draws the top bar.", "የአጋሩ ገጽ እዚህ ይጫናል።") + '</p></div>';
+  }
+  $("#mappBody").innerHTML = body;
+  go("mapp");
+  if (!S.permAsked && id === "food") { S.permAsked = true; setTimeout(function () { permSheet(a); }, 600); }
+}
+
+/* ================= sheets ================= */
+function sheet(html) { $("#sheet").innerHTML = '<div class="grab"></div>' + html; $("#sheet").classList.add("on"); $("#scrim").classList.add("on"); }
+function closeSheet() { $("#sheet").classList.remove("on"); $("#scrim").classList.remove("on"); }
+function permSheet(a) {
+  sheet('<div style="display:flex;gap:12px;align-items:center">' + iconHTML(a, 52) + '<div><b>Deliver Addis</b><br><small style="color:var(--muted)">' + L("wants to use your location", "አካባቢዎን መጠቀም ይፈልጋል") + '</small></div></div>' +
+    '<p style="font-size:14px">' + L("To show restaurants near you and deliver to your door. You can change this any time in ••• › Permissions.", "በአቅራቢያዎ ያሉ ምግብ ቤቶችን ለማሳየት።") + '</p>' +
+    '<div class="opt on" data-perm="fine"><span class="oi">📍</span><div><b>' + L("Exact location", "ትክክለኛ አካባቢ") + '</b><small>' + L("For delivery to your door", "እቤት ድረስ ለማድረስ") + '</small></div></div>' +
+    '<div class="opt" data-perm="coarse"><span class="oi">🗺️</span><div><b>' + L("Approximate area only", "ግምታዊ አካባቢ ብቻ") + '</b><small>' + L("Neighborhood, about 3 km", "ሰፈር፣ ወደ 3 ኪ.ሜ") + '</small></div></div>' +
+    '<button class="btn block" data-close="allow">' + L("Allow", "ፍቀድ") + '</button><div style="height:8px"></div><button class="btn ghost block" data-close="deny">' + L("Not now", "አሁን አይደለም") + '</button>');
+}
+function moreSheet() {
+  var a = app(S.mapp);
+  sheet('<div style="display:flex;gap:12px;align-items:center;margin-bottom:12px">' + iconHTML(a, 48) + '<div style="flex:1"><b>' + ($("#mappName").textContent) + '</b><br><small style="color:var(--muted)">✓ ' + L("Verified partner", "የተረጋገጠ አጋር") + ' · ★ ' + (a.r || "–") + '</small></div></div>' +
+    '<div class="grid-ops"><div data-toast="' + L("Link copied", "ሊንክ ተቀድቷል") + '"><span>🔗</span>' + L("Share", "አጋራ") + '</div><div data-pin="' + a.id + '"><span>📌</span>' + (S.pins.indexOf(a.id) >= 0 ? L("Unpin", "ንቀል") : L("Pin", "ሰካ")) + '</div><div data-toast="' + L("Added to your home screen", "ወደ መነሻ ታክሏል") + '"><span>➕</span>' + L("Home screen", "መነሻ ገጽ") + '</div><div data-toast="' + L("Reloaded", "እንደገና ተጭኗል") + '"><span>🔄</span>' + L("Reload", "እንደገና ጫን") + '</div></div>' +
+    '<h3 style="font-size:15px">' + L("This app may", "ይህ መተግበሪያ") + '</h3>' +
+    [["📍", L("Use your location", "አካባቢዎን መጠቀም"), true], ["🔔", L("Send you notifications", "ማሳወቂያ መላክ"), true], ["⚡", L("Post to your Activity", "ወደ እንቅስቃሴዎ መላክ"), true], ["📞", L("See your phone number", "ስልክ ቁጥርዎን ማየት"), false]]
+      .map(function (p) { return '<div class="lrow"><span>' + p[0] + '</span><div><b style="font-weight:500">' + p[1] + '</b></div><button class="sw' + (p[2] ? " on" : "") + '" data-sw="1"></button></div>'; }).join("") +
+    '<div class="lrow"><span>⭐</span><div><b style="font-weight:500">' + L("Rate this app", "ይህን መተግበሪያ ደረጃ ይስጡ") + '</b></div><span>›</span></div>' +
+    '<div class="lrow" style="border:0;color:var(--red)"><span>🚩</span><div><b style="font-weight:500">' + L("Report a problem", "ችግር ሪፖርት አድርግ") + '</b></div><span>›</span></div>');
+}
+function infoSheet(id) {
+  var a = app(id);
+  sheet('<div style="display:flex;gap:14px;align-items:center">' + iconHTML(a, 64) + '<div><b style="font-size:18px">' + esc(L(a.en, a.am)) + '</b><br><small style="color:var(--muted)">✓ ' + L("Verified partner", "የተረጋገጠ አጋር") + ' · ' + (a.r ? "★ " + a.r + " (1.2k)" : L("New", "አዲስ")) + '</small></div></div>' +
+    '<p>' + esc(L(a.d[0], a.d[1])) + '</p>' +
+    '<div class="row" style="padding:0 0 10px">' + ["#ffe3c2", "#d9ecff", "#dff5e7"].map(function (c, i) { return '<div style="flex:none;width:110px;height:190px;border-radius:16px;background:' + c + ';display:grid;place-items:center;font-size:36px">' + a.e + '</div>'; }).join("") + '</div>' +
+    '<h3 style="font-size:15px">' + L("It may ask for", "ሊጠይቅ የሚችለው") + '</h3><div class="chips" style="padding:0 0 12px">' + ["📍 " + L("Location", "አካባቢ"), "🔔 " + L("Notifications", "ማሳወቂያ"), "👤 " + L("Your name", "ስምዎ")].map(function (x) { return '<span class="chip">' + x + '</span>'; }).join("") + '</div>' +
+    '<button class="btn block" data-open="' + id + '">' + t("open") + '</button>');
+}
+function citySheet() {
+  sheet('<h3>' + L("Where are you?", "የት ነዎት?") + '</h3>' +
+    [["add", "🇪🇹", "Addis Ababa", L("Prices in ETB", "ዋጋ በብር")], ["dc", "🇺🇸", "Washington DC", L("Prices in USD · DMV area", "ዋጋ በዶላር")], ["sea", "🇺🇸", "Seattle", L("Coming soon", "በቅርቡ")], ["dd", "🇪🇹", "Dire Dawa", L("Coming soon", "በቅርቡ")]]
+      .map(function (c) { return '<div class="opt' + (S.city === c[0] ? " on" : "") + '" data-city="' + c[0] + '"><span class="oi">' + c[1] + '</span><div><b>' + c[2] + '</b><small>' + c[3] + '</small></div>' + (S.city === c[0] ? "✓" : "") + '</div>'; }).join("") +
+    '<div class="lrow" style="border:0"><span>✈️</span><div><b>' + t("trip") + '</b><small>' + t("tripSub") + '</small></div><button class="sw' + (S.trip ? " on" : "") + '" id="tripSw2"></button></div>');
+}
+function paySheet(amountText, to) {
+  sheet('<h3>' + L("Pay ", "ክፍያ ") + amountText + '</h3><p style="margin:0 0 12px;color:var(--muted);font-size:13.5px">' + L("To ", "ለ ") + to + ' · <span class="tag later">' + L("needs the payment service", "የክፍያ አገልግሎት ያስፈልጋል") + '</span></p>' +
+    (S.city === "dc" ? [["💳", "Card", "Visa •••• 4242"], ["🅿️", "PayPal", ""]] : [["📱", "telebirr", "09•• ••• 482"], ["🏦", "CBE Birr", ""], ["💳", L("Card", "ካርድ"), ""]])
+      .map(function (r, i) { return '<div class="opt' + (i === 0 ? " on" : "") + '" data-rail="1"><span class="oi">' + r[0] + '</span><div><b>' + r[1] + '</b><small>' + r[2] + '</small></div></div>'; }).join("") +
+    '<button class="btn block" id="payNow">' + L("Pay ", "ይክፈሉ ") + amountText + '</button><p style="font-size:12px;color:var(--muted);text-align:center">🔒 ' + L("Adera's payment sheet. Mini apps never see your card or PIN.", "ሚኒ መተግበሪያዎች ካርድዎን አያዩም።") + '</p>');
+}
+function toast(msg) { var el = $("#toast"); el.textContent = msg; el.classList.add("on"); clearTimeout(toast.tm); toast.tm = setTimeout(function () { el.classList.remove("on"); }, 1800); }
+
+/* ================= navigation ================= */
+var VIEWS = ["home", "apps", "search", "activity", "me", "scan", "mapp"];
+function go(v, noHist) {
+  if (v === "back") { v = S.hist.pop() || "home"; noHist = true; }
+  if (!noHist && S.view !== v) S.hist.push(S.view);
+  S.view = v;
+  VIEWS.forEach(function (x) { $("#v-" + x).classList.toggle("hidden", x !== v); });
+  $("#tabbar").classList.toggle("hidden", v === "mapp" || v === "scan" || v === "search");
+  $("#status").classList.toggle("on-green", false);
+  $("#status").style.background = v === "mapp" ? CAP_COLORS[S.mapp] : v === "scan" ? "#111" : "";
+  $("#status").style.color = v === "mapp" || v === "scan" ? "#fff" : "";
+  $$("#tabbar button").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-go") === v); });
+  $$("#screens button").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-v") === v); });
+  if (v === "search") { renderSearch(); setTimeout(function () { $("#q").focus(); }, 50); }
+  if (v === "apps") renderApps();
+  if (v === "activity") renderFeed();
+  var sv = $("#v-" + v); if (sv && sv.scrollTo) sv.scrollTop = 0;
+  renderNotes();
+}
+function renderAll() {
+  document.querySelector(".screen").classList.toggle("dark", S.dark);
+  $$("[data-t]").forEach(function (el) { el.textContent = t(el.getAttribute("data-t")); });
+  $("#meCity").textContent = C().name[S.lang === "am" ? 1 : 0] + " · " + L("prices in ", "ዋጋ በ ") + C().cur;
+  $("#tripSw").classList.toggle("on", S.trip); $("#darkSw").classList.toggle("on", S.dark);
+  $$("#langSeg button, #langSeg2 button").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-l") === S.lang); });
+  $$("#citySeg button").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-c") === S.city); });
+  $$("#themeSeg button").forEach(function (b) { b.classList.toggle("on", (b.getAttribute("data-th") === "dark") === S.dark); });
+  $("#loadBtn").classList.toggle("on", S.loading);
+  renderDates(); renderHome(); renderApps(); renderFeed(); if (S.view === "search") renderSearch();
+  renderNotes();
+}
+
+/* ================= events ================= */
+document.addEventListener("click", function (e) {
+  var el = e.target.closest("[data-go],[data-open],[data-info],[data-cat],[data-s],[data-f],[data-ans],[data-pay],[data-menu],[data-close],[data-city],[data-perm],[data-rail],[data-sw],[data-toast],[data-pin],[data-l],[data-c],[data-th],[data-v],[data-act]");
+  var id = e.target.id;
+  if (id === "scrim") return closeSheet();
+  if (id === "cityBtn" || id === "cityBtn2" || e.target.closest("#cityBtn")) return citySheet();
+  if (id === "capClose") return go("back");
+  if (id === "capMore") return moreSheet();
+  if (id === "loadBtn") { S.loading = true; renderAll(); setTimeout(function () { S.loading = false; renderAll(); }, 1800); return; }
+  if (id === "tripSw" || id === "tripSw2") { S.trip = !S.trip; renderAll(); if (id === "tripSw2") citySheet(); toast(S.trip ? L("Trip mode on", "የጉዞ ሁኔታ በርቷል") : L("Trip mode off", "የጉዞ ሁኔታ ጠፍቷል")); return; }
+  if (id === "darkSw") { S.dark = !S.dark; renderAll(); return; }
+  if (id === "tripCard" || e.target.closest("#tripCard")) { S.city = S.city === "add" ? "dc" : "add"; S.trip = true; renderAll(); toast(L("Showing ", "እያሳየ ") + C().name[S.lang === "am" ? 1 : 0]); return; }
+  if (id === "payNow") { closeSheet(); var f = FEED.filter(function (x) { return x.id === "dues"; })[0]; S.answers.dues = L("Paid ", "ተከፍሏል ") + money(f.amount[S.city]); renderFeed(); renderHome(); toast("✓ " + L("Paid. Receipt in your inbox", "ተከፍሏል")); return; }
+  if (id === "mappPay") return paySheet(money(S.city === "dc" ? 32 : 640), "Deliver Addis");
+  if (id === "showQR") return sheet('<h3>' + L("My Adera code", "የአደራ ኮዴ") + '</h3><div style="width:200px;height:200px;margin:10px auto;background:repeating-conic-gradient(#13211b 0 25%,#fff 0 50%) 0 0/20px 20px;border-radius:16px;border:10px solid #fff;box-shadow:var(--shadow)"></div><p style="text-align:center;color:var(--muted);font-size:13px">' + L("Friends scan it to add you, shops to give you a receipt", "ጓደኞች ይቃኙት") + '</p>');
+  if (id === "fakeScan") { go("back"); setTimeout(function () { openApp("food"); toast(L("Table 4 · Kaldi's Coffee", "ጠረጴዛ 4")); }, 150); return; }
+  if (id === "editPins") { toast(L("Long-press an app to pin or unpin it", "ለመሰካት በረጅሙ ይጫኑ")); return; }
+  if (e.target.classList.contains("goingBtn")) { e.stopPropagation(); e.target.textContent = "✓ " + L("Going", "እመጣለሁ"); e.target.disabled = true; toast(L("Added to your calendar", "ወደ ቀን መቁጠሪያ ታክሏል")); return; }
+  if (e.target.classList.contains("claim")) { e.target.textContent = "✓ " + L("Saved", "ተቀምጧል"); e.target.disabled = true; toast(L("Coupon saved · show it at the counter", "ኩፖን ተቀምጧል")); return; }
+  if (e.target.classList.contains("qs")) { $("#q").value = e.target.textContent; renderSearch(); return; }
+  if (!el) return;
+  var g;
+  if ((g = el.getAttribute("data-v"))) return go(g);
+  if ((g = el.getAttribute("data-info"))) { e.stopPropagation(); return infoSheet(g); }
+  if ((g = el.getAttribute("data-open"))) { closeSheet(); return openApp(g); }
+  if ((g = el.getAttribute("data-go"))) return go(g);
+  if ((g = el.getAttribute("data-cat"))) { S.cat = g; return renderApps(); }
+  if (el.hasAttribute("data-s") && el.closest("#dots")) { S.slide = +el.getAttribute("data-s"); return renderHome(); }
+  if (el.hasAttribute("data-s") && el.closest(".stars")) { var n = +el.getAttribute("data-s"); el.parentNode.setAttribute("data-val", n); Array.prototype.forEach.call(el.parentNode.children, function (s, i) { s.classList.toggle("lit", i < n); }); return; }
+  if ((g = el.getAttribute("data-f"))) { S.feedFilter = g; $$("[data-f]").forEach(function (b) { b.classList.toggle("on", b === el); }); return renderFeed(); }
+  if ((g = el.getAttribute("data-ans"))) {
+    var card = el.closest("[data-card]").getAttribute("data-card"), val = g;
+    if (g.charAt(0) === "#") { val = $(g).value; if (!val) return toast(L("Pick a time first", "መጀመሪያ ሰዓት ይምረጡ")); }
+    if (g === "*stars") { var st = +(el.closest(".ac").querySelector(".stars").getAttribute("data-val") || 0); if (!st) return toast(L("Tap the stars first", "መጀመሪያ ኮከቦቹን ይንኩ")); val = "★★★★★".slice(0, st); }
+    S.answers[card] = val; renderFeed(); renderHome(); toast("✓ " + L("Sent to ", "ተልኳል ለ ") + L(app(FEED.filter(function (x) { return x.id === card; })[0].app).en, app(FEED.filter(function (x) { return x.id === card; })[0].app).am)); return;
+  }
+  if ((g = el.getAttribute("data-pay"))) { var ff = FEED.filter(function (x) { return x.id === g; })[0]; return paySheet(money(ff.amount[S.city]), L("Selam Edir", "ሰላም እድር")); }
+  if ((g = el.getAttribute("data-act"))) { return toast(g === "call" ? L("Calling Dawit…", "ዳዊትን በመደወል ላይ…") : L("Sharing your location for 30 min", "አካባቢዎ ለ30 ደቂቃ ይጋራል")); }
+  if ((g = el.getAttribute("data-menu"))) { return sheet('<h3>' + L("This card", "ይህ ካርድ") + '</h3><div class="lrow" data-close="dismiss"><span>🙈</span><div><b style="font-weight:500">' + L("Dismiss", "ደብቅ") + '</b></div></div><div class="lrow" data-close="mute"><span>🔕</span><div><b style="font-weight:500">' + L("Mute this app", "ይህን መተግበሪያ ዝም አሰኝ") + '</b></div></div><div class="lrow" data-close="report" style="border:0;color:var(--red)"><span>🚩</span><div><b style="font-weight:500">' + L("Report", "ሪፖርት") + '</b></div></div>'); }
+  if ((g = el.getAttribute("data-close"))) { closeSheet(); var msgs = {allow: L("Location allowed · change it in ••• › Permissions", "ተፈቅዷል"), deny: L("OK, not now", "እሺ"), dismiss: L("Dismissed", "ተደብቋል"), mute: L("Muted · undo in Me › Notifications", "ዝም ተብሏል"), report: L("Thanks, our team will look at it", "እናመሰግናለን")}; return toast(msgs[g] || "OK"); }
+  if ((g = el.getAttribute("data-city"))) { if (g === "sea" || g === "dd") return toast(L("Coming soon", "በቅርቡ")); S.city = g; closeSheet(); S.slide = 0; renderAll(); return toast(L("Showing ", "እያሳየ ") + C().name[S.lang === "am" ? 1 : 0]); }
+  if (el.hasAttribute("data-perm") || el.hasAttribute("data-rail")) { Array.prototype.forEach.call(el.parentNode.querySelectorAll(".opt"), function (o) { o.classList.toggle("on", o === el); }); return; }
+  if (el.hasAttribute("data-sw")) { el.classList.toggle("on"); return toast(el.classList.contains("on") ? L("Allowed", "ተፈቅዷል") : L("Turned off", "ጠፍቷል")); }
+  if ((g = el.getAttribute("data-toast"))) { closeSheet(); return toast(g); }
+  if ((g = el.getAttribute("data-pin"))) { var i = S.pins.indexOf(g); if (i >= 0) S.pins.splice(i, 1); else S.pins.push(g); closeSheet(); renderHome(); renderApps(); return toast(i >= 0 ? L("Unpinned", "ተነቅሏል") : L("Pinned to Apps", "ተሰክቷል")); }
+  if ((g = el.getAttribute("data-l"))) { S.lang = g; return renderAll(); }
+  if ((g = el.getAttribute("data-c"))) { S.city = g; S.slide = 0; return renderAll(); }
+  if ((g = el.getAttribute("data-th"))) { S.dark = g === "dark"; return renderAll(); }
+});
+$("#q").addEventListener("input", renderSearch);
+
+// hero autoplay, live pickup simulation, clock
+setInterval(function () { if (S.view === "home" && !S.loading) { S.slide = (S.slide + 1) % 3; $$("#hero .slide").forEach(function (s, i) { s.style.opacity = i === S.slide ? 1 : 0; s.style.pointerEvents = i === S.slide ? "auto" : "none"; }); $$("#dots i").forEach(function (d, i) { d.classList.toggle("on", i === S.slide); }); } }, 4500);
+setInterval(function () { S.carPos = S.carPos >= 70 ? 18 : S.carPos + 6; if (S.carPos >= 70 && S.step < 2) S.step++; var car = $(".map .car"); if (car) car.style.left = S.carPos + "%"; }, 1500);
+setInterval(renderDates, 30000);
+
+/* ================= notes ================= */
+var NOTES = {
+  home: ["Home", [
+    ["fix", "Section titles are missing in Amharic (only an icon and a line) and use a script font in English (“Featured”, “Deals”). Now every section has a clear title in both languages and a “See all” link."],
+    ["fix", "App names broke in the middle of words (“Marketpla ce”, “Notificatio n Quota…”). Names now wrap only between words, at most 2 lines."],
+    ["fix", "Banner text sat on a busy picture and the bell overlapped it. Now the text has its own dark gradient side, a “Sponsored” label, and the bell moved to the header."],
+    ["fix", "Deals were pictures only. Each deal now says what it is, the discount, the shop and when it ends, with “Get coupon”."],
+    ["fix", "Content scrolled under the phone's status bar. The status bar now has its own background."],
+    ["new", "Greeting, <b>city switch</b> (Addis Ababa ⇄ Washington DC) and a <b>search bar</b> on top. Try the city switch on the left: events, prices (ETB/USD), deals and banners all change."],
+    ["new", "<b>Two calendars and two clocks</b>: today in the Ethiopian calendar, Ethiopian time, and the time in the other city."],
+    ["new", "<b>For you today</b>: the Activity cards that need you (live pickup, a question, Edir dues) right on Home."],
+    ["new", "<b>Trip card</b>: “Going to the USA?” / “Flying home soon?” switches the whole app to the other city."],
+    ["new", "Book a pro, events with “Going?”, deals with coupons, “Continue where you left”."]
+  ]],
+  apps: ["All mini apps", [
+    ["fix", "Category chips and descriptions were cut (“Shoppi…”). Short category names and 2-line descriptions now always fit."],
+    ["fix", "A test app (“Notification Quota…”) was on Home. Test apps should only show for testers."],
+    ["new", "<b>Pinned</b> apps on top (pin from a mini app's ••• menu)."],
+    ["new", "The ⓘ button opens an info sheet: verified partner, rating, screenshots and what the app may ask for, <b>before</b> opening it."]
+  ]],
+  search: ["Search", [
+    ["new", "One search for everything: mini apps, pros, events and deals in the current city. Try “injera”, “Timket” or “plumber”."],
+    ["new", "Suggestions and “Popular in Addis Ababa / Washington DC”."]
+  ]],
+  activity: ["Activity", [
+    ["new", "The <b>Activity</b> tab from the activities design (docs section 17): mini apps post cards and you answer right on the card."],
+    ["new", "Try them: <b>live pickup</b> (the car moves), <b>yes/no</b> for Timket, a <b>dropdown</b> for a plumber time, <b>stars</b> for a restaurant, and <b>Edir dues</b> with Pay <span class='tag later'>later</span>."],
+    ["new", "“Needs you” shows only what is waiting for an answer; the red badge on the tab counts them. ⋯ on a card: dismiss, mute the app, report."]
+  ]],
+  me: ["Me", [
+    ["new", "Language (English / አማርኛ / Afaan Oromo), <b>my city</b> and <b>trip mode</b>, dark mode."],
+    ["new", "App permissions and notifications in one place, payments and receipts <span class='tag later'>later</span>, devices, help."],
+    ["new", "<b>My QR</b>: friends add you, shops give you a receipt."]
+  ]],
+  scan: ["Scan", [
+    ["new", "The center button scans any Adera code: a shop, a café table, an event ticket, a friend. “Simulate” opens the café's mini app at table 4."]
+  ]],
+  mapp: ["Inside a mini app", [
+    ["fix", "The ⓘ ••• ✕ capsule covered the mini app's own header and menu button. Adera now draws a thin top bar in the app's color with the capsule on the right, and the mini app's page starts below it."],
+    ["new", "<b>Permission sheet</b> the first time an app asks (try Food Delivery): exact or approximate location, clear reason, “Not now”."],
+    ["new", "<b>•••</b> menu: share, pin, add to home screen, reload, this app's permissions as switches, rate, report."],
+    ["new", "<b>Checkout</b> opens Adera's own payment sheet (telebirr, CBE Birr, card in Addis; card in DC) <span class='tag later'>later</span>."]
+  ]]
+};
+function renderNotes() {
+  var n = NOTES[S.view] || NOTES.home;
+  $("#notes").innerHTML = '<h2 style="margin-top:0">' + n[0] + ': what changed</h2><ul>' + n[1].map(function (x) { return '<li><span class="' + x[0] + '">' + (x[0] === "fix" ? "Fix" : "New") + ':</span> ' + x[1] + '</li>'; }).join("") + '</ul>' +
+    '<h3>Also everywhere</h3><ul><li><span class="fix">Fix:</span> images that are still loading showed as empty green boxes (screenshot 3). Use the grey shimmer placeholders: press “Show loading state”.</li>' +
+    '<li><span class="fix">Fix:</span> the last items were hidden behind the floating tab bar. Pages now leave space under it.</li>' +
+    '<li><span class="new">New:</span> 5 tabs: Home, Apps, <b>Scan</b>, <b>Activity</b> (with a badge), Me. The old receipt icon was unclear.</li>' +
+    '<li><span class="new">New:</span> dark mode and full Amharic.</li></ul>';
+}
+$("#screens").innerHTML = [["home", "🏠 Home"], ["apps", "🧩 All mini apps"], ["search", "🔍 Search"], ["activity", "⚡ Activity"], ["me", "👤 Me"], ["scan", "⌗ Scan"]].map(function (s) { return '<button data-v="' + s[0] + '">' + s[1] + '</button>'; }).join("") + '<button id="openMapp">🍲 Inside a mini app</button>';
+$("#openMapp").addEventListener("click", function () { openApp("food"); });
+
+/* ================= screenshots ================= */
+var SHOTS = [
+  ["Home top (English, images loaded)", ["Section titles only as icons + a line", "Bell button sits on the banner picture", "App names break mid-word"]],
+  ["Home middle", ["“Featured / Deals / Recent” in a script font, hard to read", "Deals are pictures with no text, price or end date", "Content scrolls under the status bar"]],
+  ["Home while images load", ["Empty green boxes and blank icons instead of placeholders", "A test app (“Notification Quota”) on Home"]],
+  ["Home top (Amharic)", ["Section titles disappear completely in Amharic", "Banner subtitle cut off (“(MINI_APP)” test text)"]],
+  ["All services", ["Good: chips, cards, ⓘ, rating", "Category chip cut (“Shoppi…”) and descriptions cut", "No pinned apps, no search here"]],
+  ["Inside Deliver Addis", ["The capsule covers the mini app's header and menu", "No top bar from Adera: users can't tell they are inside Adera"]],
+  ["Home lower part", ["Good: “Plumbing from ETB 400” tiles", "Section headers have no titles", "Recent cards are cut off"]],
+  ["Home, Featured pill banner", ["Pill shape squeezes the text, test text shows", "Last items hidden behind the tab bar"]]
+];
+$("#shots").innerHTML = SHOTS.map(function (s, i) { return '<div class="shot"><img src="super_adera_' + (i + 1) + '.png" alt="Screenshot ' + (i + 1) + '"><b>' + (i + 1) + '. ' + s[0] + '</b><ol>' + s[1].map(function (x) { return "<li>" + x + "</li>"; }).join("") + '</ol></div>'; }).join("");
+$("#shots").addEventListener("click", function (e) { if (e.target.tagName === "IMG") { $("#zoom img").src = e.target.src; $("#zoom").style.display = "grid"; } });
+$("#zoom").addEventListener("click", function () { this.style.display = "none"; });
+
+renderAll(); go("home", true);
+})();
+</script>
+</body>
+</html>
