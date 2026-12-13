@@ -10,17 +10,21 @@ import java.util.Optional;
  */
 public enum Capability {
 
-	USER_BASIC("user.basic", "Pseudonymous id and display name", "Your Adera id", "Recognise you in the app without learning who you are.", false, null),
-	USER_FULL_NAME("user.full_name", "The user's first and last name", "Your name", "Greet you by name.", true, null),
-	USER_CONTACT("user.contact", "The user's phone number and email", "Your phone number and email", "Contact you about your use of the app.", true, null),
-	USER_ADDRESS("user.address", "One saved address the user picks", "Your saved address", "Fill in your address for you.", true, null),
-	LOCATION_COARSE("location.coarse", "City-level location", "Your approximate location", "Show results near you.", true, null),
-	LOCATION_FINE("location.fine", "Precise location, foreground only", "Your precise location", "Use your exact position while the app is open.", true, null),
-	PAY_REQUEST("pay.request", "Ask the user to pay (currencies and limits in payment settings)", "Payments", "Ask you to confirm a payment.", true, null),
-	NOTIFY_INAPP("notify.inapp", "Send in-app notifications (inbox + push) to users", "Notifications in Adera", "Send you messages inside Adera.", false, "IN_APP"),
-	NOTIFY_SMS("notify.sms", "Send SMS to users (costs money; capped)", "Text messages (SMS)", "Send you text messages.", false, "SMS"),
-	NOTIFY_EMAIL("notify.email", "Send email to users", "Email", "Send you emails.", false, "EMAIL");
+	USER_BASIC("Your details", "user.basic", "Pseudonymous id and display name", "Your Adera id", "Recognise you in the app without learning who you are.", false, null),
+	USER_FULL_NAME("Your details", "user.full_name", "The user's first and last name", "Your name", "Greet you by name.", true, null),
+	USER_CONTACT("Your details", "user.contact", "The user's phone number and email", "Your phone number and email", "Contact you about your use of the app.", true, null),
+	USER_ADDRESS("Your details", "user.address", "One saved address the user picks", "Your saved address", "Fill in your address for you.", true, null),
+	LOCATION_COARSE("Location", "location.coarse", "City-level location", "Your approximate location", "Show results near you.", true, null),
+	LOCATION_FINE("Location", "location.fine", "Precise location, foreground only", "Your precise location", "Use your exact position while the app is open.", true, null),
+	PAY_REQUEST("Payments", "pay.request", "Ask the user to pay (currencies and limits in payment settings)", "Payments", "Ask you to confirm a payment.", true, null),
+	NOTIFY_INAPP("Notifications", "notify.inapp", "Send in-app notifications (inbox + push) to users", "Notifications in Adera", "Send you messages inside Adera.", false, "IN_APP"),
+	NOTIFY_SMS("Notifications", "notify.sms", "Send SMS to users (costs money; capped)", "Text messages (SMS)", "Send you text messages.", false, "SMS"),
+	NOTIFY_EMAIL("Notifications", "notify.email", "Send email to users", "Email", "Send you emails.", false, "EMAIL"),
+	// Cards (questions, updates) the mini app hosts itself and the super app shows in the Activity tab; per-app settings and the
+	// kill switch live in app_activity_settings. No limit channel: nothing is sent, the phone pulls.
+	ACTIVITY_POST("Activities", "activity.post", "Show cards (questions and updates) in the user's Activity tab", "Post to your Activity", "Show you questions and updates in Activity.", false, null);
 
+	private final String group;
 	private final String key;
 	private final String description;
 	private final String label;
@@ -28,7 +32,8 @@ public enum Capability {
 	private final boolean purposeRequired;
 	private final String limitChannel;
 
-	Capability(String key, String description, String label, String defaultPurpose, boolean purposeRequired, String limitChannel) {
+	Capability(String group, String key, String description, String label, String defaultPurpose, boolean purposeRequired, String limitChannel) {
+		this.group = group;
 		this.key = key;
 		this.description = description;
 		this.label = label;
@@ -36,6 +41,9 @@ public enum Capability {
 		this.purposeRequired = purposeRequired;
 		this.limitChannel = limitChannel;
 	}
+
+	/** Heading the capability is listed under (backoffice, permission screens). */
+	public String group() { return group; }
 
 	public String key() { return key; }
 
