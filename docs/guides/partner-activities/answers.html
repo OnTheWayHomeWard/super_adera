@@ -95,6 +95,171 @@ HTTP/1.1 401 Unauthorized
 { "error": "invalid_ticket" }</code></pre>
 </div></details>
 
+<h2 id="real">Real exchanges: what your server receives and returns</h2>
+<p>Captured on the staging server on 2026-12-13 against Bridge Lab, Adera's test mini app, whose answer endpoint does exactly what yours must do. Tickets are shortened; the <code>answerId</code> values were made by the capture script (the Adera app sends a UUID). Bridge Lab adds a <code>message</code> to its errors for people reading logs, and the answered card to its 409; both are optional for you.</p>
+<h3 id="real-200">An answer to a yes_no card: 200 with the updated card</h3>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>POST https://bridge-lab.157-245-133-250.sslip.io/adera/activity-answers
+Authorization: Bearer &lt;activity ticket for this app&gt;
+Accept-Language: en
+Content-Type: application/json
+
+{
+  "cardId": "lab-yes_no-mxltwiht6fc4",
+  "version": 1,
+  "answer": {"value": "yes"},
+  "answerId": "ans_0a8066089c73",
+  "answeredAt": "2026-12-13T12:37:23Z"
+}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "card": {
+    "id": "lab-yes_no-mxltwiht6fc4",
+    "type": "yes_no",
+    "title": {"en": "Coming to the test meetup?", "am": "ወደ ሙከራ ስብሰባው ይመጣሉ?"},
+    "body": {"en": "Friday 10:00 at the lab."},
+    "options": [
+      {"value": "yes", "label": {"en": "Yes", "am": "አዎ"}},
+      {"value": "no", "label": {"en": "No", "am": "አይ"}}
+    ],
+    "expiresAt": "2026-12-13T18:37:22.721Z",
+    "version": 1,
+    "answer": {"value": "yes"},
+    "answeredText": {"en": "You answered: Yes ✓", "am": "መልስዎ፦ አዎ ✓"}
+  }
+}</code></pre>
+<p>The other types differ only in <code>answer</code>, captured the same way: <code>{"value": "wed"}</code> (choice), <code>{"value": "t08"}</code> (dropdown), <code>{"values": ["pay", "ride"]}</code> (multi_choice), <code>{"stars": 4, "comment": "Quick and friendly"}</code> (rating), <code>{"text": "Please call me before you come"}</code> (text). Here is the rating one:</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>POST https://bridge-lab.157-245-133-250.sslip.io/adera/activity-answers
+Authorization: Bearer &lt;activity ticket for this app&gt;
+Accept-Language: en
+Content-Type: application/json
+
+{
+  "cardId": "lab-rating-mxltwik87511",
+  "version": 1,
+  "answer": {"stars": 4, "comment": "Quick and friendly"},
+  "answerId": "ans_c7bbc64218f5",
+  "answeredAt": "2026-12-13T12:37:23Z"
+}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "card": {
+    "id": "lab-rating-mxltwik87511",
+    "type": "rating",
+    "title": {"en": "How was your last test run?", "am": "የመጨረሻው ሙከራ እንዴት ነበር?"},
+    "stars": 5,
+    "comment": {"enabled": true, "placeholder": {"en": "Tell us more (optional)"}, "maxLength": 200},
+    "expiresAt": "2026-12-13T18:37:22.807Z",
+    "version": 1,
+    "answer": {"stars": 4, "comment": "Quick and friendly"},
+    "answeredText": {"en": "You rated: ★★★★☆", "am": "ደረጃዎ፦ ★★★★☆"}
+  }
+}</code></pre>
+<h3 id="real-repeat">The same answerId again: the same 200</h3>
+<p>The phone did not get your first answer and sends exactly the same body again (<code>answerId</code> <code>ans_0a8066089c73</code>). Return the same result; store nothing new.</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>POST https://bridge-lab.157-245-133-250.sslip.io/adera/activity-answers
+Authorization: Bearer &lt;activity ticket for this app&gt;
+Accept-Language: en
+Content-Type: application/json
+
+{
+  "cardId": "lab-yes_no-mxltwiht6fc4",
+  "version": 1,
+  "answer": {"value": "yes"},
+  "answerId": "ans_0a8066089c73",
+  "answeredAt": "2026-12-13T12:37:23Z"
+}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "card": {
+    "id": "lab-yes_no-mxltwiht6fc4",
+    "type": "yes_no",
+    "title": {"en": "Coming to the test meetup?", "am": "ወደ ሙከራ ስብሰባው ይመጣሉ?"},
+    "body": {"en": "Friday 10:00 at the lab."},
+    "options": [
+      {"value": "yes", "label": {"en": "Yes", "am": "አዎ"}},
+      {"value": "no", "label": {"en": "No", "am": "አይ"}}
+    ],
+    "expiresAt": "2026-12-13T18:37:22.721Z",
+    "version": 1,
+    "answer": {"value": "yes"},
+    "answeredText": {"en": "You answered: Yes ✓", "am": "መልስዎ፦ አዎ ✓"}
+  }
+}</code></pre>
+<h3 id="real-409">A different answerId for a card this user already answered: 409</h3>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>POST https://bridge-lab.157-245-133-250.sslip.io/adera/activity-answers
+Authorization: Bearer &lt;activity ticket for this app&gt;
+Accept-Language: en
+Content-Type: application/json
+
+{
+  "cardId": "lab-yes_no-mxltwiht6fc4",
+  "version": 1,
+  "answer": {"value": "yes"},
+  "answerId": "ans_786c67c51ee6",
+  "answeredAt": "2026-12-13T12:37:23Z"
+}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 409 Conflict
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "already_answered",
+  "message": "this user answered already (answerId ans_0a8066089c73)",
+  "card": {
+    "id": "lab-yes_no-mxltwiht6fc4",
+    "type": "yes_no",
+    "title": {"en": "Coming to the test meetup?", "am": "ወደ ሙከራ ስብሰባው ይመጣሉ?"},
+    "body": {"en": "Friday 10:00 at the lab."},
+    "options": [
+      {"value": "yes", "label": {"en": "Yes", "am": "አዎ"}},
+      {"value": "no", "label": {"en": "No", "am": "አይ"}}
+    ],
+    "expiresAt": "2026-12-13T18:37:22.721Z",
+    "version": 1,
+    "answer": {"value": "yes"},
+    "answeredText": {"en": "You answered: Yes ✓", "am": "መልስዎ፦ አዎ ✓"}
+  }
+}</code></pre>
+<h3 id="real-422">A value this user was not offered: 422</h3>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>POST https://bridge-lab.157-245-133-250.sslip.io/adera/activity-answers
+Authorization: Bearer &lt;activity ticket for this app&gt;
+Accept-Language: en
+Content-Type: application/json
+
+{
+  "cardId": "lab-dropdown-mxltwim397bb",
+  "answer": {"value": "not-offered"},
+  "answerId": "ans_aa71d80ac835",
+  "answeredAt": "2026-12-13T12:37:23Z"
+}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 422 Unprocessable Entity
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "invalid_answer",
+  "message": "value \"not-offered\" was not offered to this user (offered: s08, s09)"
+}</code></pre>
+
 <h2 id="statuses">Which status to return</h2>
 <div class="table-wrap"><table><thead><tr><th>Situation</th><th>Return</th><th>What the phone does</th></tr></thead><tbody>
 <tr><td>Saved</td><td><code>200 {"card": ...}</code> with <code>answer</code> filled</td><td>Shows the returned card in "Done" (with <code>answeredText</code> if you gave one).</td></tr>
@@ -142,7 +307,7 @@ HTTP/1.1 401 Unauthorized
 </ul>
 
 <div class="pager"><a class="prev" href="feed.html"><small>Previous</small>Feed endpoint</a><a class="next" href="cards.html"><small>Next</small>Card reference</a></div>
-<p class="footer">Adera guides &middot; activities for mini apps &middot; written 2026-12-13 against the activities contract and the Bridge Lab reference; examples are protocol examples, not captures</p>
+<p class="footer">Adera guides &middot; activities for mini apps &middot; written 2026-12-13 against the activities contract and the Bridge Lab reference; examples marked as captured come from the staging server on 2026-12-13, the others are written for this guide</p>
 </main>
 </div>
 <script src="app.js"></script>
