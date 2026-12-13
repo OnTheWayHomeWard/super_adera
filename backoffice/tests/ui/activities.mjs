@@ -127,26 +127,31 @@ if (writer) {
 
 await step(page, "Activities page: global switch", async () => {
   await page.getByRole("link", { name: "Activities", exact: true }).first().click();
-  await page.getByText("Global kill").waitFor();
+  await page.getByText(/Activities run normally|Activities are stopped for every app/).waitFor();
   if (ROLE === "SUPER_ADMIN") {
     // open the dialog only: stopping every app's activities would disturb other tests
     await page.getByRole("button", { name: /Stop all activities|Turn all activities back on/ }).click();
     await page.getByRole("dialog").waitFor();
     await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   } else {
-    await page.getByText("Only a super admin can change the global switch.").waitFor();
+    await page.getByText("Only a super admin can change this.").waitFor();
   }
 });
 
-await step(page, "Activity reports: filters, and a row opens to show the card", async () => {
-  await page.getByRole("link", { name: "Activity reports" }).first().click();
-  await page.getByRole("heading", { name: "Activity reports" }).waitFor();
-  await page.getByRole("combobox", { name: "Status" }).waitFor();
-  const expand = page.getByRole("button", { name: /expand row/i }).first();
-  if (await expand.count()) {
-    await expand.click();
-    await page.getByText("Card JSON as reported").waitFor();
+await step(page, "Reported cards on the same page: status filter, a report shows its card and JSON", async () => {
+  await page.getByRole("heading", { name: "Reported cards" }).waitFor();
+  await page.getByText("All", { exact: true }).click();
+  const report = page.getByTestId("activity-report").first();
+  await report.or(page.getByText("No reports match these filters.")).first().waitFor();
+  if (await page.getByTestId("activity-report").count()) {
+    await report.getByLabel("The reported card").waitFor();
+    await report.getByRole("button", { name: "Show the card's JSON" }).click();
+    await report.locator("pre").waitFor();
   }
+  await page.screenshot({ path: OUT + "/activities-page.png", fullPage: true });
+  // the old address still works
+  await page.goto(page.url().replace(/\/activities.*$/, "/activity-reports"));
+  await page.getByRole("heading", { name: "Reported cards" }).waitFor();
 });
 
 await browser.close();
