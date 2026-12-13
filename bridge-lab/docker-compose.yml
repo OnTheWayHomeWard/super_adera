@@ -19,9 +19,15 @@ services:
       ADERA_STORAGE_PREFIX: ${ADERA_STORAGE_PREFIX:-http://127.0.0.1:9000/adera-media/}   # image links the /lab/img proxy may fetch
       ADERA_STORAGE_INTERNAL: ${ADERA_STORAGE_INTERNAL:-http://rustfs:9000}              # where it fetches them (Host header kept)
       DOCS_DIR: /app/docs
+      DOCS_SRC_DIR: /app/docs-src
+      BRIDGE_LAB_DATA_FILE: /app/data/activities.json                    # activities and answers (survive a restart)
+      BRIDGE_LAB_OPERATOR_TOKEN: ${BRIDGE_LAB_OPERATOR_TOKEN:-}           # the composer; empty: localhost only
+      ACTIVITY_FEED_MAX_AGE: ${ACTIVITY_FEED_MAX_AGE:-60}
     volumes:
       - ./.local:/app/.local:ro          # config.json + the partner private key (written by seed.py, gitignored)
+      - ./.local/data:/app/data          # read-write: the activity store (seed.py creates the folder)
       - ../docs/guides:/app/docs:ro      # the spec pages, so the "what the super app must do" links work on the phone
+      - ../docs/src:/app/docs-src:ro     # the design pages (Activities tests link to 17-activities.html)
     ports:
       - "${BRIDGE_LAB_BIND:-127.0.0.1}:8095:8095"
       - "${BRIDGE_LAB_BIND:-127.0.0.1}:8096:8096"

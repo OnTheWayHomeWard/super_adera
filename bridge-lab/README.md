@@ -11,7 +11,11 @@ both directions and every backend call, and tells you plainly what the super app
 
 Source of truth: `docs/guides/app-permissions/` (bridge-spec, super-app-api, mini-app, scenario, errors, known-issues),
 `docs/guides/partner-api/`, `docs/guides/app-notifications/`, `docs/guides/app-catalog/`, `docs/guides/app-banners/`,
-`docs/src/14-bridge-consent.html`.
+`docs/src/14-bridge-consent.html`, `docs/src/17-activities.html` (Activities).
+
+Bridge Lab is also the **reference mini-app side of Activities**: it serves an activity feed and takes answers exactly as the
+contract says, and its **composer** (`/activities.html`) lets a tester make cards of every type, per-user variants and
+rule-breaking cards to test the super app's Activity tab by hand.
 
 ## Contents
 
@@ -22,10 +26,11 @@ Source of truth: `docs/guides/app-permissions/` (bridge-spec, super-app-api, min
 5. [Open it from the super app](#open-it-from-the-super-app)
 6. [Reading results and logs](#reading-results-and-logs)
 7. [Automated checks](#automated-checks)
-8. [Staging (157.245.133.250)](#staging-157245133250)
-9. [Configuration](#configuration)
-10. [Design](#design)
-11. [The full test list](#the-full-test-list)
+8. [Activities](#activities)
+9. [Staging (157.245.133.250)](#staging-157245133250)
+10. [Configuration](#configuration)
+11. [Design](#design)
+12. [The full test list](#the-full-test-list)
 
 ## What is inside
 
@@ -39,6 +44,10 @@ bridge-lab/
     launch.js            launch-token verification against the Adera JWKS
     partner.js           ADERA-SIG-1 signing (RS256), response-signature check, callback check
     logbook.js           per-session in-memory log (last 500 entries) + SSE fan-out
+    activities.js        the activity feed (GET /adera/activities) and answers (POST /adera/activity-answers)
+    ticket.js            activity-ticket verification (RS256 via kid, iss, aud, scope, exp with 60 s skew)
+    activity-store.js    activities, answers and seen users in one JSON file (atomic writes)
+    activity-admin.js    the composer's API (operator only)
   public/                the front end (plain HTML/CSS/JS, mobile first, light and dark)
     index.html, app.css
     js/bridge.js         wraps window.adera, AderaBridge.postMessage and _receive; validates every message
@@ -46,6 +55,9 @@ bridge-lab/
     js/tests.js          THE test list (data + the steps' code)
     js/ui.js             screens: list, test, report, log drawer
     probe.html           the small page used by the origin-rule tests
+    activities.html      the activities composer; js/composer.js is its code
+    js/activity-cards.js the card rules (checker, variants, answer checks), shared by the backend and the composer
+    js/activity-presets.js samples of the 8 types and the rule breakers
   seed.py                registers "Bridge Lab" through the real admin API (temporary ADMIN), idempotent
   tests/
     e2e_backend.py       backend side against the real stack (launch token, tamper, profile, notify, callbacks)
@@ -53,7 +65,8 @@ bridge-lab/
     stub-bridge.js       a FAKE window.adera + AderaBridge for the tests ONLY (never served to the phone)
     headless.mjs         real headless browser run (Playwright container): no bridge, a stub bridge, broken stubs
     run_unit.sh, run_headless.sh
-  .local/                gitignored: config.json and the partner private key written by seed.py
+  .local/                gitignored: config.json and the partner private key written by seed.py;
+                         .local/data/activities.json is the activity store (mounted read-write)
 ```
 
 ## Ports and URLs
@@ -99,7 +112,12 @@ removed at exit; it never touches `admin@adera.local`) and the real admin API th
 5. generate an RSA key pair in `.local/` (private half never leaves the laptop) and register the public half (DEV);
 6. create two approved notification templates (`bridge-lab-inapp` IN_APP, `bridge-lab-direct` DIRECT);
 7. set the app LIVE;
-8. write `.local/config.json` (app id, key id, template ids, capability labels and purposes, URLs).
+8. activities: `activity.post` is granted with the other capabilities (step 3); the activity settings are set through
+   `PUT /admin/api/v1/apps/{appId}/activity-settings`: enabled, all 8 types, `feedUrl` = entry origin + `/adera/activities`,
+   `answerUrl` = entry origin + `/adera/activity-answers`, maxHours 24, maxCards 5 (other values keep the registry's
+   defaults). `--activity-base` (`BRIDGE_LAB_ACTIVITY_BASE`) changes the origin. A stack without activity settings gets a
+   warning and the step is skipped. It also creates `.local/data/` (owned by uid 1000 when run as root);
+9. write `.local/config.json` (app id, key id, template ids, capability labels and purposes, URLs, activity URLs).
 
 Every step checks first and only changes what differs, so running it again is safe.
 Options (or the environment variables in brackets): `--gateway` (`ADERA_GATEWAY`), `--entry-url` (`BRIDGE_LAB_ENTRY_URL`),
@@ -153,7 +171,10 @@ bash bridge-lab/tests/run_unit.sh             # node:test in a node:22-alpine co
 bash bridge-lab/tests/run_headless.sh         # Playwright: the real page with no bridge, then with a stub bridge
 ```
 
-Results on 2026-11-21: **backend 30/30, unit 25/25, headless 58/58.**
+Results on 2026-11-21: **backend 30/30, unit 25/25, headless 58/58.** On 2026-12-13 (activities added): **unit 33/33**
+(run with `node --test tests/unit.test.mjs` on Node 26; Docker was not running), backend and headless not re-run.
+`e2e_backend.py` has a 12th section for activities that runs only when the stack answers `GET /api/v1/activity-sources`
+(with `BRIDGE_LAB_OPERATOR_TOKEN` in its environment when the server has one).
 
 `e2e_backend.py` signs in as Demo Abebe (password), gets a real launch token from
 `POST /api/v1/me/apps/bridge-lab/launch`, has the Bridge Lab backend verify it (and tampered versions), makes signed
@@ -174,6 +195,61 @@ Things to know while testing by hand:
 * Uploaded report: the Report screen's "Upload" shows two laptop URLs (`/api/report?s=...&format=md|json`), because phone
   WebViews often cannot save downloads.
 
+## Activities
+
+Design and contract: `docs/src/17-activities.html`. The super app asks Adera for its activity sources, gets one signed
+**activity ticket** per app and calls each app's feed and answer URLs **directly**. Bridge Lab implements that mini-app side.
+
+### Endpoints (called by the super app)
+
+| Endpoint | What it does |
+|---|---|
+| `GET /adera/activities` | `Authorization: Bearer <ticket>`. Answers `200 {"cards": [...]}` with `ETag` and `Cache-Control: private, max-age=N` (`ACTIVITY_FEED_MAX_AGE`, default 60, changeable in the composer), `304` when `If-None-Match` matches, `401 invalid_ticket` for a bad ticket. `?delay=ms` (up to 20000) slows one call down. |
+| `POST /adera/activity-answers` | `{"cardId", "version"?, "answer": {...}, "answerId", "answeredAt"}` (a top-level `value` / `values` / `stars` / `text` is accepted too). `200 {"card"}` with `answer` and `answeredText` filled; the same `answerId` again gives the same answer (not stored twice); `409 already_answered` (another answerId for an answered card); `410 expired` (expired, closed, deleted, or not offered to this user); `422 invalid_answer` (not what THIS user was offered, wrong shape, or a type without answers). |
+
+**Ticket check** (`server/ticket.js`): RS256 with the key named by `kid` from Adera's JWKS (the same cache as launch tokens),
+`iss` = `ADERA_ISSUER` (default `adera`, as launch tokens), `aud` = Bridge Lab's app id, `scope` = `activity`, `exp` not
+passed (60 s clock skew), `sub` an alias; `iat`, the 600 s lifetime, `lim`, `lang` and `jti` are reported but not required.
+`sub` is the user. Every call (ticket checks, cards served, what the super app should show or drop under the ticket's limits,
+answers and their result) goes to the **Backend** log of that user's session, and to the composer's call list.
+
+**What the feed serves.** The cards for that alias, newest first: audience "all", the alias in the list, or the alias's own
+variant (per-user content, for example each user's own dropdown options; answers are checked against those). Each card carries
+that user's answer if any. Bridge Lab is a test tool, so it serves cards **as stored**: rule breakers too, and more than
+`maxCards`. A real partner would stop at `lim.maxCards` and never store a bad card. Normal cards leave the feed when they expire.
+
+**Stored** in `.local/data/activities.json` (`BRIDGE_LAB_DATA_FILE`): activities, answers, the users Bridge Lab has seen
+(launch tokens, tickets) and the test behaviour. Atomic writes (temporary file, fsync, rename); if the file cannot be written
+everything works in memory and the composer says so in red. The list of recent calls is memory only.
+
+### The composer (`/activities.html`, "Activities" in the top menu)
+
+* **Endpoints and limits**: the feed and answer URLs, and the limits the checks use (from the last ticket seen, so the staff
+  settings; else the seed values).
+* **Test behaviour**: feed delay, feed answers 500/503, `max-age`, answers 503/500 (the phone must retry with the same
+  answerId) or 409/410/422 (the phone must refresh), answer delay. **Back to normal** resets it.
+* **Samples**: one click for a good card of each of the 8 types, a card that expires in 3 minutes, and a per-user dropdown
+  (each seen user gets their own slots).
+* **New activity**: any of the 8 types with English and Amharic text, image URL, expiry in hours and the type's fields;
+  audience all users, a list of users (picked from those Bridge Lab has seen, or typed), or per-user variants (own options and
+  title per user; "users not listed get the base card" optional). A live check says whether the super app would show it; a card
+  with problems is refused unless "create even with problems" is ticked (it then becomes a rule breaker).
+* **Rule breakers**: an unknown type (`pay`), a type staff unticked, expiry maxHours + 24 h and 31 days, 9 KB and
+  maxCardBytes + 50 bytes, too many cards, invalid fields (3-option yes_no, duplicate values, long title, no expiry, http image,
+  button to another site, bad id, 10 stars, maxLength 2000, wrong status step, min above max, an answered info card), an expired
+  card and HTML in the text. Each says what the super app must do (hide it and report `type_not_allowed`, `expiry_too_long`,
+  `too_large`, `over_max_cards` or `invalid_card`).
+* **Activities**: per activity its status, whether the super app should show it (or the reason it must refuse it), who fetched
+  it, **Next step** (status cards; the version grows), **Close** / **Reopen**, **Clear answers**, **Delete**, and the answers
+  (user, answer, answered text, answerId, repeats, time). Refreshed every 2 s.
+* **Preview feed** for any alias, and the latest **feed and answer calls**.
+
+**Who may use it.** With `BRIDGE_LAB_OPERATOR_TOKEN` set, the composer's API (`/api/activities...`) needs that token (the
+page asks once and keeps it in the browser's localStorage; the AC tests in the same browser use it too). Without it, only
+requests to `localhost` / `127.0.0.1` that did not come through a proxy are allowed (a dev laptop, or a phone with
+`adb reverse`). `GET /api/activities/mine` (this session's own calls and answers) and `POST /api/activities/selftest`
+(bad tickets against the own feed) need no token.
+
 ## Staging (157.245.133.250)
 
 The server side (TLS proxy, image build, the staging compose entry) is done outside this folder. What Bridge Lab needs:
@@ -190,6 +266,14 @@ The server side (TLS proxy, image build, the staging compose entry) is done outs
   ```
   It writes `bridge-lab/.local/config.json` and `partner-dev.pem` there: mount `bridge-lab/.local` read-only at
   `/app/.local` (and optionally `docs/guides` at `/app/docs`) and restart the container after a seed run.
+  The activity feed and answer URLs registered are `https://bridge-lab.157-245-133-250.sslip.io/adera/activities` and
+  `.../adera/activity-answers` (the entry origin).
+* **Activities on the server** (in the staging compose entry, outside this folder): mount `./bridge-lab/.local/data` read-write
+  at `/app/data` and set `BRIDGE_LAB_DATA_FILE=/app/data/activities.json` (without it the activities live in memory only);
+  set `BRIDGE_LAB_OPERATOR_TOKEN` to a long random value (from Infisical, never in the repository), otherwise the composer
+  refuses every request that comes through the proxy; optionally mount `./docs/src` at `/app/docs-src` with
+  `DOCS_SRC_DIR=/app/docs-src` for the Activities tests' spec links. The data folder must be writable by uid 1000 (`seed.py`
+  run as root sets that).
 * **Container environment on the server:**
   ```
   ADERA_BASE=http://apisix:9080
@@ -232,6 +316,12 @@ Environment of the container (all optional except what the seed writes to `.loca
 | `ADERA_STORAGE_PREFIX` | `http://127.0.0.1:9000/adera-media/` | comma-separated URL prefixes the `/lab/img` proxy may fetch |
 | `ADERA_STORAGE_INTERNAL` | `http://rustfs:9000` | where the proxy connects (keeps the link's Host header); empty: fetch the link itself |
 | `DOCS_URL` | `/docs` | where the spec links point (compose mounts `docs/guides` read-only there) |
+| `DOCS_SRC_DIR`, `DOCS_SRC_URL` | `../docs/src`, `/docs-src` | the design pages (Activities tests link to `17-activities.html`) |
+| `ADERA_ISSUER` | `adera` | the `iss` an activity ticket must carry (the same as launch tokens) |
+| `ACTIVITY_FEED_PATH`, `ACTIVITY_ANSWER_PATH` | `/adera/activities`, `/adera/activity-answers` | the two activity endpoints |
+| `ACTIVITY_FEED_MAX_AGE` | `60` | the feed's `Cache-Control: max-age` in seconds (the composer can override it) |
+| `BRIDGE_LAB_DATA_FILE` | `.local/data/activities.json` | the activity store (compose: `/app/data/activities.json`, mounted read-write) |
+| `BRIDGE_LAB_OPERATOR_TOKEN` | empty | the composer's token; empty: localhost only (no proxy) |
 
 Callbacks carry no shared secret: they are verified with Adera's public key from the JWKS over
 `ADERA-SIG-1\n<timestamp>\nPOST\n<path>\n<sha256(body) base64>`, timestamp within 300 s.
