@@ -22,19 +22,29 @@ import org.springframework.web.bind.annotation.RestController;
 @ConditionalOnProperty(prefix = "adera.payment", name = "dev-endpoints", havingValue = "true")
 public class FakeStripeController {
 
-	private final StripeGateway gateway;
+	private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(FakeStripeController.class);
+
+	/** Null when the real Stripe API is in use or this is not DEV: then these endpoints answer 404, as if they did not exist. */
+	private final FakeStripeGateway gateway;
 
 	public FakeStripeController(StripeGateway gateway, PaymentProperties props) {
-		if (!props.isDev() || !(gateway instanceof FakeStripeGateway)) {
-			throw new IllegalStateException("PAYMENT_DEV_ENDPOINTS=true needs ADERA_ENV=dev and the fake provider (empty STRIPE_SECRET_KEY)");
+		this.gateway = props.isDev() && gateway instanceof FakeStripeGateway fake ? fake : null;
+		if (this.gateway == null) {
+			log.warn("PAYMENT_DEV_ENDPOINTS=true is ignored: /dev/fake-stripe needs ADERA_ENV=dev and the fake provider (empty STRIPE_SECRET_KEY)");
 		}
-		this.gateway = gateway;
+	}
+
+	private FakeStripeGateway fake() {
+		if (gateway == null) {
+			throw ApiException.notFound();
+		}
+		return gateway;
 	}
 
 	@PostMapping("/dev/fake-stripe/payment-intents/{id}/confirm")
 	public StripeGateway.Intent confirm(@PathVariable String id, @RequestBody Map<String, Object> body) {
 		try {
-			return ((FakeStripeGateway) gateway).confirm(id, String.valueOf(body.get("paymentMethod")));
+			return fake().confirm(id, String.valueOf(body.get("paymentMethod")));
 		}
 		catch (StripeFailure e) {
 			throw new ApiException(400, e.code());
@@ -44,7 +54,7 @@ public class FakeStripeController {
 	@PostMapping("/dev/fake-stripe/payment-intents/{id}/authenticate")
 	public StripeGateway.Intent authenticate(@PathVariable String id, @RequestBody Map<String, Object> body) {
 		try {
-			return ((FakeStripeGateway) gateway).authenticate(id, Boolean.TRUE.equals(body.get("pass")));
+			return fake().authenticate(id, Boolean.TRUE.equals(body.get("pass")));
 		}
 		catch (StripeFailure e) {
 			throw new ApiException(400, e.code());
