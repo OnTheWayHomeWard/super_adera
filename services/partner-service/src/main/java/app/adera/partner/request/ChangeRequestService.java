@@ -283,6 +283,7 @@ public class ChangeRequestService {
 				partner.put("legalName", p.company().legalName());
 				partner.put("tradeName", p.company().tradeName());
 				partner.put("status", p.status());
+				out.put("partnerName", p.company().tradeName() != null ? p.company().tradeName() : p.company().legalName());
 			});
 			out.put("partner", partner);
 		}

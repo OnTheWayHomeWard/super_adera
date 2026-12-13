@@ -1,6 +1,5 @@
 package app.adera.partner.portal;
 
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -284,10 +283,11 @@ public class PortalController {
 		return ResponseEntity.status(HttpStatus.CREATED).body(documents.partnerUpload(access, file, title, slot, ClientIp.of(request)));
 	}
 
+	/** 302 to a 5-minute link; with {@code Accept: application/json}: 200 {url, fileName, expiresAt}. */
 	@GetMapping("/documents/{id}/download")
-	public ResponseEntity<Void> download(Access access, @PathVariable UUID id) {
-		return ResponseEntity.status(HttpStatus.FOUND).location(URI.create(documents.downloadUrl(access.partner().id(), id)))
-			.header("Cache-Control", "no-store").build();
+	public ResponseEntity<?> download(Access access, @PathVariable UUID id,
+			@org.springframework.web.bind.annotation.RequestHeader(value = "Accept", required = false) String accept) {
+		return app.adera.partner.document.DocumentAdminController.linkOrRedirect(documents.download(access.partner().id(), id), accept);
 	}
 
 	// ---- security ----

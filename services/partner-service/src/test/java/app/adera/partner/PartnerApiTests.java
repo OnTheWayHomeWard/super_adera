@@ -167,6 +167,9 @@ class PartnerApiTests {
 		mvc.perform(staff(put("/admin/api/v1/partners/{id}/apps/{app}", other, app))).andExpect(status().isConflict())
 			.andExpect(jsonPath("$.error").value("app_taken"));
 		mvc.perform(get("/internal/app-partner/{app}", app).header("X-Internal-Secret", "int-secret")).andExpect(jsonPath("$.partnerId").value(id));
+		mvc.perform(staff(get("/admin/api/v1/partners?appId={app}", app))).andExpect(jsonPath("$.items.length()").value(1)).andExpect(jsonPath("$.items[0].id").value(id));
+		mvc.perform(staff(get("/admin/api/v1/partners?kycStatus=VERIFIED&appId={app}", app))).andExpect(jsonPath("$.items.length()").value(1));
+		mvc.perform(staff(get("/admin/api/v1/partners?kycStatus=REJECTED&appId={app}", app))).andExpect(jsonPath("$.items.length()").value(0));
 		mvc.perform(get("/internal/app-partner/{app}", UUID.randomUUID()).header("X-Internal-Secret", "int-secret")).andExpect(jsonPath("$.partnerId").isEmpty());
 		org.mockito.Mockito.doReturn(Optional.empty()).when(registry).app(any());
 		mvc.perform(staff(put("/admin/api/v1/partners/{id}/apps/{app}", other, UUID.randomUUID()))).andExpect(status().isNotFound());
@@ -308,7 +311,8 @@ class PartnerApiTests {
 				"payload", Map.of("category", "travel"))))).andExpect(status().isCreated())), "$.id");
 
 		mvc.perform(staff(get("/admin/api/v1/partner-requests?partnerId={p}", owner.get("partnerId")), "VIEWER")).andExpect(status().isOk())
-			.andExpect(jsonPath("$.items.length()").value(2)).andExpect(jsonPath("$.items[0].partner.legalName").value("Selam Rides PLC"));
+			.andExpect(jsonPath("$.items.length()").value(2)).andExpect(jsonPath("$.items[0].partner.legalName").value("Selam Rides PLC"))
+			.andExpect(jsonPath("$.items[0].partnerName").value("Selam Rides PLC"));
 		mvc.perform(staff(post("/admin/api/v1/partner-requests/{id}/decline", id1), "VIEWER").content(json(Map.of("reason", "no")))).andExpect(status().isForbidden());
 		mvc.perform(staff(post("/admin/api/v1/partner-requests/{id}/decline", id1)).content(json(Map.of("reason", "no")))).andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.fields.reason").exists());
@@ -376,6 +380,9 @@ class PartnerApiTests {
 		mvc.perform(staff(get("/admin/api/v1/partners/{id}/documents/{d}/download", pid, staffDoc), "VIEWER")).andExpect(status().isFound())
 			.andExpect(header().string("Location", org.hamcrest.Matchers.containsString("ttl=300")));
 		mvc.perform(portal(get("/partner/api/v1/documents/{d}/download", slot), viewer)).andExpect(status().isFound());
+		mvc.perform(portal(get("/partner/api/v1/documents/{d}/download", slot), viewer).accept(MediaType.APPLICATION_JSON)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.url").value(org.hamcrest.Matchers.startsWith("http://storage.test/"))).andExpect(jsonPath("$.fileName").value("lic.pdf"))
+			.andExpect(jsonPath("$.expiresAt").exists());
 		Map<String, Object> other = partner(0);
 		mvc.perform(portal(get("/partner/api/v1/documents/{d}/download", slot), other)).andExpect(status().isNotFound());
 		mvc.perform(staff(get("/admin/api/v1/partners/{id}", pid))).andExpect(jsonPath("$.documents.approved").value(1)).andExpect(jsonPath("$.documents.uploaded").value(1));

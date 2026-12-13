@@ -41,9 +41,10 @@ public class PartnerAdminController {
 	}
 
 	@GetMapping
-	public Map<String, Object> list(@RequestParam(required = false) String status, @RequestParam(required = false) String q,
-			@RequestParam(required = false) String cursor, @RequestParam(defaultValue = "50") int limit) {
-		PartnerService.Page page = service.list(status, q, cursor, limit);
+	public Map<String, Object> list(@RequestParam(required = false) String status, @RequestParam(required = false) String kycStatus,
+			@RequestParam(required = false) String appId, @RequestParam(required = false) String q, @RequestParam(required = false) String cursor,
+			@RequestParam(defaultValue = "50") int limit) {
+		PartnerService.Page page = service.list(status, kycStatus, appId, q, cursor, limit);
 		Map<String, Object> out = new LinkedHashMap<>();
 		out.put("items", views.list(page.items()));
 		out.put("nextCursor", page.nextCursor());

@@ -65,10 +65,19 @@ public class DocumentAdminController {
 		return documents.review(id, docId, body, writer(staffId, role, request));
 	}
 
-	/** 302 to a 5-minute presigned link. */
+	/** 302 to a 5-minute presigned link; with {@code Accept: application/json} 200 {url, fileName, expiresAt} instead (a fetch with a token
+	 * cannot read a cross-origin redirect). */
 	@GetMapping("/admin/api/v1/partners/{id}/documents/{docId}/download")
-	public ResponseEntity<Void> download(@PathVariable UUID id, @PathVariable UUID docId) {
-		return ResponseEntity.status(HttpStatus.FOUND).location(URI.create(documents.downloadUrl(id, docId))).header("Cache-Control", "no-store").build();
+	public ResponseEntity<?> download(@PathVariable UUID id, @PathVariable UUID docId,
+			@RequestHeader(value = "Accept", required = false) String accept) {
+		return linkOrRedirect(documents.download(id, docId), accept);
+	}
+
+	public static ResponseEntity<?> linkOrRedirect(Map<String, Object> link, String accept) {
+		if (accept != null && accept.contains("application/json")) {
+			return ResponseEntity.ok().header("Cache-Control", "no-store").body(link);
+		}
+		return ResponseEntity.status(HttpStatus.FOUND).location(URI.create(String.valueOf(link.get("url")))).header("Cache-Control", "no-store").build();
 	}
 
 	@GetMapping("/admin/api/v1/document-types")

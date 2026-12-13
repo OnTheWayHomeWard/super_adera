@@ -272,6 +272,18 @@ public class DocumentService {
 		return get(partnerId, id, false);
 	}
 
+	/** A 5-minute link to the file: {url, fileName, expiresAt}. */
+	public Map<String, Object> download(UUID partnerId, UUID id) {
+		String name = jdbc.sql("SELECT file_name FROM partner_document WHERE partner_id = :p AND id = :id").param("p", partnerId).param("id", id)
+			.query(String.class).optional().orElse(null);
+		String url = downloadUrl(partnerId, id);
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("url", url);
+		out.put("fileName", name);
+		out.put("expiresAt", clock.instant().plus(Duration.ofMinutes(props.storage().presignMinutes())));
+		return out;
+	}
+
 	/** A 5-minute link to the file. */
 	public String downloadUrl(UUID partnerId, UUID id) {
 		Map<String, Object> doc = jdbc.sql("SELECT file_key, file_name FROM partner_document WHERE partner_id = :p AND id = :id").param("p", partnerId)

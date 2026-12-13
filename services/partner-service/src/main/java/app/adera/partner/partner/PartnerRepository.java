@@ -85,15 +85,17 @@ public class PartnerRepository {
 	}
 
 	/** Newest first; q matches the legal or trade name, the company email or an owner's name or email (case-insensitive). */
-	public List<Partner> search(String status, String q, Cursor cursor, int limit) {
+	public List<Partner> search(String status, String kyc, UUID appId, String q, Cursor cursor, int limit) {
 		return jdbc.sql("""
 				SELECT p.* FROM partner p
 				WHERE (CAST(:status AS varchar) IS NULL OR p.status = CAST(:status AS varchar))
+				  AND (CAST(:kyc AS varchar) IS NULL OR p.kyc_status = CAST(:kyc AS varchar))
+				  AND (CAST(:app AS uuid) IS NULL OR EXISTS (SELECT 1 FROM partner_app pa WHERE pa.partner_id = p.id AND pa.app_id = CAST(:app AS uuid)))
 				  AND (CAST(:q AS varchar) IS NULL OR p.legal_name ILIKE :like OR p.trade_name ILIKE :like OR p.email ILIKE :like
 				       OR EXISTS (SELECT 1 FROM partner_member m WHERE m.partner_id = p.id AND m.status = 'ACTIVE' AND (m.name ILIKE :like OR m.email ILIKE :like)))
 				  AND (CAST(:at AS timestamptz) IS NULL OR (p.created_at, p.id) < (CAST(:at AS timestamptz), CAST(:cid AS uuid)))
 				ORDER BY p.created_at DESC, p.id DESC LIMIT :limit""")
-			.param("status", status).param("q", q).param("like", q == null ? null : "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+			.param("status", status).param("kyc", kyc).param("app", appId == null ? null : appId.toString()).param("q", q).param("like", q == null ? null : "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
 			.param("at", cursor == null ? null : ts(cursor.at())).param("cid", cursor == null ? new UUID(-1L, -1L).toString() : cursor.id())
 			.param("limit", limit).query(PartnerRepository::map).list();
 	}

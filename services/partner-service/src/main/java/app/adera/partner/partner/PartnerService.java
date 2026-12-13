@@ -63,14 +63,28 @@ public class PartnerService {
 	public record Page(List<Partner> items, String nextCursor) {
 	}
 
-	public Page list(String status, String q, String cursor, int limit) {
+	/** Newest first; filters: status, kycStatus, appId (the partner running that app), q (names and emails). */
+	public Page list(String status, String kycStatus, String appId, String q, String cursor, int limit) {
 		String s = status == null || status.isBlank() ? null : status.trim().toUpperCase(Locale.ROOT);
 		if (s != null && !STATUSES.contains(s)) {
 			throw ApiException.validation("status", "must be ACTIVE or SUSPENDED");
 		}
+		String kyc = kycStatus == null || kycStatus.isBlank() ? null : kycStatus.trim().toUpperCase(Locale.ROOT);
+		if (kyc != null && !KYC.contains(kyc)) {
+			throw ApiException.validation("kycStatus", "must be PENDING, VERIFIED or REJECTED");
+		}
+		UUID app = null;
+		if (appId != null && !appId.isBlank()) {
+			try {
+				app = UUID.fromString(appId.trim());
+			}
+			catch (IllegalArgumentException e) {
+				throw ApiException.validation("appId", "must be an app id");
+			}
+		}
 		String query = q == null || q.isBlank() ? null : q.trim();
 		int size = Math.max(1, Math.min(limit, 100));
-		List<Partner> rows = partners.search(s, query, Cursor.parse(cursor), size + 1);
+		List<Partner> rows = partners.search(s, kyc, app, query, Cursor.parse(cursor), size + 1);
 		String next = null;
 		if (rows.size() > size) {
 			rows = rows.subList(0, size);
