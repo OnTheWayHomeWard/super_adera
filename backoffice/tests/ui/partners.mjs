@@ -54,6 +54,8 @@ async function step(page, name, fn) {
     await page.screenshot({ path: `${OUT}/FAIL-${file}.png`, fullPage: true }).catch(() => undefined);
     results.push({ name, ok: false });
     console.log(`FAIL  ${name}: ${String(e).split("\n")[0]}`);
+    // a dialog left open by a failed step would block the next steps
+    for (let i = 0; i < 2; i++) await page.keyboard.press("Escape").catch(() => undefined);
   }
 }
 
