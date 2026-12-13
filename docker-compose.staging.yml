@@ -1,6 +1,6 @@
 # Staging server override. Used on the server only, on top of docker-compose.yml:
 #   docker compose -f docker-compose.yml -f docker-compose.staging.yml up -d
-# - Our four images come from GHCR (built by .github/workflows/ci.yml from the staging branch) instead of a local build.
+# - Our images come from GHCR (built by .github/workflows/ci.yml from the staging branch) instead of a local build.
 # - Everything stays bound to 127.0.0.1 as on a laptop (tests and SSH tunnels use that); only the ports below are ALSO
 #   published on the server's public address: gateway 9080, docs 8090, Mailpit 8025 and SMS 8091 (both behind basic
 #   auth, through the edge container), and the object store 9000 (signed image links only; the bucket is private).
@@ -29,6 +29,23 @@ services:
       STORAGE_PUBLIC_ENDPOINT: http://${STAGING_PUBLIC_IP:-157.245.133.250}:9000
       # Domains EXTERNAL banners may link to: the tracked .env's list (the server has the same file), with the same default.
       BANNER_EXTERNAL_DOMAINS: ${BANNER_EXTERNAL_DOMAINS:-adera.et,example.com}
+  partner-service:
+    image: ghcr.io/onthewayhomeward/adera-partner-service:${ADERA_IMAGE_TAG:-staging}
+    environment:
+      STORAGE_PUBLIC_ENDPOINT: http://${STAGING_PUBLIC_IP:-157.245.133.250}:9000
+      PARTNER_PORTAL_URL: http://${STAGING_PUBLIC_IP:-157.245.133.250}:9080/partners/
+  payment-service:
+    image: ghcr.io/onthewayhomeward/adera-payment-service:${ADERA_IMAGE_TAG:-staging}
+    # STRIPE_SECRET_KEY (sk_test_ only) and STRIPE_WEBHOOK_SECRET live only on the server, in this gitignored file.
+    env_file:
+      - path: ./deploy/staging/payment-secrets.env
+        required: false
+    environment:
+      PAYMENT_PORTAL_URL: http://${STAGING_PUBLIC_IP:-157.245.133.250}:9080/partners
+  partner-portal:
+    image: ghcr.io/onthewayhomeward/adera-partner-portal:${ADERA_IMAGE_TAG:-staging}
+    environment:
+      PARTNER_PORTAL_MAILPIT_URL: http://${STAGING_PUBLIC_IP:-157.245.133.250}:8025
   backoffice:
     image: ghcr.io/onthewayhomeward/adera-backoffice:${ADERA_IMAGE_TAG:-staging}
     environment:

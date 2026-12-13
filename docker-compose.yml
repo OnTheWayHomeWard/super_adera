@@ -13,6 +13,8 @@ services:
       NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD}
       INFISICAL_DB_PASSWORD: ${INFISICAL_DB_PASSWORD}
       REGISTRY_DB_PASSWORD: ${REGISTRY_DB_PASSWORD}
+      PARTNERS_DB_PASSWORD: ${PARTNERS_DB_PASSWORD}
+      PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./infra/postgres/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
@@ -256,6 +258,81 @@ services:
       OTEL_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
     ports:
       - "127.0.0.1:8087:8080"   # dev only; staff and users go through the gateway
+
+  # Partner service (Spring Boot, ours): partner companies, KYC documents, the partner portal's people and per-app roles,
+  # change requests (applied through registry-service), and the gateway's check for every /partner/api/v1/* request.
+  partner-service:
+    build: ./services/partner-service
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_started
+      kratos:
+        condition: service_started
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/partners
+      DB_USER: partners_svc
+      DB_PASSWORD: ${PARTNERS_DB_PASSWORD}
+      GATEWAY_SECRET: ${USER_GATEWAY_SECRET}
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET}
+      ADERA_ENV: ${ADERA_ENV:-dev}
+      PARTNER_REQUIRE_AAL2: ${PARTNER_REQUIRE_AAL2:-true}
+      PARTNER_PORTAL_URL: ${PARTNER_PORTAL_URL:-http://127.0.0.1:9080/partners/}   # put in the invitation emails
+      KRATOS_PUBLIC_URL: http://kratos:4433
+      KRATOS_ADMIN_URL: http://kratos:4434       # partner identities are created here (schema "partner")
+      REGISTRY_URL: http://registry-service:8080   # app config, reviews, reports, change requests applied, central audit log
+      USER_SERVICE_URL: http://user-service:8080   # user counts and the app's pseudonymous ids (no personal data)
+      NOTIFICATION_SERVICE_URL: http://notification-service:8080   # invitation emails (same path as every Adera email)
+      STORAGE_ENDPOINT: http://rustfs:9000
+      STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT:-http://127.0.0.1:9000}   # 5-minute KYC document links
+      STORAGE_ACCESS_KEY: ${RUSTFS_ACCESS_KEY}
+      STORAGE_SECRET_KEY: ${RUSTFS_SECRET_KEY}
+      OTEL_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
+    ports:
+      - "127.0.0.1:8084:8080"   # dev only; staff and partners go through the gateway
+
+  # Payment service (Spring Boot, ours): card payments through Stripe (TEST mode), balances per app and currency, withdrawals.
+  # Stripe keys never go in a tracked file: on the laptop put STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET in
+  # deploy/local/payment-secrets.env (gitignored); the staging server uses deploy/staging/payment-secrets.env (gitignored).
+  payment-service:
+    build: ./services/payment-service
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      partner-service:
+        condition: service_started
+    env_file:
+      - path: ./deploy/local/payment-secrets.env
+        required: false
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/payments
+      DB_USER: payments_svc
+      DB_PASSWORD: ${PAYMENTS_DB_PASSWORD}
+      GATEWAY_SECRET: ${USER_GATEWAY_SECRET}
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET}
+      ADERA_ENV: ${ADERA_ENV:-dev}
+      REGISTRY_URL: http://registry-service:8080
+      USER_SERVICE_URL: http://user-service:8080
+      NOTIFICATION_URL: http://notification-service:8080
+      PARTNER_SERVICE_URL: http://partner-service:8080   # who may see / move money: /internal/partner-access/{memberId}
+      PAYMENT_PORTAL_URL: ${PAYMENT_PORTAL_URL:-http://127.0.0.1:9080/partners}   # Stripe Connect return links
+      PAYMENT_DEV_ENDPOINTS: ${PAYMENT_DEV_ENDPOINTS:-${NOTIFY_DEV_ENDPOINTS:-true}}
+      OTEL_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
+    ports:
+      - "127.0.0.1:8088:8080"   # dev only (8085 is notification-service); everything else goes through the gateway
+
+  # Partner portal (React, ours): static files in nginx, no published port; the gateway serves it at
+  # http://127.0.0.1:9080/partners/ (same origin as /partner/api/v1, so no CORS).
+  partner-portal:
+    build: ./partner-portal
+    restart: unless-stopped
+    environment:
+      PARTNER_PORTAL_DEV_HINTS: ${PARTNER_PORTAL_DEV_HINTS:-${NOTIFY_DEV_ENDPOINTS:-true}}
+      PARTNER_PORTAL_MAILPIT_URL: ${PARTNER_PORTAL_MAILPIT_URL:-http://127.0.0.1:8025}
+      PARTNER_PORTAL_SUPPORT_EMAIL: ${PARTNER_PORTAL_SUPPORT_EMAIL:-}
 
   # Backoffice (React + Ant Design, ours): the staff dashboard. Static files in nginx, no published port: the gateway
   # serves it at http://127.0.0.1:9080/backoffice/ (same origin as the admin API, so no CORS).

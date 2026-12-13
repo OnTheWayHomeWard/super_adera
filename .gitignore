@@ -37,3 +37,6 @@ deploy/staging/CREDENTIALS.md
 # staging server: server-only secrets (Infisical Universal Auth client id/secret)
 deploy/staging/secrets.env
 deploy/staging/bridge-lab.env
+# Stripe keys for payment-service (TEST keys only; never tracked): staging server and laptop
+deploy/staging/payment-secrets.env
+deploy/local/payment-secrets.env
