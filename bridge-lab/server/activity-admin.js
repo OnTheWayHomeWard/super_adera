@@ -171,9 +171,11 @@ function createActivityAdmin({ store, activities, cfg, log, readJson, send }) {
     if (p === "/api/activities/calls" && req.method === "GET") {
       return send(res, 200, { calls: activities.recentCalls(null, Number(url.searchParams.get("since") || 0)) }), true;
     }
-    const m = p.match(/^\/api\/activities\/([A-Za-z0-9_.:-]{1,200})(?:\/(next-step|close|reopen|clear-answers))?$/);
+    const m = p.match(/^\/api\/activities\/([^/]{1,600})(?:\/(next-step|close|reopen|clear-answers))?$/);
     if (m) {
-      const [, id, action] = m;
+      let id;
+      try { id = decodeURIComponent(m[1]); } catch { return send(res, 400, { error: "bad_id" }), true; }
+      const action = m[2];
       const a = store.get(id);
       if (!a) return send(res, 404, { error: "not_found", message: "no activity " + id }), true;
       if (!action && req.method === "GET") return send(res, 200, view(a, currentLim().lim, Date.now())), true;
