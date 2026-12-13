@@ -20,7 +20,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * <li>{@code /admin/api/**} (dashboard staff): through the gateway, with the verified {@code X-Staff-Id} and {@code X-Staff-Role};</li>
  * <li>{@code /api/**} and {@code /internal/auth/verify}: only through the gateway ({@code X-Gateway-Secret}); {@code /api}
  * additionally needs the verified {@code X-User-Id} the gateway sets (and overwrites if a client tries to send its own);</li>
- * <li>{@code /internal/aliases/**}, {@code /internal/users/**}, {@code /internal/devices/**}: only other services, with
+ * <li>{@code /internal/aliases/**}, {@code /internal/users/**}, {@code /internal/devices/**}, {@code /internal/partner/**}: only other services, with
  * {@code X-Internal-Secret}. The gateway never routes these.</li>
  * </ul>
  * An empty secret disables its check (local dev only).
@@ -47,7 +47,8 @@ public class GatewayAuthFilter extends OncePerRequestFilter {
 	}
 
 	private static boolean isInternalService(String path) {
-		return path.startsWith("/internal/aliases") || path.startsWith("/internal/users/") || path.startsWith("/internal/devices/");
+		return path.startsWith("/internal/aliases") || path.startsWith("/internal/users/") || path.startsWith("/internal/devices/")
+				|| path.startsWith("/internal/partner/");
 	}
 
 	@Override
