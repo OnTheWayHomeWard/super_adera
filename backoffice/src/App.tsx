@@ -16,8 +16,8 @@ import { Authenticated, Refine } from "@refinedev/core";
 import { ThemedLayout, useNotificationProvider } from "@refinedev/antd";
 import routerProvider, { CatchAllNavigate, DocumentTitleHandler, UnsavedChangesNotifier } from "@refinedev/react-router";
 import { QueryClient } from "@tanstack/react-query";
-import { App as AntApp, ConfigProvider } from "antd";
-import { useEffect } from "react";
+import { App as AntApp, ConfigProvider, Spin } from "antd";
+import { lazy, Suspense, useEffect } from "react";
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useNavigate } from "react-router";
 import { accessControlProvider } from "./auth/accessControl";
 import { authProvider } from "./auth/authProvider";
@@ -38,24 +38,27 @@ import { BannerListPage } from "./pages/banners/BannerList";
 import { DashboardPage } from "./pages/Dashboard";
 import { LoginPage } from "./pages/Login";
 import { ModerationPage } from "./pages/Moderation";
-import { BanksPage } from "./pages/money/Banks";
-import { MoneyOverviewPage } from "./pages/money/MoneyOverview";
-import { PaymentListPage, PaymentShowPage } from "./pages/money/Payments";
-import { PaymentSettingsPage } from "./pages/money/PaymentSettings";
-import { PayoutAccountsPage } from "./pages/money/PayoutAccounts";
-import { WithdrawalsPage } from "./pages/money/Withdrawals";
-import { PartnerRequestListPage } from "./pages/partnerRequests/RequestList";
-import { PartnerRequestShowPage } from "./pages/partnerRequests/RequestShow";
-import { DocumentTypesPage } from "./pages/partners/DocumentTypes";
-import { PartnerCreatePage } from "./pages/partners/PartnerCreate";
-import { PartnerListPage } from "./pages/partners/PartnerList";
-import { PartnerShowPage } from "./pages/partners/PartnerShow";
 import { NotificationShowPage } from "./pages/notifications/NotificationShow";
 import { NotificationsPage } from "./pages/notifications/Notifications";
 import { StaffPage } from "./pages/Staff";
 import { SystemPage } from "./pages/System";
 import { UserShowPage } from "./pages/users/UserShow";
 import { UsersPage } from "./pages/users/Users";
+
+// Partner and money screens load on first use (keeps the main bundle small)
+const BanksPage = lazy(() => import("./pages/money/Banks").then((m) => ({ default: m.BanksPage })));
+const MoneyOverviewPage = lazy(() => import("./pages/money/MoneyOverview").then((m) => ({ default: m.MoneyOverviewPage })));
+const PaymentListPage = lazy(() => import("./pages/money/Payments").then((m) => ({ default: m.PaymentListPage })));
+const PaymentShowPage = lazy(() => import("./pages/money/Payments").then((m) => ({ default: m.PaymentShowPage })));
+const PaymentSettingsPage = lazy(() => import("./pages/money/PaymentSettings").then((m) => ({ default: m.PaymentSettingsPage })));
+const PayoutAccountsPage = lazy(() => import("./pages/money/PayoutAccounts").then((m) => ({ default: m.PayoutAccountsPage })));
+const WithdrawalsPage = lazy(() => import("./pages/money/Withdrawals").then((m) => ({ default: m.WithdrawalsPage })));
+const PartnerRequestListPage = lazy(() => import("./pages/partnerRequests/RequestList").then((m) => ({ default: m.PartnerRequestListPage })));
+const PartnerRequestShowPage = lazy(() => import("./pages/partnerRequests/RequestShow").then((m) => ({ default: m.PartnerRequestShowPage })));
+const DocumentTypesPage = lazy(() => import("./pages/partners/DocumentTypes").then((m) => ({ default: m.DocumentTypesPage })));
+const PartnerCreatePage = lazy(() => import("./pages/partners/PartnerCreate").then((m) => ({ default: m.PartnerCreatePage })));
+const PartnerListPage = lazy(() => import("./pages/partners/PartnerList").then((m) => ({ default: m.PartnerListPage })));
+const PartnerShowPage = lazy(() => import("./pages/partners/PartnerShow").then((m) => ({ default: m.PartnerShowPage })));
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: false } } });
 
@@ -128,7 +131,9 @@ export function App() {
                 element={
                   <Authenticated key="protected" fallback={<CatchAllNavigate to="/login" />}>
                     <ThemedLayout Header={AppHeader} Title={({ collapsed }) => <strong>{collapsed ? "A" : "Adera Backoffice"}</strong>}>
-                      <Outlet />
+                      <Suspense fallback={<Spin />}>
+                        <Outlet />
+                      </Suspense>
                     </ThemedLayout>
                   </Authenticated>
                 }
