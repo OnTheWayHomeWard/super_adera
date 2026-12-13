@@ -40,10 +40,22 @@ public class AliasService {
 	public String mint(UUID appId, UUID userId) {
 		String alias = derive(appId, userId);
 		jdbc.sql("""
-				INSERT INTO app_user_alias (app_id, alias, user_id, created_at) VALUES (:app, :alias, :user, :now)
+				INSERT INTO app_user_alias (app_id, alias, user_id, created_at, last_opened_at) VALUES (:app, :alias, :user, :now, :now)
 				ON CONFLICT (app_id, alias) DO NOTHING""")
 			.param("app", appId).param("alias", alias).param("user", userId).param("now", java.sql.Timestamp.from(clock.instant())).update();
 		return alias;
+	}
+
+	/**
+	 * The user opened the app: remembers when, for Activities (apps not opened for 90 days stop being activity sources). Written at
+	 * most once an hour per user and app, so opening an app many times a day costs no extra writes.
+	 */
+	@Transactional
+	public void opened(UUID appId, UUID userId) {
+		java.time.Instant now = clock.instant();
+		jdbc.sql("UPDATE app_user_alias SET last_opened_at = :now WHERE app_id = :app AND user_id = :user AND last_opened_at < :hourAgo")
+			.param("now", java.sql.Timestamp.from(now)).param("app", appId).param("user", userId)
+			.param("hourAgo", java.sql.Timestamp.from(now.minus(java.time.Duration.ofHours(1)))).update();
 	}
 
 	@Transactional(readOnly = true)

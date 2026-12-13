@@ -50,6 +50,7 @@ public class LaunchController {
 		}
 		List<ConsentService.PermissionView> states = consents.openApp(userId, info);   // also checks the user is ACTIVE
 		String alias = aliases.mint(info.appId(), userId);
+		aliases.opened(info.appId(), userId);   // for Activities: apps not opened for 90 days stop being sources
 		List<String> scopes = states.stream().filter(p -> p.state().equals("GRANTED")).map(ConsentService.PermissionView::capability).toList();
 		LaunchSigner.Signed token = signer.sign(info.appId(), alias, scopes);
 
