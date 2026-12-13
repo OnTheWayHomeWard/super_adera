@@ -15,9 +15,10 @@ describe("role gating", () => {
     expect(can("ADMIN", "staff.manage")).toBe(false);
     expect(can("ADMIN", "app.revive")).toBe(false);
     expect(can("ADMIN", "activities.global")).toBe(false);
+    expect(can("ADMIN", "payments.killall")).toBe(false);
   });
   it("SUPER_ADMIN can do everything", () => {
-    for (const a of ["write", "audit.read", "user.pii", "staff.manage", "app.revive", "activities.global"] as const) expect(can("SUPER_ADMIN", a)).toBe(true);
+    for (const a of ["write", "audit.read", "user.pii", "staff.manage", "app.revive", "activities.global", "payments.killall"] as const) expect(can("SUPER_ADMIN", a)).toBe(true);
   });
   it("no role means no abilities", () => {
     expect(can(null, "write")).toBe(false);

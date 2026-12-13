@@ -40,6 +40,8 @@ export interface AppView {
   ratingAvg: number;
   ratingCount: number;
   extra: Record<string, unknown>;
+  /** The owning partner company, when the server includes it. */
+  partnerId?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -94,6 +96,8 @@ export interface AppDetail {
   keys: KeyView[];
   /** The app's activity settings when the server includes them (it may not: the Activities tab reads its own path). */
   activitySettings?: ActivitySettings | null;
+  /** The partner company that owns the app, when the server includes it. */
+  partner?: { id: string; name?: string | null; legalName?: string | null } | null;
 }
 
 /** Card types a mini app can show in the Activity tab (docs/src/17-activities.html, section 14). */
@@ -325,4 +329,272 @@ export interface UserStats {
   suspended: number;
   deleted: number;
   createdLast7Days: number;
+}
+
+/* ---------- Partner platform (partner-service, /admin/api/v1/partners...) ---------- */
+
+export type PartnerStatus = "ACTIVE" | "SUSPENDED";
+export const PARTNER_STATUSES: PartnerStatus[] = ["ACTIVE", "SUSPENDED"];
+export type KycStatus = "PENDING" | "VERIFIED" | "REJECTED";
+export const KYC_STATUSES: KycStatus[] = ["PENDING", "VERIFIED", "REJECTED"];
+
+/** A list page from the newer services: `{items, nextCursor}` (nextCursor null on the last page). */
+export interface CursorPage<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
+export interface PartnerCompany {
+  legalName: string;
+  tradeName?: string | null;
+  /** ISO 3166-1 alpha-2, for example ET. */
+  country: string;
+  registrationNumber?: string | null;
+  taxId?: string | null;
+  address?: string | null;
+  website?: string | null;
+  email?: string | null;
+  phone?: string | null;
+}
+
+export interface PartnerOwner {
+  memberId: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  title: string | null;
+  invitedAt: string | null;
+  lastSignInAt: string | null;
+}
+
+export interface PartnerApp {
+  appId: string;
+  slug: string;
+  name: I18n | string;
+}
+
+export interface Partner {
+  id: string;
+  status: PartnerStatus;
+  kycStatus: KycStatus;
+  kycNote: string | null;
+  company: PartnerCompany;
+  owner: PartnerOwner | null;
+  apps: PartnerApp[];
+  memberCount: number;
+  openRequests: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Roles a partner's person can have for one app (OWNER is the company owner: every app). */
+export type PartnerRole = "OWNER" | "MANAGER" | "DEVELOPER" | "FINANCE" | "VIEWER";
+
+export interface PartnerMember {
+  id: string;
+  name: string;
+  email: string;
+  phone?: string | null;
+  /** OWNER for the company owner, MEMBER for everyone the owner added. */
+  role: "OWNER" | "MEMBER";
+  status?: string;
+  access: { appId: string; role: PartnerRole }[];
+  invitedAt?: string | null;
+  lastSignInAt?: string | null;
+  createdAt?: string;
+}
+
+export type DocumentStatus = "REQUESTED" | "UPLOADED" | "APPROVED" | "REJECTED";
+
+export interface PartnerDocument {
+  id: string;
+  title: string | null;
+  documentTypeId: string | null;
+  documentType?: { id: string; name: I18n } | null;
+  status: DocumentStatus;
+  /** Staff's note when requesting. */
+  note?: string | null;
+  /** Staff's note when approving or rejecting. */
+  reviewNote?: string | null;
+  fileName?: string | null;
+  contentType?: string | null;
+  sizeBytes?: number | null;
+  /** STAFF or PARTNER (who uploaded the file), with a name when known. */
+  uploadedBy?: { kind?: string; name?: string | null } | null;
+  uploadedAt?: string | null;
+  requestedAt?: string | null;
+  reviewedAt?: string | null;
+  createdAt?: string;
+}
+
+export interface DocumentType {
+  id: string;
+  name: I18n;
+  description: string | null;
+  active: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type PartnerRequestType =
+  | "CAPABILITY_GRANT"
+  | "CAPABILITY_REVOKE"
+  | "NOTIFICATION_LIMITS"
+  | "ACTIVITY_SETTINGS"
+  | "PAYMENT_SETTINGS"
+  | "APP_URLS"
+  | "APP_IPS"
+  | "LISTING"
+  | "STATUS";
+export const PARTNER_REQUEST_TYPES: PartnerRequestType[] = [
+  "CAPABILITY_GRANT",
+  "CAPABILITY_REVOKE",
+  "NOTIFICATION_LIMITS",
+  "ACTIVITY_SETTINGS",
+  "PAYMENT_SETTINGS",
+  "APP_URLS",
+  "APP_IPS",
+  "LISTING",
+  "STATUS",
+];
+export type PartnerRequestStatus = "PENDING" | "APPROVED" | "DECLINED" | "CANCELLED";
+
+export interface PartnerRequestMessage {
+  from: "PARTNER" | "STAFF";
+  name: string | null;
+  text: string;
+  at: string;
+}
+
+export interface PartnerRequest {
+  id: string;
+  partnerId: string;
+  /** Some answers include the company name so lists need not look it up. */
+  partnerName?: string | null;
+  appId: string;
+  type: PartnerRequestType;
+  payload: Record<string, unknown>;
+  status: PartnerRequestStatus;
+  message: string | null;
+  decisionReason: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  createdBy: { memberId: string; name: string } | null;
+  createdAt: string;
+  messages: PartnerRequestMessage[];
+}
+
+/* ---------- Money (payment-service) ---------- */
+
+export type Currency = "USD" | "ETB";
+export const CURRENCIES: Currency[] = ["USD", "ETB"];
+
+export interface MoneyTotals {
+  currency: Currency;
+  gross: number;
+  fees: number;
+  net: number;
+  pending: number;
+  available: number;
+  reserved: number;
+  paidOut: number;
+}
+
+export interface MoneyAppTotals extends MoneyTotals {
+  appId: string;
+  partnerId?: string | null;
+}
+
+export interface MoneyOverview {
+  totals: MoneyTotals[];
+  apps: MoneyAppTotals[];
+}
+
+export type PaymentStatus = "CREATED" | "PROCESSING" | "REQUIRES_ACTION" | "SUCCEEDED" | "FAILED" | "EXPIRED" | "REFUNDED";
+export const PAYMENT_STATUSES: PaymentStatus[] = ["CREATED", "PROCESSING", "REQUIRES_ACTION", "SUCCEEDED", "FAILED", "EXPIRED"];
+
+export interface Payment {
+  paymentId: string;
+  appId: string;
+  partnerId?: string | null;
+  orderRef: string;
+  userAlias?: string | null;
+  description?: I18n | null;
+  method: string | null;
+  cardBrand: string | null;
+  cardLast4: string | null;
+  currency: Currency;
+  amount: number;
+  fee: number | null;
+  net: number | null;
+  status: PaymentStatus;
+  provider?: string | null;
+  providerRef?: string | null;
+  failureReason?: string | null;
+  createdAt: string;
+  paidAt: string | null;
+  availableAt: string | null;
+  withdrawalId: string | null;
+  timeline?: { status: string; at: string; note?: string | null }[];
+}
+
+export type PayoutAccountStatus = "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "NEEDS_STRIPE_ONBOARDING" | "DISABLED";
+export const PAYOUT_ACCOUNT_STATUSES: PayoutAccountStatus[] = ["PENDING_APPROVAL", "APPROVED", "REJECTED", "NEEDS_STRIPE_ONBOARDING", "DISABLED"];
+
+export interface PayoutAccount {
+  id: string;
+  partnerId: string;
+  partnerName?: string | null;
+  currency: Currency;
+  kind: "STRIPE" | "BANK";
+  bank: { id: string; name: I18n | string } | null;
+  accountMasked: string | null;
+  accountHolder: string | null;
+  status: PayoutAccountStatus;
+  usableFrom: string | null;
+  isDefault: boolean;
+  rejectReason?: string | null;
+  createdAt?: string;
+}
+
+export type WithdrawalStatus = "REQUESTED" | "APPROVED" | "PAID" | "REJECTED" | "FAILED" | "CANCELLED";
+
+export interface Withdrawal {
+  id: string;
+  partnerId: string;
+  partnerName?: string | null;
+  appId: string;
+  currency: Currency;
+  amount: number;
+  payoutAccount: PayoutAccount | null;
+  status: WithdrawalStatus;
+  note: string | null;
+  rejectReason: string | null;
+  reference: string | null;
+  requestedBy: { memberId: string; name: string } | null;
+  requestedAt: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  paidAt: string | null;
+}
+
+export interface Bank {
+  id: string;
+  code: string;
+  name: { en: string; am?: string | null };
+  accountNumberPattern: string | null;
+  accountNumberHint: string | null;
+  visible: boolean;
+  logoUrl?: string | null;
+}
+
+export interface PaymentSettings {
+  stripeEnabled: boolean;
+  paymentsKillAll: boolean;
+  holdDays: number;
+  /** Fee in basis points per currency and method: 500 = 5%. */
+  feeBps: Partial<Record<Currency, Record<string, number>>>;
+  minWithdrawalMinor: Partial<Record<Currency, number>>;
+  updatedAt?: string | null;
+  updatedBy?: string | null;
 }

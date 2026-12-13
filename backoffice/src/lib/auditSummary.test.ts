@@ -35,6 +35,38 @@ describe("audit details", () => {
     expect(summariseAudit("activities.global_kill", { killAll: true, reason: "incident 42" })).toBe('all activities stopped: "incident 42"');
     expect(summariseAudit("activities.global_kill", { killAll: false, reason: "over" })).toBe('all activities back on: "over"');
   });
+  it("shows partner changes in words", () => {
+    expect(summariseAudit("partner.create", { legalName: "Ride Fix PLC", tradeName: "RideFix", ownerEmail: "o@ridefix.et" })).toBe('new partner "RideFix", owner o@ridefix.et invited');
+    expect(summariseAudit("partner.suspend", { reason: "unpaid fees" })).toBe('suspended: "unpaid fees"');
+    expect(summariseAudit("partner.unsuspend", {})).toBe("active again: no reason given");
+    expect(summariseAudit("partner.kyc", { status: "VERIFIED", previousStatus: "PENDING", note: "licence checked" })).toBe('KYC VERIFIED (was PENDING): "licence checked"');
+    expect(summariseAudit("partner.kyc", { status: "REJECTED" })).toBe("KYC REJECTED");
+    expect(summariseAudit("partner.owner_change", { email: "new@x.et", previousEmail: "old@x.et" })).toBe("owner is now new@x.et (was old@x.et)");
+    expect(summariseAudit("partner.app_link", { appId: "a1", appSlug: "ride" })).toBe("app ride linked");
+    expect(summariseAudit("partner.app_unlink", { appId: "a1" })).toBe("app a1 unlinked");
+    expect(summariseAudit("partner.update", { changed: ["address", "phone"] })).toBe("company details changed: address, phone");
+    expect(summariseAudit("partner.document_upload", { title: "Trade licence" })).toBe('document uploaded: "Trade licence"');
+    expect(summariseAudit("partner.document_request", { documentType: { en: "TIN certificate" }, note: "a clear scan" })).toBe('document requested: TIN certificate: "a clear scan"');
+    expect(summariseAudit("partner.document_review", { title: "Licence", status: "REJECTED", note: "expired" })).toBe('document "Licence" REJECTED: "expired"');
+    expect(summariseAudit("document_type.set", { name: { en: "Trade licence" }, active: false })).toBe('document type "Trade licence": inactive');
+  });
+  it("shows partner request decisions with their reason", () => {
+    expect(summariseAudit("partner_request.approve", { type: "CAPABILITY_GRANT" })).toBe("CAPABILITY_GRANT approved and applied");
+    expect(summariseAudit("partner_request.approve", { type: "STATUS", note: "ok" })).toBe('STATUS approved and applied: "ok"');
+    expect(summariseAudit("partner_request.decline", { type: "APP_IPS", reason: "range too wide" })).toBe('APP_IPS declined: "range too wide"');
+  });
+  it("shows money actions with amounts in major units", () => {
+    expect(summariseAudit("withdrawal.approve", { amount: 250000, currency: "USD", transferId: "tr_1" })).toBe("withdrawal of 2500.00 USD approved, paid by Stripe transfer tr_1");
+    expect(summariseAudit("withdrawal.reject", { amount: 50000, currency: "ETB", reason: "KYC expired" })).toBe('withdrawal of 500.00 ETB rejected: "KYC expired"');
+    expect(summariseAudit("withdrawal.mark_paid", { amount: 50000, currency: "ETB", reference: "CBE-123" })).toBe("withdrawal of 500.00 ETB paid, bank reference CBE-123");
+    expect(summariseAudit("payout_account.approve", { currency: "ETB", kind: "BANK", usableFrom: "2026-12-16T10:00:00Z" })).toBe("payout account ETB BANK approved, usable from 2026-12-16T10:00:00Z");
+    expect(summariseAudit("payout_account.reject", { currency: "USD", kind: "STRIPE", reason: "name mismatch" })).toBe('payout account USD STRIPE rejected: "name mismatch"');
+    expect(summariseAudit("bank.create", { code: "CBE", name: { en: "Commercial Bank of Ethiopia" }, visible: true })).toBe('bank CBE "Commercial Bank of Ethiopia", visible to partners');
+    expect(summariseAudit("payment_settings.set", { stripeEnabled: true, paymentsKillAll: false, holdDays: 7, feeBps: { USD: { card: 500 } }, minWithdrawalMinor: { ETB: 50000 } })).toBe(
+      "Stripe on, payments running, hold 7 days, USD card fee 5%, minimum withdrawal 500.00 ETB",
+    );
+    expect(summariseAudit("payment_settings.kill", { paymentsKillAll: true, reason: "incident" })).toBe('ALL PAYMENTS STOPPED: "incident"');
+  });
   it("falls back to key=value and shortens long text", () => {
     expect(summariseAudit("app.status", { from: "DRAFT", to: "LIVE" })).toBe("from=DRAFT to=LIVE");
     expect(summariseAudit("x", { a: "y".repeat(200) }).endsWith("...")).toBe(true);

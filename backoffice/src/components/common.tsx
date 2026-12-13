@@ -82,6 +82,22 @@ const STATUS_COLOR: Record<string, string> = {
   SUPPRESSED: "default",
   EXPIRED: "default",
   DISMISSED: "default",
+  // partners, documents, requests and money
+  PENDING: "orange",
+  VERIFIED: "green",
+  REJECTED: "red",
+  APPROVED: "green",
+  DECLINED: "red",
+  CANCELLED: "default",
+  REQUESTED: "orange",
+  UPLOADED: "blue",
+  PAID: "green",
+  PENDING_APPROVAL: "orange",
+  NEEDS_STRIPE_ONBOARDING: "gold",
+  CREATED: "default",
+  REQUIRES_ACTION: "orange",
+  SUCCEEDED: "green",
+  REFUNDED: "purple",
 };
 
 /** DEV / PROD label; with `active` it also says whether this deployment is that environment. */

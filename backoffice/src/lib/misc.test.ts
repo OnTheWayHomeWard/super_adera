@@ -41,5 +41,7 @@ describe("audit target links", () => {
     expect(targetLink({ targetType: "mini_app", targetId: "a1" })).toBe("/apps/a1");
     expect(targetLink({ targetType: "app_user", targetId: "u1" })).toBe("/users/u1");
     expect(targetLink({ targetType: "staff", targetId: "s1" })).toBeNull();
+    expect(targetLink({ targetType: "partner", targetId: "p1" })).toBe("/partners/p1");
+    expect(targetLink({ targetType: "partner_request", targetId: "r1" })).toBe("/partner-requests/r1");
   });
 });

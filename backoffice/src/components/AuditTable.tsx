@@ -21,6 +21,9 @@ export function targetLink(e: Pick<AuditEvent, "targetType" | "targetId">): stri
   if (!e.targetId) return null;
   if (e.targetType === "mini_app") return `/apps/${e.targetId}`;
   if (e.targetType === "app_user") return `/users/${e.targetId}`;
+  if (e.targetType === "partner") return `/partners/${e.targetId}`;
+  if (e.targetType === "partner_request") return `/partner-requests/${e.targetId}`;
+  if (e.targetType === "payment") return `/money/payments/${e.targetId}`;
   return null;
 }
 
