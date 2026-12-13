@@ -227,12 +227,20 @@ function Documents() {
             { title: "", render: (_, d) => <span className="muted">{sizeText(d.sizeBytes ?? d.size)}</span>, responsive: ["lg"] },
             {
               title: "",
-              render: (_, d) =>
-                d.hasFile === false ? null : (
-                  <Button size="small" icon={<DownloadOutlined />} onClick={() => download(d)}>
-                    {s.common.download}
-                  </Button>
-                ),
+              render: (_, d) => (
+                <Space wrap>
+                  {d.hasFile === false ? null : (
+                    <Button size="small" icon={<DownloadOutlined />} onClick={() => download(d)}>
+                      {s.common.download}
+                    </Button>
+                  )}
+                  {owner && d.status === "REJECTED" ? (
+                    <Button size="small" icon={<UploadOutlined />} onClick={() => setUploading({ slot: d })}>
+                      {c.uploadAgain}
+                    </Button>
+                  ) : null}
+                </Space>
+              ),
             },
           ]}
         />

@@ -45,6 +45,7 @@ export function formFieldFor(serverField: string): string {
     "description.am": "descriptionAm",
     "description.om": "descriptionOm",
     categories: "category",
+    allowedCidrs: "allowedIps",
     payload: "message",
   };
   return map[f] ?? f;

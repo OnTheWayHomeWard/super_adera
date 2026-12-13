@@ -6,7 +6,7 @@ import { saveBlob } from "./format";
  * Accept: application/json, because a fetch cannot follow a cross-origin redirect it can read) or the file itself.
  */
 export async function openDocument(path: string, fallbackName: string): Promise<void> {
-  const file = await apiBlob(path, { headers: { Accept: "application/json, */*" } });
+  const file = await apiBlob(path, { headers: { Accept: "application/json" } });
   if (file.contentType.includes("application/json")) {
     const body = JSON.parse(await file.blob.text()) as { url?: string };
     if (body.url) {

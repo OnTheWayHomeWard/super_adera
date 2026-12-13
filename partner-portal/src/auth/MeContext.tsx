@@ -18,6 +18,9 @@ interface MeState {
 
 const MeContext = createContext<MeState | null>(null);
 
+/** For tests and previews: provide a member without loading /me. */
+export const MeProvider = MeContext.Provider;
+
 export function useMe(): MeState {
   const value = useContext(MeContext);
   if (!value) throw new Error("useMe outside RequireSession");

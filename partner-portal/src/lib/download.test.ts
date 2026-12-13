@@ -10,7 +10,7 @@ describe("document download", () => {
     await openDocument("documents/d1/download", "doc");
     expect(open).toHaveBeenCalledWith("https://files.example/x?sig=1", "_blank", "noopener,noreferrer");
     const init = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0][1];
-    expect(init.headers.Accept).toMatch(/application\/json/);
+    expect(init.headers.Accept).toBe("application/json");
   });
 });
 
