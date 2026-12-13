@@ -135,6 +135,22 @@ class PartnerInternalApiTests {
 	}
 
 	@Test
+	void paymentSettingsForPaymentService() throws Exception {
+		UUID app = createApp();
+		mvc.perform(get("/internal/apps/{id}/payment-settings", app)).andExpect(status().isUnauthorized());
+		mvc.perform(get("/internal/apps/{id}/payment-settings", app).header("X-Internal-Secret", "int-secret")).andExpect(status().isOk())
+			.andExpect(jsonPath("$.status").value("DRAFT")).andExpect(jsonPath("$.allowedCurrencies.length()").value(0))
+			.andExpect(jsonPath("$.minAmountMinor").isEmpty()).andExpect(jsonPath("$.allowHold").value(false));
+		change(app, Map.of("type", "PAYMENT_SETTINGS", "payload", Map.of("allowedCurrencies", List.of("USD", "ETB"), "minAmountMinor", 100, "maxAmountMinor", 500000),
+				"dryRun", false, "actor", actor(Role.ADMIN))).andExpect(status().isOk());
+		mvc.perform(get("/internal/apps/{id}/payment-settings", app).header("X-Internal-Secret", "int-secret"))
+			.andExpect(jsonPath("$.allowedCurrencies[1]").value("ETB")).andExpect(jsonPath("$.maxAmountMinor").value(500000))
+			.andExpect(jsonPath("$.name.en").exists()).andExpect(jsonPath("$.slug").exists());
+		mvc.perform(get("/internal/apps/{id}/payment-settings", UUID.randomUUID()).header("X-Internal-Secret", "int-secret")).andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.error").value("not_found"));
+	}
+
+	@Test
 	void reviewsAndReportsNeverNameTheUser() throws Exception {
 		UUID app = createApp();
 		UUID user = UUID.randomUUID();
