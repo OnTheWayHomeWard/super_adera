@@ -704,6 +704,134 @@ routes:
         redis_password: ${{APISIX_REDIS_PASSWORD}}
     upstream_id: notification-service
 
+  # ---- Activities (docs section 17) -> user-service ---------------------------------------------------------------------
+  # Which mini apps the phone may fetch activity cards from, with tickets. Called every time the Activity tab or the app opens (usually
+  # answered 304). The docs ask for 60 per minute per user; like every other route the limit is per address, with headroom because
+  # several phones can share one address.
+  - id: activity-sources
+    uris: ["/api/v1/activity-sources"]
+    methods: ["GET"]
+    priority: 20
+    plugins:
+      forward-auth:
+        uri: http://user-service:8080/internal/auth/verify
+        request_headers: ["Authorization", "Cookie"]
+        upstream_headers: ["X-User-Id"]
+        extra_headers:
+          X-Gateway-Secret: ${{USER_GATEWAY_SECRET}}
+        status_on_error: 503
+      proxy-rewrite:
+        headers:
+          set:
+            X-Gateway-Secret: ${{USER_GATEWAY_SECRET}}
+      limit-count:
+        count: 120
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+        policy: redis
+        redis_host: redis
+        redis_port: 6379
+        redis_username: apisix
+        redis_password: ${{APISIX_REDIS_PASSWORD}}
+    upstream_id: user-service
+
+  # A user reports a card / the phone sends the counts of cards it dropped. Small writes; reports also have their own limit (20 a day).
+  - id: activity-feedback
+    uris: ["/api/v1/activity-reports", "/api/v1/activity-drops"]
+    methods: ["POST"]
+    priority: 20
+    plugins:
+      forward-auth:
+        uri: http://user-service:8080/internal/auth/verify
+        request_headers: ["Authorization", "Cookie"]
+        upstream_headers: ["X-User-Id"]
+        extra_headers:
+          X-Gateway-Secret: ${{USER_GATEWAY_SECRET}}
+        status_on_error: 503
+      proxy-rewrite:
+        headers:
+          set:
+            X-Gateway-Secret: ${{USER_GATEWAY_SECRET}}
+      limit-count:
+        count: 60
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+        policy: redis
+        redis_host: redis
+        redis_port: 6379
+        redis_username: apisix
+        redis_password: ${{APISIX_REDIS_PASSWORD}}
+    upstream_id: user-service
+
+  # Staff: reported cards (list, resolve) -> user-service, which owns them (more specific than admin-api, so it wins).
+  # Activity settings and the kill switches (/admin/api/v1/apps/{id}/activity-settings, /activities/kill|unkill,
+  # /admin/api/v1/activity-settings/global) are registry-service's and go through admin-api.
+  - id: admin-activity-reports
+    uris: ["/admin/api/v1/activity-reports", "/admin/api/v1/activity-reports/*"]
+    priority: 30
+    plugins:
+      forward-auth:
+        uri: http://registry-service:8080/internal/staff/verify
+        request_headers: ["Authorization"]
+        upstream_headers: ["X-Staff-Id", "X-Staff-Role"]
+        extra_headers:
+          X-Gateway-Secret: ${{USER_GATEWAY_SECRET}}
+        status_on_error: 503
+      proxy-rewrite:
+        headers:
+          set:
+            X-Gateway-Secret: ${{USER_GATEWAY_SECRET}}
+            X-Client-IP: $remote_addr
+      limit-count:
+        count: 300
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+        policy: redis
+        redis_host: redis
+        redis_port: 6379
+        redis_username: apisix
+        redis_password: ${{APISIX_REDIS_PASSWORD}}
+    upstream_id: user-service
+
+  # Staff: dropped-card counts of one app -> user-service. By regular expression, like admin-app-permissions.
+  - id: admin-app-activity-drops
+    uris: ["/admin/api/v1/apps/*"]
+    methods: ["GET"]
+    vars:
+      - ["uri", "~~", "^/admin/api/v1/apps/[^/]+/activity-drops$"]
+    priority: 30
+    plugins:
+      forward-auth:
+        uri: http://registry-service:8080/internal/staff/verify
+        request_headers: ["Authorization"]
+        upstream_headers: ["X-Staff-Id", "X-Staff-Role"]
+        extra_headers:
+          X-Gateway-Secret: ${{USER_GATEWAY_SECRET}}
+        status_on_error: 503
+      proxy-rewrite:
+        headers:
+          set:
+            X-Gateway-Secret: ${{USER_GATEWAY_SECRET}}
+            X-Client-IP: $remote_addr
+      limit-count:
+        count: 300
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+        policy: redis
+        redis_host: redis
+        redis_port: 6379
+        redis_username: apisix
+        redis_password: ${{APISIX_REDIS_PASSWORD}}
+    upstream_id: user-service
+
   # ---- Backoffice (staff dashboard): static files at /backoffice/, served from the same origin as the admin API ----
   # The files are public (no secrets in them); everything they show comes from the staff-protected API.
   - id: backoffice-static
