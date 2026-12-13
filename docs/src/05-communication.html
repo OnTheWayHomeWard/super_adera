@@ -9,80 +9,13 @@
 <body>
 <header class="topbar">
 <button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
-<a class="brand" href="../index.html">Adera docs</a>
+<a class="brand" href="#">Adera docs &middot; 5. How it communicates</a>
 <span class="spacer"></span>
-<a href="../index.html">Contents</a>
 <button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
 </header>
 <div class="layout">
-<nav class="sidebar" aria-label="Sections">
-<ul><li><a href="../index.html" class="">Home / contents</a></li></ul>
-<h4>Guides</h4><ul>
-<li><a href="../guides/app-account/index.html">App: sign-in and account</a></li>
-<li><a href="../guides/app-catalog/index.html">App: mini-app catalog</a></li>
-<li><a href="../guides/app-notifications/index.html">App: notifications</a></li>
-<li><a href="../guides/app-banners/index.html">App: banners</a></li>
-<li><a href="../guides/app-permissions/index.html">App and mini app: permissions and the bridge</a></li>
-<li><a href="../guides/super-app-activities/index.html">App: activities</a></li>
-<li><a href="../guides/super-app-activities/examples.html">App: activities, examples step by step</a></li>
-<li><a href="../guides/partner-api/index.html">Mini-app backend API</a></li>
-<li><a href="../guides/partner-activities/index.html">Mini app: activities</a></li>
-<li><a href="../guides/bridge-lab/index.html">Bridge Lab: testing the bridge by hand</a></li>
-<li><a href="../guides/admin-apps/index.html">Admin: mini apps</a></li>
-<li><a href="../guides/admin-people/index.html">Admin: users and staff</a></li>
-<li><a href="../guides/admin-activities/index.html">Admin: activities</a></li>
-</ul>
-<h4>Sections</h4><ul>
-<li><a href="01-overview.html">1. Overview</a>
-</li>
-<li><a href="02-setup.html">2. Setup and running</a>
-</li>
-<li><a href="03-tools.html">3. Tools</a>
-</li>
-<li><a href="04-services.html">4. Services</a>
-</li>
-<li><a href="05-communication.html" class=current>5. How it communicates</a>
-<ul><li><a href="#overview">Reading the diagrams</a></li><li><a href="#login">1. Sign-up with a password and the verification code (email or phone)</a></li><li><a href="#registration">2. Registration webhook: the profile row</a></li><li><a href="#user-request">3. Authenticated user request (forward-auth, X-User-Id)</a></li><li><a href="#staff-request">4. Staff request (X-Staff-Id, X-Staff-Role, aal2)</a></li><li><a href="#partner-request">5. Partner notification request</a></li><li><a href="#inbox-push">6. Inbox and push</a></li><li><a href="#observability-flow">7. Observability flow (traces, metrics, logs)</a></li><li><a href="#trust-model">Trust model: who may call what</a></li></ul>
-</li>
-<li><a href="06-security.html">6. Security model</a>
-</li>
-<li><a href="07-data.html">7. Data</a>
-</li>
-<li><a href="08-endpoints.html">8. Endpoint reference</a>
-</li>
-<li><a href="09-guides.html">9. Guides</a>
-</li>
-<li><a href="10-reference.html">10. Reference</a>
-</li>
-<li><a href="11-backoffice.html">11. Backoffice (staff dashboard)</a>
-</li>
-<li><a href="12-backoffice-guide.html">12. Backoffice guide (staff manual)</a>
-</li>
-<li><a href="13-sample-data.html">13. Sample data (test scenarios)</a>
-</li>
-<li><a href="14-bridge-consent.html">14. Mini app bridge and consent</a>
-</li>
-<li><a href="15-staging.html">15. Staging server</a>
-</li>
-<li><a href="16-banners.html">16. Banners</a>
-</li>
-<li><a href="17-activities.html">17. Activities (design)</a>
-</li>
-</ul>
-<h4>Endpoints</h4><ul>
-<li><a href="08a-user-api.html">8a. End-user API</a>
-</li>
-<li><a href="08b-staff-api.html">8b. Staff / dashboard API</a>
-</li>
-<li><a href="08c-partner-api.html">8c. Partner API</a>
-</li>
-<li><a href="08d-internal-api.html">8d. Internal API</a>
-</li>
-<li><a href="08e-kratos-flows.html">8e. Kratos flows</a>
-</li>
-<li><a href="08f-operational.html">8f. Operational endpoints</a>
-</li>
-</ul>
+<nav class="sidebar" aria-label="This section">
+<h4>On this page</h4><ul><li><a href="#overview">Reading the diagrams</a></li><li><a href="#login">1. Sign-up with a password and the verification code (email or phone)</a></li><li><a href="#registration">2. Registration webhook: the profile row</a></li><li><a href="#user-request">3. Authenticated user request (forward-auth, X-User-Id)</a></li><li><a href="#staff-request">4. Staff request (X-Staff-Id, X-Staff-Role, aal2)</a></li><li><a href="#partner-request">5. Partner notification request</a></li><li><a href="#inbox-push">6. Inbox and push</a></li><li><a href="#observability-flow">7. Observability flow (traces, metrics, logs)</a></li><li><a href="#trust-model">Trust model: who may call what</a></li></ul>
 </nav>
 <main>
 <h1>How everything communicates</h1>
@@ -578,8 +511,7 @@
 <div class="callout"><span class="label">Note</span><p>The CORS header list does not include the partner signature headers or <code>X-Gateway-Secret</code>; partners are servers, not browsers, so this does not matter for them.</p></div>
 </section>
 
-<div class="pager"><a class="prev" href="04-services.html"><small>Previous</small>4. Services</a><a class="next" href="06-security.html"><small>Next</small>6. Security model</a></div>
-<p class="footer">Adera backend documentation &middot; last verified 2026-10-25 &middot; <a href="../index.html">contents</a></p>
+<p class="footer">Adera backend documentation &middot; last verified 2026-10-25</p>
 </main>
 </div>
 <script src="app.js"></script>

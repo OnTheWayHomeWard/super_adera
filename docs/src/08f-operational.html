@@ -9,80 +9,13 @@
 <body>
 <header class="topbar">
 <button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
-<a class="brand" href="../index.html">Adera docs</a>
+<a class="brand" href="#">Adera docs &middot; 8f. Operational endpoints</a>
 <span class="spacer"></span>
-<a href="../index.html">Contents</a>
 <button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
 </header>
 <div class="layout">
-<nav class="sidebar" aria-label="Sections">
-<ul><li><a href="../index.html" class="">Home / contents</a></li></ul>
-<h4>Guides</h4><ul>
-<li><a href="../guides/app-account/index.html">App: sign-in and account</a></li>
-<li><a href="../guides/app-catalog/index.html">App: mini-app catalog</a></li>
-<li><a href="../guides/app-notifications/index.html">App: notifications</a></li>
-<li><a href="../guides/app-banners/index.html">App: banners</a></li>
-<li><a href="../guides/app-permissions/index.html">App and mini app: permissions and the bridge</a></li>
-<li><a href="../guides/super-app-activities/index.html">App: activities</a></li>
-<li><a href="../guides/super-app-activities/examples.html">App: activities, examples step by step</a></li>
-<li><a href="../guides/partner-api/index.html">Mini-app backend API</a></li>
-<li><a href="../guides/partner-activities/index.html">Mini app: activities</a></li>
-<li><a href="../guides/bridge-lab/index.html">Bridge Lab: testing the bridge by hand</a></li>
-<li><a href="../guides/admin-apps/index.html">Admin: mini apps</a></li>
-<li><a href="../guides/admin-people/index.html">Admin: users and staff</a></li>
-<li><a href="../guides/admin-activities/index.html">Admin: activities</a></li>
-</ul>
-<h4>Sections</h4><ul>
-<li><a href="01-overview.html">1. Overview</a>
-</li>
-<li><a href="02-setup.html">2. Setup and running</a>
-</li>
-<li><a href="03-tools.html">3. Tools</a>
-</li>
-<li><a href="04-services.html">4. Services</a>
-</li>
-<li><a href="05-communication.html">5. How it communicates</a>
-</li>
-<li><a href="06-security.html">6. Security model</a>
-</li>
-<li><a href="07-data.html">7. Data</a>
-</li>
-<li><a href="08-endpoints.html">8. Endpoint reference</a>
-</li>
-<li><a href="09-guides.html">9. Guides</a>
-</li>
-<li><a href="10-reference.html">10. Reference</a>
-</li>
-<li><a href="11-backoffice.html">11. Backoffice (staff dashboard)</a>
-</li>
-<li><a href="12-backoffice-guide.html">12. Backoffice guide (staff manual)</a>
-</li>
-<li><a href="13-sample-data.html">13. Sample data (test scenarios)</a>
-</li>
-<li><a href="14-bridge-consent.html">14. Mini app bridge and consent</a>
-</li>
-<li><a href="15-staging.html">15. Staging server</a>
-</li>
-<li><a href="16-banners.html">16. Banners</a>
-</li>
-<li><a href="17-activities.html">17. Activities (design)</a>
-</li>
-</ul>
-<h4>Endpoints</h4><ul>
-<li><a href="08a-user-api.html">8a. End-user API</a>
-</li>
-<li><a href="08b-staff-api.html">8b. Staff / dashboard API</a>
-</li>
-<li><a href="08c-partner-api.html">8c. Partner API</a>
-</li>
-<li><a href="08d-internal-api.html">8d. Internal API</a>
-</li>
-<li><a href="08e-kratos-flows.html">8e. Kratos flows</a>
-</li>
-<li><a href="08f-operational.html" class=current>8f. Operational endpoints</a>
-<ul><li><a href="#endpoints">Endpoints</a></li><li><a href="#gateway-behaviour">Gateway-level behaviour</a></li><li><a href="#tool-health">Health and status endpoints of the tools</a></li></ul>
-</li>
-</ul>
+<nav class="sidebar" aria-label="This section">
+<h4>On this page</h4><ul><li><a href="#endpoints">Endpoints</a></li><li><a href="#gateway-behaviour">Gateway-level behaviour</a></li><li><a href="#tool-health">Health and status endpoints of the tools</a></li></ul>
 </nav>
 <main>
 <h1>8f. Operational endpoints</h1>
@@ -516,8 +449,7 @@ X-Request-Id: 33ea691c-0123-411c-b272-23338c8f4f78
 <p>Checked on 2026-10-25 (all answered healthy). "Internal" means: reachable only inside the compose network, so use <code>docker compose exec</code> from a container that has <code>wget</code> (for example <code>prometheus</code>).</p>
 <div class="table-wrap"><table><thead><tr><th>Tool</th><th>Endpoint / command</th><th>Answer</th></tr></thead><tbody><tr><td>Kratos public</td><td><code>http://127.0.0.1:4433/health/alive</code>, <code>/health/ready</code>, <code>/version</code></td><td><code>{"status":"ok"}</code>; version <code>{"version":"v26.2.0"}</code>. Also reachable through the gateway as <code>/kratos/health/ready</code> (captured, 200)</td></tr><tr><td>Kratos admin</td><td><code>http://127.0.0.1:4434/health/ready</code>, <code>/admin/identities</code> ...</td><td>dev host port only; <strong>blocked at the gateway</strong>. Metrics at <code>/admin/metrics/prometheus</code> (scraped by Prometheus)</td></tr><tr><td>Prometheus</td><td><code>http://127.0.0.1:9090/-/healthy</code>, <code>/api/v1/targets</code></td><td>"Prometheus Server is Healthy."; 12 targets, all up on 2026-10-25 (apisix, kratos, rabbitmq, otel-collector x2, loki, tempo, alloy, notification-, user-, registry-service, prometheus itself)</td></tr><tr><td>Grafana</td><td><code>http://127.0.0.1:3001/api/health</code></td><td><code>{"database":"ok","version":"13.0.2",...}</code></td></tr><tr><td>Infisical</td><td><code>http://127.0.0.1:8080/api/status</code></td><td><code>{"message":"Ok","emailConfigured":true,"inviteOnlySignup":true,"redisConfigured":true,...}</code></td></tr><tr><td>RustFS</td><td><code>http://127.0.0.1:9000/health</code></td><td><code>{"service":"rustfs-endpoint","status":"ok","version":"1.0.3",...}</code>; console on :9001</td></tr><tr><td>Mailpit</td><td><code>http://127.0.0.1:8025/readyz</code></td><td>200 (Docker health check uses <code>/mailpit readyz</code>)</td></tr><tr><td>RabbitMQ</td><td><code>docker compose exec rabbitmq rabbitmq-diagnostics -q ping</code>; UI <code>http://127.0.0.1:15672</code>; metrics on :15692 (internal)</td><td>"Ping succeeded"</td></tr><tr><td>Loki (internal)</td><td><code>http://loki:3100/ready</code></td><td>"ready". It can answer 503 for a few seconds after a start or now and then; retry</td></tr><tr><td>Tempo (internal)</td><td><code>http://tempo:3200/ready</code></td><td>"ready"</td></tr><tr><td>Alloy (internal)</td><td><code>http://alloy:12345/-/ready</code></td><td>"Alloy is ready."</td></tr><tr><td>OTel Collector (internal)</td><td><code>http://otel-collector:8888/metrics</code> (own metrics; <code>:8889</code>, the OTLP-metrics exporter, is empty because no service sends OTLP metrics); OTLP receivers on :4317 (gRPC) and :4318 (HTTP)</td><td>Prometheus text</td></tr><tr><td>Redis</td><td><code>docker compose exec redis redis-cli --user admin --pass "$REDIS_ADMIN_PASSWORD" ping</code> (the compose health check)</td><td>PONG</td></tr><tr><td>Postgres</td><td><code>docker compose exec postgres pg_isready -U adera_admin -d postgres</code></td><td>accepting connections</td></tr></tbody></table></div>
 
-<div class="pager"><a class="prev" href="08e-kratos-flows.html"><small>Previous</small>8e. Kratos flows</a><a class="next" href="09-guides.html"><small>Next</small>9. Guides</a></div>
-<p class="footer">Adera backend documentation &middot; last verified 2026-10-25 &middot; <a href="../index.html">contents</a></p>
+<p class="footer">Adera backend documentation &middot; last verified 2026-10-25</p>
 </main>
 </div>
 <script src="app.js"></script>
