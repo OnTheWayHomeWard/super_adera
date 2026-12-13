@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overview and contents | Activities in the super app</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities in the super app</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html" class="current">Overview and contents</a></li><li><a href="sources.html">Sources and tickets</a></li><li><a href="fetching.html">Fetching feeds</a></li><li><a href="checker.html">The card checker and drops</a></li><li><a href="tab.html">The Activity tab and the badge</a></li><li><a href="rendering.html">Drawing the cards</a></li><li><a href="answering.html">Answering</a></li><li><a href="menu.html">The ⋯ menu and consent</a></li><li><a href="checklist.html">Checklist and Bridge Lab tests</a></li><li><a href="errors.html">Errors and known issues</a></li></ul>
+</nav>
+<main>
+<h1>Activities in the super app</h1>
+<p class="lead">The specification of the Activity tab for the Flutter super app team: which calls to make and when, how to fetch mini apps' cards, the card checker, how to draw the eight card types, answers, the badge, the ⋯ menu and the consent sheet.</p>
+
+<div class="callout"><span class="label">Audience</span><p><strong>Super app developers</strong> (the Adera mobile client team). Mini app developers have their own guide ("Activities for mini apps"); staff have "Activities for staff". This folder links nowhere outside itself.</p></div>
+
+<h2 id="overview">Overview</h2>
+<p>An <strong>activity</strong> is a small card a mini app shows its users: news, a question (yes/no, choice, dropdown, several choices, stars, short text) or a progress bar. The mini app keeps its cards and answers on its own server. The super app:</p>
+<ol>
+<li>asks Adera which mini apps it may fetch cards from (<code>GET /api/v1/activity-sources</code>), and gets one <strong>ticket</strong> per app;</li>
+<li>calls each mini app's feed directly with its ticket, in parallel;</li>
+<li>checks every card against fixed rules, drops what breaks one, and counts the drops;</li>
+<li>draws the cards with Adera's own components;</li>
+<li>sends answers directly to the mini app's answer address;</li>
+<li>sends Adera small daily counts of dropped cards, and a copy of a card when the user reports it.</li>
+</ol>
+<div class="callout why"><span class="label">Why the phone does the work</span><p>Adera never stores activities or answers, and never calls mini apps for users. If Adera's backend fetched every feed for every user, 1,000 users opening the tab with 10 apps each would be 10,000 calls from Adera, and a slow partner would slow everyone. With the phone fetching, Adera answers one small call per user (usually <code>304</code>), and a slow partner only delays its own cards.</p></div>
+
+<h2 id="status">What exists</h2>
+<div class="table-wrap"><table><thead><tr><th>Part</th><th>State</th></tr></thead><tbody>
+<tr><td><code>GET /api/v1/activity-sources</code>, tickets, kill switch, per-app settings</td><td><span class="badge built">built (backend)</span></td></tr>
+<tr><td><code>POST /api/v1/activity-reports</code>, <code>POST /api/v1/activity-drops</code></td><td><span class="badge built">built (backend)</span></td></tr>
+<tr><td>Permission <code>activity.post</code> in the existing consent system and bridge</td><td><span class="badge built">built (backend)</span></td></tr>
+<tr><td>Bridge Lab: a test mini app with a working feed, answer endpoint, test cards for every rule and the AC test group</td><td><span class="badge built">built</span></td></tr>
+<tr><td>The Activity tab, card checker, renderer, cache, answers, badge, menu (this specification)</td><td><span class="badge notyet">to build in the app</span></td></tr>
+</tbody></table></div>
+
+<h2 id="conventions">Conventions</h2>
+<ul>
+<li><strong>Base URL.</strong> Adera calls go through the gateway, <code>$GATEWAY</code> (<code>http://127.0.0.1:9080</code> on the dev stack). Mini app calls go to the exact addresses in the sources answer.</li>
+<li><strong>Auth to Adera:</strong> the user's session, <code>Authorization: Bearer $TOKEN</code>, as for every <code>/api/v1/...</code> call.</li>
+<li><strong>Auth to a mini app:</strong> <code>Authorization: Bearer &lt;ticket&gt;</code>. Never send the user's session to a mini app.</li>
+<li><strong>Errors from Adera</strong> have the shape <code>{"error": "code", "fields": {...}}</code>.</li>
+<li><strong>Times</strong> are ISO-8601 UTC. Use the server's time where you can: compare <code>expiresAt</code> with the device clock corrected by the <code>Date</code> header of Adera's last answer.</li>
+<li><strong>Languages</strong>: <code>en</code>, <code>am</code>, <code>om</code>. A text is a string or a map; show the user's language, else <code>en</code>, else the first value.</li>
+</ul>
+
+<h2 id="glossary">Glossary</h2>
+<div class="table-wrap"><table><thead><tr><th>Term</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>Source</td><td>One mini app the phone may fetch cards from, as listed by <code>activity-sources</code>: its feed and answer addresses, its ticket and its limits.</td></tr>
+<tr><td>Feed</td><td>The mini app's <code>GET feedUrl</code>: the user's current cards.</td></tr>
+<tr><td>Ticket</td><td>A signed token (JWT) from Adera for one user and one app, valid 10 minutes. The mini app checks it. The super app never needs to read it.</td></tr>
+<tr><td>Limits</td><td>Per source: approved <code>types</code>, <code>maxCards</code>, <code>maxHours</code>, <code>maxCardBytes</code>, <code>minRefreshSeconds</code>.</td></tr>
+<tr><td>Card checker</td><td>The function that decides whether a card may be shown. Same rules on every phone.</td></tr>
+<tr><td>Drop</td><td>A card (or a whole feed) the checker refused. Counted per app and reason, sent to Adera daily.</td></tr>
+<tr><td>Kill switch</td><td>Staff stop one app (it leaves the sources list and appears in <code>removed</code>) or everything (<code>killAll: true</code>).</td></tr>
+<tr><td><code>activity.post</code></td><td>The user's permission for one app to show cards ("Post to your Activity").</td></tr>
+<tr><td><code>answerId</code></td><td>A UUID the phone makes for one answer, reused on every retry so the mini app counts it once.</td></tr>
+<tr><td>Bridge Lab</td><td>Adera's test mini app. Its Activities screen serves test cards for every rule and runs the AC test group.</td></tr>
+</tbody></table></div>
+
+<h2 id="contents">Contents</h2>
+<div class="table-wrap"><table><thead><tr><th>Page</th><th>What it covers</th></tr></thead><tbody>
+<tr><td><a href="sources.html">Sources and tickets</a></td><td><code>GET /api/v1/activity-sources</code>: when to call, ETag, tickets, <code>removed</code>, <code>killAll</code>.</td></tr>
+<tr><td><a href="fetching.html">Fetching feeds</a></td><td>Parallel fetch, time limits, freshness, the phone's cache.</td></tr>
+<tr><td><a href="checker.html">The card checker and drops</a></td><td>Every rule in order, and <code>POST /api/v1/activity-drops</code>.</td></tr>
+<tr><td><a href="tab.html">The Activity tab and the badge</a></td><td>Layout, order, "Needs you" and "Done", empty and stopped states, the badge.</td></tr>
+<tr><td><a href="rendering.html">Drawing the cards</a></td><td>The eight types, card states, languages, images, buttons.</td></tr>
+<tr><td><a href="answering.html">Answering</a></td><td>Sending answers, the offline queue, 409, 410, 422.</td></tr>
+<tr><td><a href="menu.html">The ⋯ menu and consent</a></td><td>Hide an app's activities, report a card, the <code>activity.post</code> consent sheet.</td></tr>
+<tr><td><a href="checklist.html">Checklist and Bridge Lab tests</a></td><td>Every requirement mapped to a Bridge Lab test.</td></tr>
+<tr><td><a href="errors.html">Errors and known issues</a></td><td>Every error of the Adera calls, and what is not built yet.</td></tr>
+</tbody></table></div>
+
+<div class="pager"><span class="placeholder"></span><a class="next" href="sources.html"><small>Next</small>Sources and tickets</a></div>
+<p class="footer">Adera guides &middot; activities in the super app &middot; written 2026-12-13 against the implemented backend; examples are protocol examples, not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The ⋯ menu and consent | Activities in the super app</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities in the super app</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="sources.html">Sources and tickets</a></li><li><a href="fetching.html">Fetching feeds</a></li><li><a href="checker.html">The card checker and drops</a></li><li><a href="tab.html">The Activity tab and the badge</a></li><li><a href="rendering.html">Drawing the cards</a></li><li><a href="answering.html">Answering</a></li><li><a href="menu.html" class="current">The ⋯ menu and consent</a></li><li><a href="checklist.html">Checklist and Bridge Lab tests</a></li><li><a href="errors.html">Errors and known issues</a></li></ul>
+</nav>
+<main>
+<h1>The ⋯ menu and consent</h1>
+<p class="lead">Each card has a ⋯ menu with two actions: hide this app's activities, and report this card. And the consent sheet a mini app opens to ask for <code>activity.post</code>.</p>
+
+<h2 id="overview">Overview</h2>
+<p>The user must always be able to stop an app's cards and to tell Adera about a bad one, from the card itself. Hiding uses the existing consent system (it withdraws <code>activity.post</code>); reporting sends Adera a copy of the card.</p>
+
+<h2 id="menu">The menu</h2>
+<div class="table-wrap"><table><thead><tr><th>Item</th><th>Does</th></tr></thead><tbody>
+<tr><td>Hide activities from {app name}</td><td>Withdraws <code>activity.post</code> for that app (below).</td></tr>
+<tr><td>Report this card</td><td>Opens the report sheet (below).</td></tr>
+<tr><td>Open {app name}</td><td>Launches the mini app at its home (no path).</td></tr>
+</tbody></table></div>
+
+<h2 id="hide">Hide activities from an app</h2>
+<ol>
+<li>Ask: "Hide activities from Habesha Rides? You can turn them back on in Me › App permissions." Buttons: Hide, Cancel.</li>
+<li>Call the existing menu switch with <code>DENIED</code>:
+<pre><code>curl -sS -X PUT "$GATEWAY/api/v1/me/apps/8c1d0f5e-2b7a-4f0e-9c1d-0b6c3a7e9f12/permissions/activity.post" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"state": "DENIED"}'</code></pre>
+<pre class="out"><code>HTTP/1.1 200 OK
+
+{ "capability": "activity.post", "state": "DENIED", "denialCount": 0, "decidedAt": "..." }</code></pre></li>
+<li>On <code>200</code>: delete that app's cards, answered list and queued answers; call <code>activity-sources</code> at once (the app now appears in <code>removed</code>). Show a snackbar "Activities from Habesha Rides hidden" with <strong>Undo</strong> (which calls the same endpoint with <code>GRANTED</code>).</li>
+<li>On an error: "Could not hide. Try again." Nothing changes.</li>
+</ol>
+<p>The same switch appears in the mini app's own permission sheet and in Me › App permissions, labelled "Post to your Activity". Turning it on there makes the app a source again at the next sources call.</p>
+
+<h2 id="report">Report a card</h2>
+<p>A bottom sheet "Report this card" with the reasons (one choice) and an optional note (at most 500 characters):</p>
+<div class="table-wrap"><table><thead><tr><th><code>reason</code></th><th>Label</th></tr></thead><tbody>
+<tr><td><code>SPAM</code></td><td>Spam or unwanted</td></tr>
+<tr><td><code>MISLEADING</code></td><td>Misleading or false</td></tr>
+<tr><td><code>OFFENSIVE</code></td><td>Offensive</td></tr>
+<tr><td><code>SCAM</code></td><td>Scam or asks for money or personal details</td></tr>
+<tr><td><code>OTHER</code></td><td>Something else</td></tr>
+</tbody></table></div>
+
+<details class="endpoint" id="ep-report" open><summary><span class="method m-post">POST</span><span class="path">/api/v1/activity-reports</span><span class="sum">Report a card to Adera staff</span></summary><div class="body">
+<dl class="meta"><dt>Who may call</dt><dd>The signed-in user (<code>Authorization: Bearer $TOKEN</code>)</dd><dt>Served by</dt><dd>user-service, through the gateway</dd><dt>Limits</dt><dd>20 reports per user in any 24 hours (<code>429 rate_limited</code>); gateway: 60 calls a minute per address (shared with activity-drops)</dd></dl>
+<h4>Body</h4>
+<div class="table-wrap"><table><thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Rules</th></tr></thead><tbody>
+<tr><td><code>appId</code></td><td>uuid</td><td>yes</td><td>The card's source.</td></tr>
+<tr><td><code>cardId</code></td><td>string</td><td>yes</td><td>The card's <code>id</code>, 1 to 64 characters.</td></tr>
+<tr><td><code>reason</code></td><td>string</td><td>yes</td><td><code>SPAM</code>, <code>MISLEADING</code>, <code>OFFENSIVE</code>, <code>SCAM</code>, <code>OTHER</code></td></tr>
+<tr><td><code>note</code></td><td>string</td><td>no</td><td>At most 500 characters.</td></tr>
+<tr><td><code>card</code></td><td>object</td><td>yes</td><td>The card's JSON exactly as cached (as the user saw it), at most 8192 bytes when serialised.</td></tr>
+</tbody></table></div>
+<pre><code>curl -sS -i -X POST "$GATEWAY/api/v1/activity-reports" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"appId": "8c1d0f5e-2b7a-4f0e-9c1d-0b6c3a7e9f12", "cardId": "promo-77", "reason": "SCAM",
+       "note": "Asks me to send money to a phone number",
+       "card": {"id": "promo-77", "type": "info", "title": "You won 5000 birr!", "expiresAt": "2027-01-18T20:00:00Z"}}'</code></pre>
+<pre class="out"><code>HTTP/1.1 201 Created
+Content-Type: application/json
+
+{ "id": "1f7d3c2a-9b8e-4d6f-a5c4-3b2a1f0e9d8c" }</code></pre>
+<h4>Errors</h4>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th><code>error</code></th><th>When</th><th>Do</th></tr></thead><tbody>
+<tr><td>400</td><td><code>validation_failed</code></td><td>A field breaks a rule (<code>fields</code> says which). Also <code>fields.appId</code> = "not an app you have opened" when the user has no id for the app.</td><td>A bug in the app; log it, tell the user "Could not send the report".</td></tr>
+<tr><td>429</td><td><code>rate_limited</code></td><td>20 reports in the last 24 hours.</td><td>"You have sent many reports today. Try again tomorrow."</td></tr>
+<tr><td>401</td><td>(gateway)</td><td>Session expired.</td><td>Sign in again.</td></tr>
+<tr><td>403</td><td><code>account_suspended</code>, <code>account_deleted</code></td><td>The account is not active.</td><td>The usual account handling.</td></tr>
+<tr><td>429</td><td>(gateway, not JSON)</td><td>More than 60 report or drop calls a minute from one address.</td><td>Try later.</td></tr>
+</tbody></table></div>
+</div></details>
+<p>After <code>201</code>: hide the card on this phone until its <code>expiresAt</code> (the hidden list), say "Thanks. Adera will review this card.", and offer "Also hide activities from {app}". The partner is not told. Adera keeps the report and the card copy for 90 days.</p>
+
+<h2 id="consent">The consent sheet for <code>activity.post</code></h2>
+<p>A mini app asks from its page with the existing bridge:</p>
+<pre><code>const state = await window.adera.requestPermission("activity.post");   // "granted" | "denied" | "blocked" | "not_available"</code></pre>
+<p>Nothing new to build in the bridge: <code>activity.post</code> is a normal capability. The super app does what it does for every permission: <code>POST /api/v1/me/apps/{app}/permissions/activity.post/request</code>; if the answer has a <code>prompt</code>, show the standard sheet with the server's <code>prompt.label</code> ("Post to your Activity") and <code>prompt.purpose</code> verbatim, Allow and Deny; then <code>PUT .../answer</code>. The server's text for this capability is "Show you questions and updates in Activity."</p>
+<p>Specific to activities:</p>
+<ul>
+<li>After the user allows it (or the state changes in any menu), call <code>activity-sources</code> at once, ignoring the 30-second rule, so the app's cards can appear the next time the user opens the tab.</li>
+<li>After the user denies or switches it off, delete that app's cached cards at once.</li>
+<li>The permission list in Me › App permissions groups it under "Activities".</li>
+</ul>
+<p>The full bridge rules (one dialog at a time, the origin rule, error codes, the 30-per-minute limit) are in the "Permissions, consent and the bridge" guide.</p>
+
+<div class="pager"><a class="prev" href="answering.html"><small>Previous</small>Answering</a><a class="next" href="checklist.html"><small>Next</small>Checklist and Bridge Lab tests</a></div>
+<p class="footer">Adera guides &middot; activities in the super app &middot; written 2026-12-13 against the implemented backend; examples are protocol examples, not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Activity tab and the badge | Activities in the super app</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities in the super app</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="sources.html">Sources and tickets</a></li><li><a href="fetching.html">Fetching feeds</a></li><li><a href="checker.html">The card checker and drops</a></li><li><a href="tab.html" class="current">The Activity tab and the badge</a></li><li><a href="rendering.html">Drawing the cards</a></li><li><a href="answering.html">Answering</a></li><li><a href="menu.html">The ⋯ menu and consent</a></li><li><a href="checklist.html">Checklist and Bridge Lab tests</a></li><li><a href="errors.html">Errors and known issues</a></li></ul>
+</nav>
+<main>
+<h1>The Activity tab and the badge</h1>
+<p class="lead">Where cards appear, in which order, what the tab shows when there is nothing or when activities are stopped, and how the number on the tab is counted.</p>
+
+<h2 id="overview">Overview</h2>
+<p>The Activity tab is one tab of the super app's bottom bar. It lists cards from all sources together, each with its app's name and logo. It has two filters: <strong>Needs you</strong> (the default: questions not yet answered, and news and status cards) and <strong>Done</strong> (answered questions, until they expire).</p>
+
+<h2 id="layout">Layout</h2>
+<ul>
+<li>Top: the title "Activity" and the two filters as a segmented control: "Needs you (n)" and "Done".</li>
+<li>Body: a vertical list of cards. Pull to refresh.</li>
+<li>Each card has a header line: the app's logo (24 px, rounded), its name in the user's language, and on the right the time left ("ends in 3 h", "ends today 18:00") and the ⋯ menu.</li>
+<li>Cards are Adera's components with Adera's colours and fonts. A mini app cannot style them.</li>
+</ul>
+
+<h2 id="order">Order</h2>
+<ol>
+<li>Sources by <code>priority</code> (lower first), then in the order of the sources list (the apps the user opened most recently first).</li>
+<li>Within a source, the feed's order (the partner puts the most important first).</li>
+</ol>
+<p>Keep the order stable while the user looks: if a source answers during scrolling, replace its cards in place; do not jump the list. New cards from a refresh may appear at their place with a short fade.</p>
+
+<h2 id="filters">Needs you and Done</h2>
+<div class="table-wrap"><table><thead><tr><th>Card</th><th>Needs you</th><th>Done</th></tr></thead><tbody>
+<tr><td>Question, <code>answer</code> null, not answered on this phone</td><td>yes</td><td>no</td></tr>
+<tr><td>Question answered on this phone (sending or answered)</td><td>no, from the moment of the tap</td><td>yes</td></tr>
+<tr><td>Question with <code>answer</code> filled by the partner</td><td>no</td><td>yes</td></tr>
+<tr><td><code>info</code>, <code>status</code></td><td>yes</td><td>no</td></tr>
+<tr><td>Expired, reported, or from a removed source</td><td>no</td><td>no</td></tr>
+</tbody></table></div>
+
+<h2 id="states">Empty, loading and stopped states</h2>
+<div class="table-wrap"><table><thead><tr><th>Situation</th><th>Show</th></tr></thead><tbody>
+<tr><td>First visit ever, still fetching</td><td>2 grey placeholder cards for at most 1.5 s, then the result.</td></tr>
+<tr><td>No sources at all</td><td>"Nothing here yet. Apps you use can show you questions and updates here." No button.</td></tr>
+<tr><td>Sources, but no cards in Needs you</td><td>"You're all caught up."</td></tr>
+<tr><td>Offline</td><td>The cached cards, and a small line "Offline. Showing saved activity."</td></tr>
+<tr><td><code>killAll: true</code></td><td>No cards at all. "Activity is not available right now." Do not explain further. The badge is hidden.</td></tr>
+<tr><td>Some sources failed</td><td>Their cached cards, no error message. A failing partner is not the user's problem.</td></tr>
+</tbody></table></div>
+
+<h2 id="badge">The badge</h2>
+<p>A number on the Activity tab icon: how many cards are in <strong>Needs you</strong> that are questions (not <code>info</code> or <code>status</code>), not answered, not expired, not hidden.</p>
+<ul>
+<li>Counted from the cache as soon as the app opens (before any network), then corrected as each source answers.</li>
+<li>Shown as 1 to 9, then "9+". Hidden at 0 and when <code>killAll</code> is true.</li>
+<li>Drops to the new count at once when the user answers (the card leaves Needs you on tap).</li>
+<li>No badge on the app icon of the phone's home screen, no sound, no push. Activities never notify.</li>
+<li>Recalculate when a card expires while the app is open.</li>
+</ul>
+
+<h2 id="refresh">What refreshes when</h2>
+<div class="table-wrap"><table><thead><tr><th>Event</th><th>Sources call</th><th>Feeds</th></tr></thead><tbody>
+<tr><td>App to foreground</td><td>if 30 s passed</td><td>due sources (freshness rules)</td></tr>
+<tr><td>Tab opened</td><td>if 30 s passed</td><td>due sources</td></tr>
+<tr><td>Pull to refresh</td><td>if 30 s passed</td><td>every source whose <code>minRefreshSeconds</code> passed</td></tr>
+<tr><td>Answer refused (409, 410, 422)</td><td>no</td><td>that source, at once</td></tr>
+<tr><td>Consent changed</td><td>yes, at once</td><td>new sources</td></tr>
+</tbody></table></div>
+<p>Freshness rules are on <a href="fetching.html#when">Fetching feeds</a>.</p>
+
+<div class="pager"><a class="prev" href="checker.html"><small>Previous</small>The card checker and drops</a><a class="next" href="rendering.html"><small>Next</small>Drawing the cards</a></div>
+<p class="footer">Adera guides &middot; activities in the super app &middot; written 2026-12-13 against the implemented backend; examples are protocol examples, not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

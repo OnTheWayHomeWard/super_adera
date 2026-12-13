@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sources and tickets | Activities in the super app</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities in the super app</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="sources.html" class="current">Sources and tickets</a></li><li><a href="fetching.html">Fetching feeds</a></li><li><a href="checker.html">The card checker and drops</a></li><li><a href="tab.html">The Activity tab and the badge</a></li><li><a href="rendering.html">Drawing the cards</a></li><li><a href="answering.html">Answering</a></li><li><a href="menu.html">The ⋯ menu and consent</a></li><li><a href="checklist.html">Checklist and Bridge Lab tests</a></li><li><a href="errors.html">Errors and known issues</a></li></ul>
+</nav>
+<main>
+<h1>Sources and tickets</h1>
+<p class="lead">One Adera call tells the phone which mini apps it may fetch cards from, with a fresh ticket for each. Usually it answers <code>304</code> in a few bytes.</p>
+
+<h2 id="overview">Overview</h2>
+<p>Adera decides which apps may show this user cards. The phone obeys that list: it fetches only the apps in <code>sources</code>, deletes the cards of the apps in <code>removed</code>, and shows nothing at all when <code>killAll</code> is true. Because the phone calls this every time the app or the tab opens, a kill reaches active users within about 30 seconds.</p>
+
+<details class="endpoint" id="ep-sources" open><summary><span class="method m-get">GET</span><span class="path">/api/v1/activity-sources</span><span class="sum">The apps this user may see cards from, with tickets</span></summary><div class="body">
+<dl class="meta"><dt>Who may call</dt><dd>The signed-in user (<code>Authorization: Bearer $TOKEN</code>, the Kratos session token)</dd><dt>Served by</dt><dd>user-service, through the gateway</dd><dt>Caching</dt><dd><code>Cache-Control: private, no-cache</code> and an <code>ETag</code>; send <code>If-None-Match</code></dd><dt>Rate limit</dt><dd>120 per minute per client address (gateway route <code>activity-sources</code>); over it the gateway answers <code>429</code></dd></dl>
+<h4>Request</h4>
+<div class="table-wrap"><table><thead><tr><th>Header</th><th>Required</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>Authorization</code></td><td>yes</td><td><code>Bearer $TOKEN</code></td></tr>
+<tr><td><code>If-None-Match</code></td><td>no</td><td>The <code>ETag</code> of the last <code>200</code>. Leave it out when you need new tickets (below).</td></tr>
+</tbody></table></div>
+<p>No query parameters.</p>
+<pre><code>curl -sS -i "$GATEWAY/api/v1/activity-sources" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'If-None-Match: "src-8d0c3f1a9e2b4c5d6e7f"'</code></pre>
+
+<h4>Answer 200</h4>
+<pre class="out"><code>HTTP/1.1 200 OK
+Content-Type: application/json
+Cache-Control: private, no-cache
+ETag: "src-8d0c3f1a9e2b4c5d6e7f"
+
+{
+  "killAll": false,
+  "sources": [
+    {
+      "appId": "8c1d0f5e-2b7a-4f0e-9c1d-0b6c3a7e9f12",
+      "name": { "en": "Habesha Rides", "am": "ሐበሻ ራይድስ" },
+      "logoUrl": "https://.../logo.png?X-Amz-...",
+      "priority": 10,
+      "feedUrl": "https://rides.example.et/adera/activities",
+      "answerUrl": "https://rides.example.et/adera/answers",
+      "ticket": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Ii4uLiJ9.eyJpc3MiOiJhZGVyYSIs...",
+      "ticketExpiresAt": "2027-01-18T10:20:00Z",
+      "limits": {
+        "types": ["yes_no", "dropdown"],
+        "maxCards": 3,
+        "maxHours": 24,
+        "maxCardBytes": 4096,
+        "minRefreshSeconds": 120
+      }
+    }
+  ],
+  "removed": ["3b9e1a77-5c2d-4e8f-9a1b-7c6d5e4f3a2b"]
+}</code></pre>
+<p>Example only (written from the agreed format, not captured).</p>
+
+<h4>Answer 304</h4>
+<pre class="out"><code>HTTP/1.1 304 Not Modified
+ETag: "src-8d0c3f1a9e2b4c5d6e7f"</code></pre>
+<p>Nothing changed in the list or the settings. Keep using the sources and tickets you have. Adera signs nothing for a <code>304</code>.</p>
+
+<h4>Fields</h4>
+<div class="table-wrap"><table><thead><tr><th>Field</th><th>Type</th><th>Use</th></tr></thead><tbody>
+<tr><td><code>killAll</code></td><td>boolean</td><td><code>true</code>: staff stopped all activities. <code>sources</code> is empty. Delete every cached card and show the stopped state (see <a href="tab.html#states">tab states</a>).</td></tr>
+<tr><td><code>sources[]</code></td><td>list</td><td>The apps to fetch, at most 20, most recently opened first.</td></tr>
+<tr><td><code>.appId</code></td><td>uuid</td><td>Key for everything stored per source.</td></tr>
+<tr><td><code>.name</code>, <code>.logoUrl</code></td><td>language map, url or null</td><td>Shown on each card's header. The logo link is signed and expires; do not store it, store the picture.</td></tr>
+<tr><td><code>.priority</code></td><td>number</td><td>Lower first. Mini apps have <code>10</code>. Reserved for Adera's own source later (<code>0</code>).</td></tr>
+<tr><td><code>.feedUrl</code>, <code>.answerUrl</code></td><td>url</td><td>Call exactly these. <code>https</code>, or <code>http</code> on <code>localhost</code>/<code>127.0.0.1</code> on dev builds only.</td></tr>
+<tr><td><code>.ticket</code></td><td>string</td><td>Send as <code>Authorization: Bearer &lt;ticket&gt;</code> to this source only. Treat as a secret: never log it.</td></tr>
+<tr><td><code>.ticketExpiresAt</code></td><td>time</td><td>When the ticket stops working (10 minutes after issue).</td></tr>
+<tr><td><code>.limits</code></td><td>object</td><td>The rules for the card checker: <code>types</code>, <code>maxCards</code>, <code>maxHours</code>, <code>maxCardBytes</code>, and <code>minRefreshSeconds</code> for fetching.</td></tr>
+<tr><td><code>removed[]</code></td><td>list of uuid</td><td>Apps the user has an id for that have activity settings but are <strong>not</strong> sources now (killed, disabled, no URLs, consent withdrawn, not opened for 90 days, not live, beyond the 20 most recent, or everything while <code>killAll</code>). Delete their cached cards, answered ids and queued answers now.</td></tr>
+</tbody></table></div>
+</div></details>
+
+<h2 id="eligible">Who is in the list</h2>
+<p>An app is in <code>sources</code> only if all of these are true:</p>
+<ul>
+<li>staff enabled activities for it and did not kill it, and the global kill is off;</li>
+<li>the app is live and staff granted it <code>activity.post</code>;</li>
+<li>the user has an id for the app (they opened it at least once);</li>
+<li>the user's <code>activity.post</code> permission for the app is <code>GRANTED</code>;</li>
+<li>the user opened the app in the last 90 days.</li>
+</ul>
+<p>At most 20 apps, the most recently opened first. The phone never decides this itself.</p>
+
+<h2 id="when">When to call</h2>
+<div class="table-wrap"><table><thead><tr><th>Moment</th><th>Call</th></tr></thead><tbody>
+<tr><td>The app comes to the foreground (cold start or resume)</td><td>yes, unless the last call was less than 30 seconds ago</td></tr>
+<tr><td>The Activity tab opens</td><td>yes, unless the last call was less than 30 seconds ago</td></tr>
+<tr><td>Pull to refresh on the tab</td><td>yes, unless the last call was less than 30 seconds ago</td></tr>
+<tr><td>A ticket is due (below)</td><td>yes, without <code>If-None-Match</code>, even within 30 seconds</td></tr>
+<tr><td>A feed or answer endpoint answered <code>401</code></td><td>yes, without <code>If-None-Match</code>, once</td></tr>
+<tr><td>The user changed <code>activity.post</code> for an app (consent sheet, menu, hide)</td><td>yes, at once (ignore the 30 seconds)</td></tr>
+<tr><td>In the background</td><td>no</td></tr>
+</tbody></table></div>
+<p>"Last call" means the last successful answer (200 or 304). After a network error, try again at the next moment above.</p>
+
+<h2 id="tickets">Keeping tickets fresh</h2>
+<ul>
+<li>The <code>ETag</code> covers the list and the settings, <strong>not</strong> the tickets. A <code>304</code> means "your list is right"; it does not renew tickets.</li>
+<li>Before you fetch or post to a source, check its <code>ticketExpiresAt</code>. If it is less than <strong>1 minute</strong> away (or passed), call <code>activity-sources</code> <strong>without</strong> <code>If-None-Match</code> first. Adera then answers <code>200</code> with new tickets for every source.</li>
+<li>One call renews all tickets: do it once, then fetch all sources.</li>
+<li>Keep tickets in memory or in secure storage, never in logs or crash reports.</li>
+</ul>
+
+<h2 id="apply">Applying the answer</h2>
+<ol>
+<li><code>killAll: true</code>: delete every source, card, answered id and queued answer; show the stopped state; stop.</li>
+<li>For each id in <code>removed</code>: delete that app's cards, answered ids, queued answers, ETag and fetch times.</li>
+<li>For each cached source that is <strong>not</strong> in the new <code>sources</code> (and not in <code>removed</code>): delete it the same way. The list is complete.</li>
+<li>Store the new <code>sources</code> (addresses, tickets, limits, name, logo).</li>
+<li>Run the card checker again on every cached card with the new limits (a type may have been unticked).</li>
+<li>Start fetching (see <a href="fetching.html">Fetching feeds</a>).</li>
+</ol>
+
+<h2 id="language">Language</h2>
+<p>The ticket carries the user's preferred language (the <code>language</code> of their profile, else English). The ETag covers the language, so after the user changes it (and the profile is saved) the next sources call answers <code>200</code> with tickets in the new language. Then refetch every source once, ignoring freshness.</p>
+
+<h2 id="errors">Errors</h2>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th><code>error</code></th><th>When</th><th>Do</th></tr></thead><tbody>
+<tr><td>401</td><td>(gateway, empty)</td><td>The session expired.</td><td>Sign in again. Keep the cache until the user signs in as someone else.</td></tr>
+<tr><td>403</td><td><code>account_suspended</code>, <code>account_deleted</code></td><td>The account is not active.</td><td>The usual account handling; delete the activity cache.</td></tr>
+<tr><td>429</td><td>(gateway, not JSON)</td><td>Over 120 calls a minute from one address.</td><td>Keep the cache, try at the next refresh moment.</td></tr>
+<tr><td>503 or no network</td><td>-</td><td>Adera or a service behind it is down.</td><td>Keep using the cached sources and tickets while they are valid; cached cards stay on screen.</td></tr>
+</tbody></table></div>
+
+<div class="pager"><a class="prev" href="index.html"><small>Previous</small>Overview and contents</a><a class="next" href="fetching.html"><small>Next</small>Fetching feeds</a></div>
+<p class="footer">Adera guides &middot; activities in the super app &middot; written 2026-12-13 against the implemented backend; examples are protocol examples, not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Answering | Activities in the super app</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities in the super app</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="sources.html">Sources and tickets</a></li><li><a href="fetching.html">Fetching feeds</a></li><li><a href="checker.html">The card checker and drops</a></li><li><a href="tab.html">The Activity tab and the badge</a></li><li><a href="rendering.html">Drawing the cards</a></li><li><a href="answering.html" class="current">Answering</a></li><li><a href="menu.html">The ⋯ menu and consent</a></li><li><a href="checklist.html">Checklist and Bridge Lab tests</a></li><li><a href="errors.html">Errors and known issues</a></li></ul>
+</nav>
+<main>
+<h1>Answering</h1>
+<p class="lead">The phone hides the card at once, sends the answer straight to the mini app, and keeps trying with the same <code>answerId</code> until the partner accepts or refuses it, or the card expires.</p>
+
+<h2 id="overview">Overview</h2>
+<p>Answers never go to Adera. The user must never see a question again after answering it, even if the partner is slow or the phone is offline. So the phone remembers answered card ids locally until each card's <code>expiresAt</code>, and keeps a queue of answers not yet accepted.</p>
+
+<h2 id="steps">When the user answers</h2>
+<ol>
+<li>Make an <code>answerId</code>: a new random UUID (version 4), lowercase with dashes.</li>
+<li>Add the card id (with its <code>expiresAt</code>) to the source's <strong>answered list</strong>. The card leaves "Needs you" and appears in "Done" in the <em>sending</em> state. Update the badge.</li>
+<li>Put <code>{appId, cardId, version, answer, answerId, answeredAt}</code> in the <strong>answer queue</strong> (stored on the device).</li>
+<li>Send it (below). If offline, it stays in the queue.</li>
+</ol>
+
+<details class="endpoint" id="ep-answer" open><summary><span class="method m-post">POST</span><span class="path">{answerUrl}</span><span class="sum">Send one answer to the mini app</span></summary><div class="body">
+<dl class="meta"><dt>Called by</dt><dd>The phone, directly</dd><dt>Headers</dt><dd><code>Authorization: Bearer &lt;ticket&gt;</code>, <code>Content-Type: application/json</code>, <code>Accept-Language</code>, <code>User-Agent</code></dd><dt>Time limit</dt><dd>10 seconds</dd></dl>
+<h4>Body</h4>
+<div class="table-wrap"><table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody>
+<tr><td><code>cardId</code></td><td>The card's <code>id</code></td></tr>
+<tr><td><code>version</code></td><td>The card's <code>version</code> when the user answered; leave out if the card had none</td></tr>
+<tr><td><code>answer</code></td><td><code>{"value"}</code> (yes_no, choice, dropdown), <code>{"values": [...]}</code> (multi_choice), <code>{"stars", "comment"?}</code> (rating), <code>{"text"}</code> (text)</td></tr>
+<tr><td><code>answerId</code></td><td>The UUID from step 1, the same on every retry</td></tr>
+<tr><td><code>answeredAt</code></td><td>When the user tapped, ISO-8601 UTC (server-corrected clock)</td></tr>
+</tbody></table></div>
+<pre><code>POST https://rides.example.et/adera/answers
+Authorization: Bearer eyJhbGciOiJSUzI1NiIs...
+Content-Type: application/json
+
+{"cardId": "pickup-881", "version": 3, "answer": {"value": "11"},
+ "answerId": "6f1c2e7a-4b1d-4e55-a0f3-2c9d8e7b6a10", "answeredAt": "2027-01-18T10:14:03Z"}</code></pre>
+</div></details>
+
+<h2 id="results">What to do with each result</h2>
+<div class="table-wrap"><table><thead><tr><th>Result</th><th>Do</th></tr></thead><tbody>
+<tr><td><code>200 {"card": ...}</code>, card passes the checker, <code>answer</code> filled</td><td>Remove from the queue. Replace the cached card. State <em>answered</em>.</td></tr>
+<tr><td><code>200</code>, card passes, <code>answer</code> null (the partner asks again, for example "that slot was just taken")</td><td>Remove from the queue <strong>and</strong> from the answered list. Replace the cached card: it is back in "Needs you" as <em>open</em>.</td></tr>
+<tr><td><code>200</code>, card fails the checker or the body is not <code>{"card": {...}}</code></td><td>Remove from the queue. Keep the local <em>answered</em> look (the user's own choice). Count the drop. Refetch the source.</td></tr>
+<tr><td><code>409</code> already answered</td><td>Remove from the queue. Keep the id in the answered list. Refetch the source (ignore freshness) and show what it says.</td></tr>
+<tr><td><code>410</code> expired</td><td>Remove from the queue. State <em>closed</em>. Refetch the source.</td></tr>
+<tr><td><code>422</code> invalid answer</td><td>Remove from the queue <strong>and</strong> from the answered list. Refetch the source and show the current card (open again if the partner still offers it).</td></tr>
+<tr><td><code>400</code></td><td>Same as <code>422</code>.</td></tr>
+<tr><td><code>401</code></td><td>Keep in the queue. Renew tickets (sources call without <code>If-None-Match</code>), then send once more with the same <code>answerId</code>.</td></tr>
+<tr><td>Source no longer in the sources list</td><td>Drop the queued answer silently (the app was killed or the user withdrew consent).</td></tr>
+<tr><td>Timeout, network error, <code>5xx</code>, <code>429</code>, any other status</td><td>Keep in the queue, state <em>sending</em>. Retry (below).</td></tr>
+</tbody></table></div>
+<p>Never show the partner's error code or message to the user.</p>
+
+<h2 id="queue">The offline queue and retries</h2>
+<ul>
+<li>Stored on the device, per user. Survives app restarts.</li>
+<li>Retry when the network comes back, when the app comes to the foreground, and with backoff while the app is open: 5 s, 15 s, 1 min, 5 min, then every 15 min.</li>
+<li>Every retry uses the <strong>same</strong> <code>answerId</code>, <code>answer</code> and <code>answeredAt</code>. Only the ticket may be newer.</li>
+<li>Before sending, renew the ticket if it expires within 1 minute.</li>
+<li>One request at a time per source, in the order answered.</li>
+<li>When the card's <code>expiresAt</code> passes while still queued: remove it from the queue, state <em>closed</em>.</li>
+</ul>
+
+<h2 id="answered-list">The answered list</h2>
+<ul>
+<li>Card ids per source, each with the card's <code>expiresAt</code>. Removed at that time.</li>
+<li>A card whose id is on the list is never shown in "Needs you", whatever a feed or a stale cache says. This protects against a slow partner, a cached copy, or a partner that forgets the answer.</li>
+<li>Cleared for a source when it is in <code>removed</code>, leaves the sources list, or <code>killAll</code> is true.</li>
+<li>Only this phone knows it. If the user answers on another phone, this phone learns from the feed (<code>answer</code> filled).</li>
+</ul>
+
+<div class="pager"><a class="prev" href="rendering.html"><small>Previous</small>Drawing the cards</a><a class="next" href="menu.html"><small>Next</small>The ⋯ menu and consent</a></div>
+<p class="footer">Adera guides &middot; activities in the super app &middot; written 2026-12-13 against the implemented backend; examples are protocol examples, not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

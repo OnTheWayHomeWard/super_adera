@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drawing the cards | Activities in the super app</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities in the super app</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="sources.html">Sources and tickets</a></li><li><a href="fetching.html">Fetching feeds</a></li><li><a href="checker.html">The card checker and drops</a></li><li><a href="tab.html">The Activity tab and the badge</a></li><li><a href="rendering.html" class="current">Drawing the cards</a></li><li><a href="answering.html">Answering</a></li><li><a href="menu.html">The ⋯ menu and consent</a></li><li><a href="checklist.html">Checklist and Bridge Lab tests</a></li><li><a href="errors.html">Errors and known issues</a></li></ul>
+</nav>
+<main>
+<h1>Drawing the cards</h1>
+<p class="lead">How each of the eight types looks and behaves, the four card states, languages, images and buttons.</p>
+
+<h2 id="overview">Overview</h2>
+<p>Every card is drawn from data with Adera's own widgets. Nothing from a partner is ever run or interpreted: no HTML, Markdown, links, colours or fonts. Every text is shown as plain text (a <code>&lt;b&gt;</code> appears as those three characters). The checker has already guaranteed that every field the renderer reads exists and has the right shape.</p>
+
+<h2 id="common">Parts every card has</h2>
+<ul>
+<li><strong>Header:</strong> app logo and name, time left, ⋯ menu.</li>
+<li><strong>Image</strong> (if <code>image</code>): full width, 2:1, cropped to fill (cover), rounded top corners.</li>
+<li><strong>Title</strong> (bold, at most 2 lines, then "…") and <strong>body</strong> (at most 6 lines, then "…" and a "More" tap that expands it).</li>
+<li><strong>The type's controls</strong> (below).</li>
+<li><strong>Button</strong> (only <code>info</code> and <code>status</code>): a secondary button with <code>button.label</code>.</li>
+</ul>
+
+<h2 id="language">Choosing the language</h2>
+<p>For every text: if it is a string, show it. If it is a map, show the user's app language; else <code>en</code>; else the first value in the map. Choose per field (a card may have Amharic for the title and only English for the body). Set the text direction and font from the language actually shown.</p>
+
+<h2 id="states">Card states</h2>
+<div class="table-wrap"><table><thead><tr><th>State</th><th>When</th><th>Looks like</th></tr></thead><tbody>
+<tr><td><strong>open</strong></td><td>A question not answered yet; any <code>info</code> or <code>status</code> card.</td><td>Controls enabled.</td></tr>
+<tr><td><strong>sending</strong></td><td>The user answered; the phone has not had a <code>200</code> from the partner yet (also while queued offline).</td><td>In Done. The chosen answer shown, controls disabled, a small "Sending…" line (offline: "Will send when you're online").</td></tr>
+<tr><td><strong>answered</strong></td><td>The partner returned the card with <code>answer</code> filled, or the feed has it filled.</td><td>In Done. <code>answeredText</code> if present (for example "Booked for 11:00 ✓"), else the chosen option's label (or the stars, or "Answer sent").</td></tr>
+<tr><td><strong>closed</strong></td><td>A queued answer could not be delivered before the card expired, or the partner refused it with <code>410</code>.</td><td>In Done for 24 hours: "This question closed before your answer was sent." Then removed.</td></tr>
+</tbody></table></div>
+<p><code>info</code> and <code>status</code> cards are always <em>open</em>; they never move to Done.</p>
+
+<h2 id="types">The eight types</h2>
+
+<h3 id="info"><code>info</code></h3>
+<p>Image, title, body, optional button. Tapping the button opens the mini app at <code>button.path</code> (see <a href="#buttons">Buttons</a>). Tapping elsewhere on the card does nothing. No answer.</p>
+
+<h3 id="yes_no"><code>yes_no</code></h3>
+<p>Two equal buttons side by side with the two option labels, in the partner's order. One tap answers <code>{"value": "&lt;value&gt;"}</code>. No confirmation step.</p>
+
+<h3 id="choice"><code>choice</code></h3>
+<p>2 to 6 buttons. Up to 3 short labels (at most 12 characters each) on one row; otherwise one full-width button per line. One tap answers <code>{"value"}</code>.</p>
+
+<h3 id="dropdown"><code>dropdown</code></h3>
+<p>A select field showing <code>placeholder</code> (default "Choose…") and a send button labelled <code>submitLabel</code> (default "Send"). Tapping the field opens a bottom sheet with the options (scrollable). The send button is disabled until an option is picked. Send answers <code>{"value"}</code>.</p>
+
+<h3 id="multi_choice"><code>multi_choice</code></h3>
+<p>2 to 10 check boxes and a send button ("Send"). A hint under the title: "Choose up to N" / "Choose at least N" / "Choose N" from <code>min</code> and <code>max</code> (defaults 1 and all). Once <code>max</code> boxes are ticked, the others are disabled. Send is enabled when the count is between <code>min</code> and <code>max</code>. Answers <code>{"values": [...]}</code> in the order of the options.</p>
+
+<h3 id="rating"><code>rating</code></h3>
+<p><code>stars</code> stars (3 to 5, default 5), empty at first. Tapping star <em>n</em> selects 1 to <em>n</em>.</p>
+<ul>
+<li>No <code>comment</code> or <code>comment.enabled</code> false: the tap answers <code>{"stars": n}</code> at once.</li>
+<li><code>comment.enabled</code> true: after the tap, show a text box (<code>placeholder</code>, at most <code>maxLength</code> characters, default 500, with a counter) and a send button. The comment is optional. Send answers <code>{"stars": n}</code> or <code>{"stars": n, "comment": "..."}</code> (trimmed; leave it out when empty).</li>
+</ul>
+
+<h3 id="text"><code>text</code></h3>
+<p>A multi-line text box (<code>placeholder</code>), a counter "12 / 120" for <code>maxLength</code>, and a send button enabled when the trimmed text is not empty. Stop input at <code>maxLength</code> characters. Answers <code>{"text": "..."}</code> (trimmed).</p>
+
+<h3 id="status"><code>status</code></h3>
+<p>A horizontal step bar with <code>steps</code> (2 to 8). Steps before <code>current</code> are done (filled with a check), <code>current</code> is highlighted, later ones are grey. Below the bar: the current step's label in bold. With more than 4 steps, show the bar without labels and only the current label. Optional button. No answer. When a new fetch moves <code>current</code>, animate the change.</p>
+
+<h2 id="buttons">Buttons: opening the mini app</h2>
+<ol>
+<li>Launch the card's app exactly as from the catalog (<code>POST /api/v1/me/apps/{appId}/launch</code>); the button gives the mini app no extra rights.</li>
+<li>Put <code>button.path</code> into the path of the launch <code>url</code> and keep its query: <code>https://rides.example.et?launch=eyJ...</code> with <code>/orders/4471</code> becomes <code>https://rides.example.et/orders/4471?launch=eyJ...</code>, with exactly one <code>/</code> between the parts. The host never changes.</li>
+<li>If the launch is refused (<code>403 app_not_live</code>), show the usual "app unavailable" message.</li>
+</ol>
+
+<h2 id="images">Images</h2>
+<ul>
+<li>Only <code>https://</code> (the checker already refused anything else). Load lazily, with the normal image cache. No cookies, no Adera headers.</li>
+<li>Give up on images over 2 MB or slower than 5 seconds; then draw the card without its image. A broken image never hides the card.</li>
+<li>The partner's image server sees the user's network address; this is accepted (the same as opening the mini app).</li>
+</ul>
+
+<h2 id="versions">New versions of a card</h2>
+<p>When a fetch returns a card with the same <code>id</code> and a higher <code>version</code> (or different content), redraw it. If the user had picked an option but not sent it (dropdown, multi_choice, rating with comment, text), keep the pick only if the option still exists; otherwise clear it and show "This question was updated."</p>
+
+<h2 id="unknown">Unknown types</h2>
+<p>The checker drops any type outside the eight (<code>type_not_allowed</code>), so the renderer never meets one. Do not add a "generic" fallback renderer: a card the app does not understand is not shown.</p>
+
+<h2 id="a11y">Accessibility</h2>
+<ul>
+<li>Every control has a label read by screen readers: "Yes, answer to Coming to Timket?", "4 of 5 stars".</li>
+<li>Minimum touch target 48 by 48 dp. Respect the system font size (the card grows; texts are not cut more).</li>
+<li>Do not use colour alone for status steps; done steps have a check mark.</li>
+</ul>
+
+<div class="pager"><a class="prev" href="tab.html"><small>Previous</small>The Activity tab and the badge</a><a class="next" href="answering.html"><small>Next</small>Answering</a></div>
+<p class="footer">Adera guides &middot; activities in the super app &middot; written 2026-12-13 against the implemented backend; examples are protocol examples, not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

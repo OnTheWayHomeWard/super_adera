@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Checklist and Bridge Lab tests | Activities in the super app</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities in the super app</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="sources.html">Sources and tickets</a></li><li><a href="fetching.html">Fetching feeds</a></li><li><a href="checker.html">The card checker and drops</a></li><li><a href="tab.html">The Activity tab and the badge</a></li><li><a href="rendering.html">Drawing the cards</a></li><li><a href="answering.html">Answering</a></li><li><a href="menu.html">The ⋯ menu and consent</a></li><li><a href="checklist.html" class="current">Checklist and Bridge Lab tests</a></li><li><a href="errors.html">Errors and known issues</a></li></ul>
+</nav>
+<main>
+<h1>Checklist and Bridge Lab tests</h1>
+<p class="lead">Every requirement of this specification, mapped to the Bridge Lab test that checks it (group "Activities", AC01 to AC29).</p>
+
+<h2 id="overview">Overview</h2>
+<p>Bridge Lab is a test mini app with activities enabled. Its backend is a real feed and answer endpoint, it can serve cards that break each rule, and it logs what the super app did with them. Its test page walks a tester through each case: most tests create cards through Bridge Lab's composer, send you to the Activity tab, and then read Bridge Lab's call log to judge the result. Open Bridge Lab from the super app once first (so Bridge Lab knows your user), and allow "Post to your Activity" for it.</p>
+
+<h2 id="checklist">Checklist</h2>
+<div class="table-wrap"><table><thead><tr><th>Requirement</th><th>Spec</th><th>Bridge Lab test</th></tr></thead><tbody>
+<tr><td>Call <code>GET /api/v1/activity-sources</code>, then each feed with <code>Authorization: Bearer &lt;ticket&gt;</code></td><td><a href="sources.html">Sources</a>, <a href="fetching.html">Fetching</a></td><td>AC01</td></tr>
+<tr><td>Use the ticket as received (RS256, <code>aud</code>, <code>scope</code>, 10 minutes, <code>lim</code>); renew it 1 minute before expiry</td><td><a href="sources.html#tickets">Tickets</a></td><td>AC02</td></tr>
+<tr><td>(Bridge Lab refuses bad tickets: a self-test of the partner side)</td><td>-</td><td>AC03</td></tr>
+<tr><td>Draw <code>info</code> with image and button; the button opens the mini app at <code>path</code></td><td><a href="rendering.html#info">info</a>, <a href="rendering.html#buttons">Buttons</a></td><td>AC04</td></tr>
+<tr><td>Draw and answer <code>yes_no</code> (<code>{"value"}</code>)</td><td><a href="rendering.html#yes_no">yes_no</a></td><td>AC05</td></tr>
+<tr><td>Draw and answer <code>choice</code></td><td><a href="rendering.html#choice">choice</a></td><td>AC06</td></tr>
+<tr><td>Draw and answer <code>dropdown</code> (placeholder, submit label)</td><td><a href="rendering.html#dropdown">dropdown</a></td><td>AC07</td></tr>
+<tr><td>Draw and answer <code>multi_choice</code> (<code>min</code>, <code>max</code>, <code>{"values"}</code>)</td><td><a href="rendering.html#multi_choice">multi_choice</a></td><td>AC08</td></tr>
+<tr><td>Draw and answer <code>rating</code> (stars, comment)</td><td><a href="rendering.html#rating">rating</a></td><td>AC09</td></tr>
+<tr><td>Draw and answer <code>text</code> (<code>maxLength</code>)</td><td><a href="rendering.html#text">text</a></td><td>AC10</td></tr>
+<tr><td>Draw <code>status</code>; show the new step after the partner moves it</td><td><a href="rendering.html#status">status</a></td><td>AC11</td></tr>
+<tr><td>An answered card leaves "Needs you" at once and never comes back before it expires</td><td><a href="answering.html#answered-list">Answered list</a></td><td>AC12</td></tr>
+<tr><td>Cached cards show at once; a slow feed (5 s) does not delay them</td><td><a href="fetching.html#cache">Cache</a></td><td>AC13</td></tr>
+<tr><td>A slow (8 s) or failing (503) feed does not block the tab; 1.5 s limit; cached cards kept</td><td><a href="fetching.html#ep-feed">Feed answers</a></td><td>AC14</td></tr>
+<tr><td>Send <code>If-None-Match</code>; respect <code>max-age</code> and <code>minRefreshSeconds</code></td><td><a href="fetching.html#when">When to fetch</a></td><td>AC15</td></tr>
+<tr><td>Drop unapproved types (unknown type, and a type staff unticked) as <code>type_not_allowed</code></td><td><a href="checker.html#per-card">Rule 3</a></td><td>AC16</td></tr>
+<tr><td>Drop <code>expiresAt</code> beyond <code>maxHours</code> as <code>expiry_too_long</code></td><td><a href="checker.html#per-card">Rule 11</a></td><td>AC17</td></tr>
+<tr><td>Drop cards over <code>maxCardBytes</code> (even by 50 bytes) as <code>too_large</code></td><td><a href="checker.html#per-card">Rule 2</a></td><td>AC18</td></tr>
+<tr><td>Drop cards with invalid fields as <code>invalid_card</code>; draw text as plain text, never HTML</td><td><a href="checker.html#per-card">Rules 4 to 20</a>, <a href="rendering.html#overview">Rendering</a></td><td>AC19</td></tr>
+<tr><td>At most <code>maxCards</code> per source; the rest <code>over_max_cards</code></td><td><a href="checker.html#per-feed">Whole feed</a></td><td>AC20</td></tr>
+<tr><td>Expired cards disappear without a new fetch</td><td><a href="fetching.html#cache">Cache</a></td><td>AC21</td></tr>
+<tr><td>A card missing from a new feed answer disappears</td><td><a href="checker.html#per-feed">Whole feed</a></td><td>AC22</td></tr>
+<tr><td>App killed: it leaves the sources list (or is in <code>removed</code>); its cards are deleted</td><td><a href="sources.html#apply">Applying the answer</a></td><td>AC23</td></tr>
+<tr><td><code>killAll</code>: the tab is empty, the badge hidden</td><td><a href="tab.html#states">Tab states</a></td><td>AC24</td></tr>
+<tr><td>Consent off (menu or ⋯ Hide): cards deleted, no more fetches</td><td><a href="menu.html#hide">Hide</a></td><td>AC25</td></tr>
+<tr><td>Two users get different options from the same feed (per-user cards)</td><td><a href="fetching.html#ep-feed">Feed</a></td><td>AC26</td></tr>
+<tr><td>A failed answer is queued and retried with the same <code>answerId</code></td><td><a href="answering.html#queue">Queue</a></td><td>AC27</td></tr>
+<tr><td>409, 410, 422 from the partner: refetch that source and show its current card</td><td><a href="answering.html#results">Results</a></td><td>AC28</td></tr>
+<tr><td>Report a card: <code>POST /api/v1/activity-reports</code> with the card JSON; staff see it in the queue</td><td><a href="menu.html#report">Report</a></td><td>AC29</td></tr>
+</tbody></table></div>
+
+<h2 id="not-covered">Not covered by a Bridge Lab test (check by hand)</h2>
+<ul>
+<li>The badge count and its "9+" form (<a href="tab.html#badge">Badge</a>).</li>
+<li>Skipping the sources call within 30 seconds; at most 6 feeds in parallel.</li>
+<li>Daily <code>POST /api/v1/activity-drops</code>: check the counts in the backoffice (Apps › Bridge Lab › Activities › Dropped cards) the next day.</li>
+<li>Language choice per field, and a change of the app's language.</li>
+<li>The consent sheet for <code>activity.post</code> (the existing permission tests in Bridge Lab cover the sheet itself).</li>
+<li>Sign-out clears the activity cache.</li>
+</ul>
+
+<div class="pager"><a class="prev" href="menu.html"><small>Previous</small>The ⋯ menu and consent</a><a class="next" href="errors.html"><small>Next</small>Errors and known issues</a></div>
+<p class="footer">Adera guides &middot; activities in the super app &middot; written 2026-12-13 against the implemented backend; examples are protocol examples, not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

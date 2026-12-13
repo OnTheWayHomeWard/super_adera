@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The card checker and drops | Activities in the super app</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities in the super app</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="sources.html">Sources and tickets</a></li><li><a href="fetching.html">Fetching feeds</a></li><li><a href="checker.html" class="current">The card checker and drops</a></li><li><a href="tab.html">The Activity tab and the badge</a></li><li><a href="rendering.html">Drawing the cards</a></li><li><a href="answering.html">Answering</a></li><li><a href="menu.html">The ⋯ menu and consent</a></li><li><a href="checklist.html">Checklist and Bridge Lab tests</a></li><li><a href="errors.html">Errors and known issues</a></li></ul>
+</nav>
+<main>
+<h1>The card checker and drops</h1>
+<p class="lead">Every card from every feed passes through one function before it can be drawn. It applies fixed rules plus the source's limits. Cards that fail are dropped and counted; the counts go to Adera once a day.</p>
+
+<h2 id="overview">Overview</h2>
+<p>The checker is the only place where Adera's rules for partners are enforced, because Adera never sees the cards. It must give the same result on Android and iOS, and the same as Bridge Lab's reference checker (<code>bridge-lab/public/js/activity-cards.js</code>, functions <code>validateCard</code> and <code>checkFeed</code>). Bridge Lab shows, for each feed call, which cards the super app should show and which it should drop with which reason; use that to test.</p>
+
+<h2 id="inputs">Inputs</h2>
+<ul>
+<li><code>cards</code>: the <code>cards</code> array from a <code>200</code> feed answer (or the card returned by an answer call).</li>
+<li><code>limits</code>: the source's <code>types</code>, <code>maxCards</code>, <code>maxHours</code>, <code>maxCardBytes</code>.</li>
+<li><code>now</code>: the current time, corrected by the server clock (see <a href="index.html#conventions">Conventions</a>).</li>
+</ul>
+
+<h2 id="per-card">Rules for one card</h2>
+<p>Check <strong>all</strong> rules, collect every problem, then report the card under the most important reason (order at the end). "Text" means a non-empty string, or a map whose keys are only <code>en</code>, <code>am</code>, <code>om</code> (at least one) with non-empty string values; spaces alone are empty; lengths count Unicode code points (characters), not bytes.</p>
+<div class="table-wrap"><table><thead><tr><th>#</th><th>Rule</th><th>Reason if broken</th></tr></thead><tbody>
+<tr><td>1</td><td>The card is a JSON object.</td><td><code>invalid_card</code> (stop here)</td></tr>
+<tr><td>2</td><td>Its size, <code>utf8.encode(jsonEncode(card)).length</code>, is at most <code>maxCardBytes</code>.</td><td><code>too_large</code></td></tr>
+<tr><td>3</td><td><code>type</code> is one of <code>info</code>, <code>yes_no</code>, <code>choice</code>, <code>dropdown</code>, <code>multi_choice</code>, <code>rating</code>, <code>text</code>, <code>status</code>, <strong>and</strong> is in <code>limits.types</code>.</td><td><code>type_not_allowed</code></td></tr>
+<tr><td>4</td><td><code>id</code> is a string of 1 to 64 characters from <code>A-Z a-z 0-9 _ . : -</code>.</td><td><code>invalid_card</code></td></tr>
+<tr><td>5</td><td><code>version</code>, if present, is a whole number ≥ 0.</td><td><code>invalid_card</code></td></tr>
+<tr><td>6</td><td><code>title</code> is a text of at most 80 characters.</td><td><code>invalid_card</code></td></tr>
+<tr><td>7</td><td><code>body</code>, if present and not null, is a text of at most 500 characters.</td><td><code>invalid_card</code></td></tr>
+<tr><td>8</td><td><code>image</code>, if present and not null, is an <code>https://</code> URL of at most 2000 characters.</td><td><code>invalid_card</code></td></tr>
+<tr><td>9</td><td><code>expiresAt</code> is a string that parses as an ISO-8601 time.</td><td><code>invalid_card</code></td></tr>
+<tr><td>10</td><td><code>expiresAt</code> is after <code>now</code>.</td><td>hidden, <strong>not counted</strong> (<code>expired</code>)</td></tr>
+<tr><td>11</td><td><code>expiresAt</code> is at most <code>now + maxHours</code> hours.</td><td><code>expiry_too_long</code></td></tr>
+<tr><td>12</td><td><code>answer</code>, if present, is null or an object; and is not set on <code>info</code> or <code>status</code>.</td><td><code>invalid_card</code></td></tr>
+<tr><td>13</td><td><code>answeredText</code>, if present and not null, is a text of at most 200 characters.</td><td><code>invalid_card</code></td></tr>
+<tr><td>14</td><td><code>button</code>, if present and not null: only on <code>info</code> and <code>status</code>; an object; <code>label</code> a text of at most 30 characters; <code>path</code> a string of at most 500 characters starting with exactly one <code>/</code> (<code>/x</code> yes, <code>//x</code> no).</td><td><code>invalid_card</code></td></tr>
+<tr><td>15</td><td><code>yes_no</code>, <code>choice</code>, <code>dropdown</code>, <code>multi_choice</code>: <code>options</code> is a list of 2, 2 to 6, 2 to 20, 2 to 10 items. Each is an object with <code>value</code> (1 to 64 of <code>A-Z a-z 0-9 _ . : -</code>, unique in the card) and <code>label</code> (text, at most 60).</td><td><code>invalid_card</code></td></tr>
+<tr><td>16</td><td><code>dropdown</code>: <code>placeholder</code> and <code>submitLabel</code>, if present, are texts of at most 60.</td><td><code>invalid_card</code></td></tr>
+<tr><td>17</td><td><code>multi_choice</code>: <code>min</code> (default 1) is a whole number ≥ 1; <code>max</code> (default the number of options) is a whole number with <code>min ≤ max ≤ options</code>.</td><td><code>invalid_card</code></td></tr>
+<tr><td>18</td><td><code>rating</code>: <code>stars</code> (default 5) is 3, 4 or 5. <code>comment</code>, if present, is an object with a boolean <code>enabled</code>; <code>maxLength</code>, if present, is 1 to 500; <code>placeholder</code>, if present, a text of at most 60.</td><td><code>invalid_card</code></td></tr>
+<tr><td>19</td><td><code>text</code>: <code>maxLength</code> is required, a whole number 1 to 500; <code>placeholder</code>, if present, a text of at most 60.</td><td><code>invalid_card</code></td></tr>
+<tr><td>20</td><td><code>status</code>: <code>steps</code> is a list of 2 to 8 objects, each with <code>label</code> (text, at most 60); <code>current</code> is a whole number from 0 to steps − 1.</td><td><code>invalid_card</code></td></tr>
+</tbody></table></div>
+<p><strong>Reported reason:</strong> the first that applies of <code>type_not_allowed</code>, <code>expiry_too_long</code>, <code>too_large</code>, <code>invalid_card</code>. A card whose only problem is rule 10 is hidden without being counted. Unknown extra fields are ignored (they still count in the size).</p>
+
+<h2 id="per-feed">Rules for the whole feed</h2>
+<ol>
+<li>Check the cards in the feed's order.</li>
+<li>A card that passes but has the same <code>id</code> as an earlier passing card in this feed: drop as <code>invalid_card</code>.</li>
+<li>Keep the first <code>maxCards</code> passing cards. Each further passing card: drop as <code>over_max_cards</code>.</li>
+<li>The kept cards replace the source's cached cards.</li>
+</ol>
+<p>After the checker, and <strong>not</strong> counted as drops:</p>
+<ul>
+<li>cards whose id is in the source's answered list or hidden (reported) list are not shown in "Needs you";</li>
+<li>cards with <code>answer</code> set are shown under "Done" (see <a href="tab.html">The Activity tab</a>).</li>
+</ul>
+<p>A card returned by the answer endpoint goes through rules 1 to 20 as well. If it fails, keep showing the user's answer locally and ignore the returned card (count it).</p>
+
+<h2 id="example">Worked example</h2>
+<p>Limits: <code>types</code> = <code>yes_no</code>, <code>dropdown</code>; <code>maxCards</code> = 2; <code>maxHours</code> = 24.</p>
+<div class="table-wrap"><table><thead><tr><th>Card</th><th>Problem</th><th>Result</th></tr></thead><tbody>
+<tr><td><code>a</code> yes_no</td><td>none</td><td>kept (1 of 2)</td></tr>
+<tr><td><code>b</code> rating, 3 days</td><td>type not approved; too long</td><td>drop <code>type_not_allowed</code></td></tr>
+<tr><td><code>c</code> dropdown, 1 option</td><td>too few options</td><td>drop <code>invalid_card</code></td></tr>
+<tr><td><code>a</code> yes_no again</td><td>repeated id</td><td>drop <code>invalid_card</code></td></tr>
+<tr><td><code>d</code> dropdown</td><td>none</td><td>kept (2 of 2)</td></tr>
+<tr><td><code>e</code> yes_no</td><td>none</td><td>drop <code>over_max_cards</code></td></tr>
+<tr><td><code>f</code> yes_no, expired an hour ago</td><td>expired</td><td>hidden, not counted</td></tr>
+</tbody></table></div>
+
+<h2 id="counting">Counting drops</h2>
+<ul>
+<li>Count per app and reason: <code>(appId, reason) → count</code>.</li>
+<li>Count when you check a <code>200</code> feed answer or an answer-endpoint card. Do not count again on a <code>304</code> or when you re-check cached cards after new limits; that would count the same card many times.</li>
+<li>Count <code>feed_timeout</code> and <code>feed_error</code> once per failed fetch.</li>
+<li>Keep the counts on the device until they are sent. Cap each count at 1000.</li>
+</ul>
+
+<details class="endpoint" id="ep-drops" open><summary><span class="method m-post">POST</span><span class="path">/api/v1/activity-drops</span><span class="sum">Send the dropped-card counts</span></summary><div class="body">
+<dl class="meta"><dt>Who may call</dt><dd>The signed-in user (<code>Authorization: Bearer $TOKEN</code>)</dd><dt>Served by</dt><dd>user-service, through the gateway</dd><dt>When</dt><dd>At most once a day: when the app comes to the foreground, at least 24 hours after the last successful send, if there is anything to send</dd></dl>
+<h4>Body</h4>
+<div class="table-wrap"><table><thead><tr><th>Field</th><th>Type</th><th>Rules</th></tr></thead><tbody>
+<tr><td><code>items</code></td><td>list</td><td>1 to 50 items. More than 50 pairs: send the 50 largest, keep the rest for the next day.</td></tr>
+<tr><td><code>items[].appId</code></td><td>uuid</td><td>An app the user has an id for (any app that was a source). Items for other apps are skipped without an error. Repeated pairs are added up.</td></tr>
+<tr><td><code>items[].reason</code></td><td>string</td><td><code>type_not_allowed</code>, <code>expiry_too_long</code>, <code>too_large</code>, <code>over_max_cards</code>, <code>invalid_card</code>, <code>feed_error</code>, <code>feed_timeout</code></td></tr>
+<tr><td><code>items[].count</code></td><td>integer</td><td>1 to 1000</td></tr>
+</tbody></table></div>
+<pre><code>curl -sS -i -X POST "$GATEWAY/api/v1/activity-drops" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"items": [
+        {"appId": "8c1d0f5e-2b7a-4f0e-9c1d-0b6c3a7e9f12", "reason": "expiry_too_long", "count": 4},
+        {"appId": "8c1d0f5e-2b7a-4f0e-9c1d-0b6c3a7e9f12", "reason": "feed_timeout", "count": 1}
+      ]}'</code></pre>
+<pre class="out"><code>HTTP/1.1 204 No Content</code></pre>
+<p>On <code>204</code>, clear the sent counts. On <code>400 validation_failed</code>, clear them too (they would fail again) and log the <code>fields</code>. On a network error or <code>5xx</code>, keep them and try at the next foreground. Adera adds the counts to the current day (UTC) for that app and reason. They contain no user, card or content, and staff see them in the backoffice.</p>
+</div></details>
+
+<div class="pager"><a class="prev" href="fetching.html"><small>Previous</small>Fetching feeds</a><a class="next" href="tab.html"><small>Next</small>The Activity tab and the badge</a></div>
+<p class="footer">Adera guides &middot; activities in the super app &middot; written 2026-12-13 against the implemented backend; examples are protocol examples, not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Errors and known issues | Activities in the super app</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities in the super app</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="sources.html">Sources and tickets</a></li><li><a href="fetching.html">Fetching feeds</a></li><li><a href="checker.html">The card checker and drops</a></li><li><a href="tab.html">The Activity tab and the badge</a></li><li><a href="rendering.html">Drawing the cards</a></li><li><a href="answering.html">Answering</a></li><li><a href="menu.html">The ⋯ menu and consent</a></li><li><a href="checklist.html">Checklist and Bridge Lab tests</a></li><li><a href="errors.html" class="current">Errors and known issues</a></li></ul>
+</nav>
+<main>
+<h1>Errors and known issues</h1>
+<p class="lead">Every error of the three Adera calls and of the two mini app calls, and what is not built yet.</p>
+
+<h2 id="adera">Adera calls</h2>
+<div class="table-wrap"><table><thead><tr><th>Call</th><th>Status</th><th><code>error</code></th><th>When</th><th>Do</th></tr></thead><tbody>
+<tr><td>all three</td><td>401</td><td>(gateway)</td><td>The session expired.</td><td>Sign in again.</td></tr>
+<tr><td>all three</td><td>403</td><td><code>account_suspended</code>, <code>account_deleted</code></td><td>The account is not active.</td><td>The usual account screens; delete the activity cache.</td></tr>
+<tr><td>all three</td><td>429</td><td>(gateway, not JSON)</td><td>Too many calls from one address: sources 120 a minute; reports and drops together 60 a minute.</td><td>Keep the cache; try at the next refresh.</td></tr>
+<tr><td>all three</td><td>503, network error</td><td>-</td><td>Adera unreachable.</td><td>Keep the cache; try later.</td></tr>
+<tr><td><code>GET /api/v1/activity-sources</code></td><td>304</td><td>-</td><td>Nothing changed.</td><td>Keep sources and tickets.</td></tr>
+<tr><td><code>POST /api/v1/activity-reports</code></td><td>400</td><td><code>validation_failed</code></td><td>A field is wrong, or <code>fields.appId</code> "not an app you have opened".</td><td>A bug; log it, "Could not send the report".</td></tr>
+<tr><td><code>POST /api/v1/activity-reports</code></td><td>429</td><td><code>rate_limited</code></td><td>20 reports in 24 hours.</td><td>"You have sent many reports today."</td></tr>
+<tr><td><code>POST /api/v1/activity-drops</code></td><td>400</td><td><code>validation_failed</code></td><td>Bad items (over 50, an unknown reason, a count outside 1 to 1000).</td><td>Discard those counts; log <code>fields</code>.</td></tr>
+</tbody></table></div>
+
+<h2 id="partner">Mini app calls</h2>
+<div class="table-wrap"><table><thead><tr><th>Call</th><th>Answer</th><th>Do</th></tr></thead><tbody>
+<tr><td>Feed</td><td>200, 304</td><td>See <a href="fetching.html#ep-feed">Fetching feeds</a>.</td></tr>
+<tr><td>Feed</td><td>401</td><td>Renew tickets, fetch once more. Not counted.</td></tr>
+<tr><td>Feed</td><td>over 1.5 s</td><td>Keep cache, count <code>feed_timeout</code>.</td></tr>
+<tr><td>Feed</td><td>anything else</td><td>Keep cache, count <code>feed_error</code>.</td></tr>
+<tr><td>Answer</td><td>200, 400, 401, 409, 410, 422, other</td><td>See <a href="answering.html#results">Answering</a>.</td></tr>
+</tbody></table></div>
+
+<h2 id="known-issues">Known issues and not built yet</h2>
+<ul>
+<li><strong>The Activity tab itself</strong> is not built yet; this page is its specification. Bridge Lab is ready to test it.</li>
+<li><strong>Adera's own source</strong> (Adera's questions to users, <code>priority</code> 0, with its own consent switch) is phase 2. Until then every source has <code>priority</code> 10.</li>
+<li><strong>Change hints</strong> (fetch a partner sooner when it says its feed changed) are phase 2. Freshness relies on <code>max-age</code>, <code>minRefreshSeconds</code> and pull to refresh.</li>
+<li><strong>Kill delay:</strong> up to about 30 seconds for an active phone (the 30-second skip), plus about 15 seconds of settings cache on the server.</li>
+<li><strong>Forward compatibility:</strong> a card type added later would be dropped as <code>type_not_allowed</code> by older app versions (and counted). When a new type is added, the server will need the app version to leave it out of older phones' tickets.</li>
+<li><strong>Answered on another phone:</strong> the answered list is per device; another device learns of the answer only from the feed (<code>answer</code> filled).</li>
+</ul>
+
+<div class="pager"><a class="prev" href="checklist.html"><small>Previous</small>Checklist and Bridge Lab tests</a></div>
+<p class="footer">Adera guides &middot; activities in the super app &middot; written 2026-12-13 against the implemented backend; examples are protocol examples, not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
