@@ -14,7 +14,13 @@ git fetch --quiet origin
 git reset --quiet --hard "$REF"        # ignored files (htpasswd, CREDENTIALS.md) are kept
 echo "at $(git log --oneline -1)"
 
-"${COMPOSE[@]}" pull --quiet notification-service user-service registry-service backoffice edge bridge-lab caddy
+"${COMPOSE[@]}" pull --quiet notification-service user-service registry-service partner-service payment-service partner-portal \
+  backoffice edge bridge-lab caddy
+# Databases added after the first start (partners, payments ...): init-databases.sh is idempotent, so run it on the running
+# server every time (it creates only what is missing). Postgres first, so it has the new passwords in its environment.
+"${COMPOSE[@]}" up -d postgres
+for _ in $(seq 1 30); do "${COMPOSE[@]}" exec -T postgres pg_isready -q -U "${POSTGRES_USER:-adera_admin}" && break; sleep 2; done
+"${COMPOSE[@]}" exec -T postgres bash /docker-entrypoint-initdb.d/init-databases.sh
 "${COMPOSE[@]}" up -d --remove-orphans
 # APISIX caches the containers' addresses; recreated services get new ones.
 "${COMPOSE[@]}" restart apisix
@@ -30,6 +36,9 @@ fail=0
 check notification-service http://127.0.0.1:8085/actuator/health || fail=1
 check user-service         http://127.0.0.1:8086/actuator/health || fail=1
 check registry-service     http://127.0.0.1:8087/actuator/health || fail=1
+check partner-service      http://127.0.0.1:8084/actuator/health || fail=1
+check payment-service      http://127.0.0.1:8088/actuator/health || fail=1
+check partner-portal       http://127.0.0.1:9080/partners/       || fail=1
 check gateway+backoffice   http://127.0.0.1:9080/backoffice/     || fail=1
 check docs                 "http://${STAGING_PUBLIC_IP:-157.245.133.250}:8090/" || fail=1
 "${COMPOSE[@]}" ps --format '{{.Service}}\t{{.Status}}'

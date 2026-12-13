@@ -1,6 +1,6 @@
 # CI/CD for the code we own. The other containers in docker-compose.yml are public images and are only pulled.
-# - Every push to master or staging (and every pull request): tests for the three services, the backoffice and the docs.
-# - A push to staging also builds our five images, pushes them to GHCR and deploys them to the staging server.
+# - Every push to master or staging (and every pull request): tests for the five services, the backoffice, the partner portal and the docs.
+# - A push to staging also builds our images, pushes them to GHCR and deploys them to the staging server.
 #   To deploy: git push origin master:staging   (or merge master into staging and push)
 name: ci
 
@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [notification-service, user-service, registry-service]
+        service: [notification-service, user-service, registry-service, partner-service, payment-service]
     defaults:
       run:
         working-directory: services/${{ matrix.service }}
@@ -63,6 +63,22 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  partner-portal-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: partner-portal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: partner-portal/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run build
+
   docs-check:
     runs-on: ubuntu-latest
     steps:
@@ -71,7 +87,7 @@ jobs:
 
   images:
     if: github.event_name == 'push' && github.ref == 'refs/heads/staging'
-    needs: [service-tests, backoffice-tests, docs-check]
+    needs: [service-tests, backoffice-tests, partner-portal-tests, docs-check]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -89,6 +105,15 @@ jobs:
           - name: registry-service
             context: services/registry-service
             file: services/registry-service/Dockerfile
+          - name: partner-service
+            context: services/partner-service
+            file: services/partner-service/Dockerfile
+          - name: payment-service
+            context: services/payment-service
+            file: services/payment-service/Dockerfile
+          - name: partner-portal
+            context: partner-portal
+            file: partner-portal/Dockerfile
           - name: backoffice
             context: backoffice
             file: backoffice/Dockerfile
