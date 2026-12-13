@@ -40,6 +40,9 @@ const CFG = {
   grafanaUrl: (env.GRAFANA_URL || "").replace(/\/$/, ""),
   docsUrl: env.DOCS_URL || "/docs",
   docsDir: env.DOCS_DIR || path.join(ROOT, "docs"),
+  // the design pages (docs/src), for the spec links of the Activities tests (../src/17-activities.html)
+  docsSrcUrl: env.DOCS_SRC_URL || "/docs-src",
+  docsSrcDir: env.DOCS_SRC_DIR || path.join(ROOT, "..", "docs", "src"),
   // banner and logo images: signed RustFS links (plain http) are served through /lab/img so an https page has no mixed content.
   // Only URLs starting with one of these prefixes are proxied; the request goes to storageInternal with the original Host header
   // (the link's signature covers the host).
@@ -151,7 +154,7 @@ function publicConfig(req) {
     appId: CFG.appId, slug: CFG.slug, env: CFG.env, keyConfigured: partner.hasKey, keyId: CFG.keyId,
     publicUrl: CFG.publicUrl, altUrl: CFG.altUrl, foreignUrl: CFG.foreignUrl, entryUrl: fileConfig.entryUrl || CFG.publicUrl + "/?entry=1",
     allowedOrigins: fileConfig.allowedOrigins || [CFG.publicUrl, CFG.altUrl], callbackUrl: fileConfig.callbackUrl || null,
-    capabilities: fileConfig.capabilities || [], templates: fileConfig.templates || {}, grafanaUrl: CFG.grafanaUrl, docsUrl: CFG.docsUrl,
+    capabilities: fileConfig.capabilities || [], templates: fileConfig.templates || {}, grafanaUrl: CFG.grafanaUrl, docsUrl: CFG.docsUrl, docsSrcUrl: CFG.docsSrcUrl,
     storagePrefixes: CFG.storagePrefixes, placements: PLACEMENTS, categories: CATEGORIES,
     activities: { feedUrl: CFG.publicUrl + CFG.feedPath, answerUrl: CFG.publicUrl + CFG.answerPath, composer: "/activities.html", operatorToken: !!CFG.operatorToken },
     servedFrom: (req.headers["x-forwarded-proto"] || "http") + "://" + req.headers.host,
@@ -260,6 +263,41 @@ async function api(req, res, url) {
   const s = session(req, url);
 
   if (p === "/api/config" && req.method === "GET") return send(res, 200, publicConfig(req));
+  // the activity tests (group AC) read what the super app did with THIS user's feed and answers (no operator token needed)
+  if (p === "/api/activities/mine" && req.method === "GET") {
+    const alias = s && s.alias;
+    const since = Number(url.searchParams.get("since") || 0);
+    const all = activities.recentCalls();
+    const last = all.length ? all[all.length - 1].seq : 0;
+    if (!alias) return send(res, 200, { alias: null, last, calls: [], answers: [], cards: [] });
+    const answers = activityStore.data.answers.filter((x) => x.alias === alias);
+    return send(res, 200, { alias, last, calls: activities.recentCalls((c) => c.alias === alias || (c.status === 401 && !c.alias), since), answers, cards: activities.cardsFor(alias), lim: activityAdmin.currentLim(), behaviour: activityStore.behaviour() });
+  }
+  // the feed refuses bad tickets: Bridge Lab calls its own feed with broken ones (and with this page's launch token, which is not a ticket)
+  if (p === "/api/activities/selftest" && req.method === "POST") {
+    const b = await readJson(req);
+    const kid = jwks.kids()[0] || "adera-sig";
+    const enc = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+    const now = Math.floor(Date.now() / 1000);
+    const claims = { iss: CFG.issuer, aud: CFG.appId, sub: (s && s.alias) || "u_p_selftest", scope: "activity", iat: now, exp: now + 600, jti: crypto.randomUUID() };
+    const fake = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+    const signed = (c, key = fake, k = kid) => { const h = enc({ alg: "RS256", typ: "JWT", kid: k }); const pl = enc(c); return h + "." + pl + "." + crypto.sign("sha256", Buffer.from(h + "." + pl), key).toString("base64url"); };
+    const probes = [
+      { name: "no Authorization header", token: null, expect: "present" },
+      { name: "garbage", token: "not-a-ticket", expect: "format" },
+      { name: "alg none", token: enc({ alg: "none", kid }) + "." + enc(claims) + ".", expect: "alg" },
+      { name: "signed with another key under Adera's kid", token: signed(claims), expect: "signature" },
+      { name: "unknown kid", token: signed(claims, fake, "not-an-adera-key"), expect: "kid" },
+    ];
+    if (typeof b.launchToken === "string") probes.push({ name: "this page's launch token (scope missing)", token: b.launchToken, expect: "scope" });
+    const out = [];
+    for (const pr of probes) {
+      const r = await fetch(`http://127.0.0.1:${CFG.port}${CFG.feedPath}`, { headers: pr.token ? { Authorization: "Bearer " + pr.token, "X-Lab-Selftest": "1" } : { "X-Lab-Selftest": "1" } });
+      const body = await r.json().catch(() => ({}));
+      out.push({ name: pr.name, status: r.status, message: body.message, ok: r.status === 401 && String(body.message || "").startsWith(pr.expect) });
+    }
+    return send(res, 200, { probes: out });
+  }
   if (await activityAdmin.route(req, res, url, s)) return;
 
   if (p === "/api/banners" && req.method === "GET") return send(res, 200, await bannerList(s, url));
@@ -435,6 +473,7 @@ async function handle(req, res) {
     if (url.pathname.startsWith("/api/")) return await api(req, res, url);
     if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, { error: "method_not_allowed" });
     if (url.pathname.startsWith("/docs/")) return serveFile(res, CFG.docsDir, decodeURIComponent(url.pathname.slice(6)));
+    if (url.pathname.startsWith(CFG.docsSrcUrl + "/")) return serveFile(res, CFG.docsSrcDir, decodeURIComponent(url.pathname.slice(CFG.docsSrcUrl.length + 1)));
     const rel = decodeURIComponent(url.pathname);
     if (path.extname(rel)) return serveFile(res, CFG.publicDir, rel);
     return serveFile(res, CFG.publicDir, "index.html"); // every route (deep links) gets the app

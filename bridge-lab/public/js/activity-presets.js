@@ -63,6 +63,11 @@
         steps: [{ label: { en: "Received", am: "ደርሷል" } }, { label: { en: "Packed", am: "ታሽጓል" } }, { label: { en: "On the way", am: "በመንገድ ላይ" } }, { label: { en: "Delivered", am: "ደርሷል" } }],
         current: 0, button: { label: { en: "Track" }, path: "/deeplink/activity?order=1" }, expiresAt: hours(now, 12) } }),
     },
+    sample_expires_soon: {
+      label: "yes_no that expires in 3 minutes",
+      expect: "Shown now; hidden by the phone itself when the 3 minutes are over, even with no new fetch.",
+      build: (now) => ({ card: { type: "yes_no", title: { en: "Short question: gone in 3 minutes" }, options: [opt("yes", "Yes", "አዎ"), opt("no", "No", "አይ")], expiresAt: hours(now, 0.05) } }),
+    },
     sample_variants: {
       label: "dropdown with per-user options (each seen user gets their own slots)",
       expect: "Two users see different options; an answer with another user's option is refused (422).",

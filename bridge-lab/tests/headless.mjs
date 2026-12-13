@@ -44,7 +44,7 @@ try {
     const page = await newPage(browser, null);
     check("header says no window.adera", (await page.textContent("#who")).includes("no window.adera"));
     check("header says no launch token", (await page.textContent("#who")).includes("no launch token"));
-    check("116 tests listed on the home screen", (await page.$$("ul.tests li")).length === 116, (await page.$$("ul.tests li")).length);
+    check("145 tests listed on the home screen", (await page.$$("ul.tests li")).length === 145, (await page.$$("ul.tests li")).length);
     await page.screenshot({ path: OUT + "/1-home-light.png", fullPage: false });
     const b01 = await runStep(page, "B01", 0);
     check("B01 without a bridge -> notdev", b01.verdict === "notdev", b01);

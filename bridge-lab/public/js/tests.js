@@ -136,6 +136,7 @@
   const G = {
     L: "Launch", B: "Bridge basics", P: "Permissions", S: "Settings sheet", LO: "Location", PR: "Profile (backend)",
     N: "Notifications", C: "Callbacks", D: "Deep links", SA: "Session and app state", E: "Bridge error codes", O: "Origin rule", BN: "Banners",
+    AC: "Activities",
   };
   const T = [];
   const t = (id, group, title, o) => T.push(Object.assign({ id, group, title }, o));
@@ -1401,6 +1402,359 @@
       const outside = urls.filter((u) => !pre.some((p) => u.indexOf(p) === 0)).map((u) => u.split("?")[0]);
       return outside.length ? lab.V.fail({ outside: outside.slice(0, 5), storagePrefixes: pre }, "all under the prefix", "Set ADERA_STORAGE_PREFIX on the container to the storage address in these links.") : lab.V.pass(urls.length + " links, all proxied", "all under the prefix");
     })],
+  });
+
+  // ============================================================================================== Activities
+  // Bridge Lab's own backend is the mini app's activity feed (GET /adera/activities) and answer endpoint
+  // (POST /adera/activity-answers). Cards are made with the composer (/activities.html) or by a step here through the
+  // composer's API (on a laptop's localhost it needs nothing; elsewhere the operator token, entered once on the composer
+  // page in this same browser). The steps then read what the super app did with THIS user's feed and answers.
+  const ACS = {
+    summary: "../src/17-activities.html#summary", ticket: "../src/17-activities.html#ticket", feed: "../src/17-activities.html#feed-api",
+    answer: "../src/17-activities.html#answer-api", variants: "../src/17-activities.html#variants", enforce: "../src/17-activities.html#enforce",
+    kill: "../src/17-activities.html#kill", types: "../src/17-activities.html#types", nowait: "../src/17-activities.html#speed-nowait",
+    answered: "../src/17-activities.html#speed-answered", sources: "../src/17-activities.html#sources-api",
+  };
+  const AC_MUST = {
+    tab: "Build the Activity tab: GET /api/v1/activity-sources (user session), then GET each source's feedUrl with Authorization: Bearer <ticket> (in parallel, at most 1.5 s each), check every card (approved type, expiry, size, fields), draw the valid ones (at most maxCards per source).",
+    answer: "POST the answer to the source's answerUrl with the ticket: {\"cardId\", \"version\", \"answer\": {...}, \"answerId\" (new and unique per answer), \"answeredAt\"}; show the returned card.",
+    check: "Check every card before drawing it: type in the ticket's lim.types, expiresAt in the future and at most lim.maxHours away, JSON at most lim.maxCardBytes, the field rules of the card type; drop the others and count them (POST /api/v1/activity-drops).",
+  };
+  async function acMine(lab, since) {
+    const r = await lab.api("GET", "/api/activities/mine?since=" + (since || 0));
+    return r.data || {};
+  }
+  const acNoAlias = (lab) => lab.V.notdev("Bridge Lab's backend does not know this user yet: open Bridge Lab from the super app (its launch token tells the backend your alias), then run this step again.", lab.MUST.launch, SPEC.launchApi);
+  const fromSuperApp = (m, kind) => (m.calls || []).filter((c) => !c.selftest && c.kind === kind && c.alias);
+  const opDenied = (lab, r, what) => lab.V.info((r.data || {}).message, "The composer's API needs the operator token here. Open **/activities.html** in this browser and enter it once (the tests use it too), then run this step again; or do it in the composer on a laptop: " + what + ".");
+
+  // create cards from presets (they are for every user unless the preset says otherwise)
+  const acMake = (keys, what, o) => A("Bridge Lab: create " + what, "created", async (lab, ctx) => {
+    const m = await acMine(lab);
+    if (!m.alias) return acNoAlias(lab);
+    if (!(o && o.keep)) { ctx.acSince = m.last || 0; ctx.acIds = []; }
+    const made = [];
+    for (const key of [].concat(keys)) {
+      const r = await lab.api("POST", "/api/activities/preset", { preset: key, count: o && o.count ? o.count(m) : undefined });
+      if (r.status === 401) return opDenied(lab, r, "press **" + key + "**");
+      if (r.status !== 201) return lab.V.fail(r.data, "201 created");
+      r.data.activities.forEach((a) => made.push(a));
+    }
+    ctx.acIds = (ctx.acIds || []).concat(made.map((a) => a.id));
+    return lab.V.pass(made.map((a) => ({ id: a.id, type: a.card.type, title: a.card.title, breaker: a.breaker && a.breaker.expect })), "created");
+  });
+  // change the feed / answer behaviour (composer: Test behaviour)
+  const acBehave = (patch, label) => A("Bridge Lab: " + label, "saved", async (lab) => {
+    const r = await lab.api("PUT", "/api/activities/behaviour", patch);
+    if (r.status === 401) return opDenied(lab, r, "Test behaviour " + JSON.stringify(patch));
+    return r.status === 200 ? lab.V.pass(r.data.behaviour, "saved") : lab.V.fail(r.data, "saved");
+  });
+  const acNormal = () => acBehave({ feedDelayMs: 0, feedMode: "normal", maxAge: null, answerMode: "normal", answerDelayMs: 0 }, "back to normal behaviour");
+  const acAction = (action, label) => A("Bridge Lab: " + label, "done", async (lab, ctx) => {
+    const id = (ctx.acIds || [])[0];
+    if (!id) return lab.V.info("no card", "Run the step that creates the card first.");
+    const r = await lab.api("POST", "/api/activities/" + encodeURIComponent(id) + "/" + action);
+    if (r.status === 401) return opDenied(lab, r, label + " on " + id);
+    return r.status === 200 ? lab.V.pass(r.data, "done") : lab.V.fail(r.data, "done");
+  });
+  // the super app fetched the feed for this user since the cards were made, and got them
+  const acFetched = (label) => A(label || "Bridge Lab: the super app fetched the feed with a valid ticket and got the new card(s)", "a 200 feed call with the card(s)", async (lab, ctx) => {
+    const m = await acMine(lab, ctx.acSince);
+    if (!m.alias) return acNoAlias(lab);
+    const refused = (m.calls || []).filter((c) => !c.selftest && c.kind === "feed" && c.status === 401);
+    const feeds = fromSuperApp(m, "feed");
+    if (!feeds.length && refused.length) return lab.V.fail(refused.map((c) => c.ticket && c.ticket.reason), "a valid ticket", "The super app called the feed, but Bridge Lab refused the ticket (see the Backend log).");
+    if (!feeds.length) return lab.V.notdev("No feed call from the super app for this user since the card was made.", AC_MUST.tab, ACS.feed);
+    const act = feeds.slice(-3).map((c) => ({ at: c.at, status: c.status, ms: c.ms, cards: c.cards, ifNoneMatch: c.ifNoneMatch, superAppShouldShow: c.expectShown, superAppShouldDrop: c.expectDropped }));
+    const got = feeds.some((c) => c.status === 200 && (ctx.acIds || []).every((id) => (c.cards || []).includes(id)));
+    return got ? lab.V.pass(act, "the card(s) were served") : lab.V.info(act, "The feed was fetched, but not with the new card(s) (still within max-age?). Pull to refresh and run this step again.", "the card(s) were served");
+  });
+  // the answer to the card that reached Bridge Lab
+  const acAnswered = (shape, o) => A("Bridge Lab: the answer arrived with the ticket, in the contract's format, and was stored", "200 " + shape, async (lab, ctx) => {
+    const m = await acMine(lab, ctx.acSince);
+    if (!m.alias) return acNoAlias(lab);
+    const ans = fromSuperApp(m, "answer").filter((c) => (ctx.acIds || []).includes(c.body && c.body.cardId));
+    if (!ans.length) return lab.V.notdev("No answer reached Bridge Lab for this card.", AC_MUST.answer, ACS.answer);
+    const last = ans[ans.length - 1];
+    const b = last.body || {};
+    const act = { status: last.status, request: b, response: last.result, note: last.note, attempts: ans.length };
+    const probs = [];
+    if (typeof b.answerId !== "string" || !b.answerId) probs.push("no answerId");
+    if (typeof b.answeredAt !== "string" || Number.isNaN(Date.parse(b.answeredAt))) probs.push("no answeredAt (ISO time)");
+    if (b.version === undefined) probs.push("no version (optional, but the card had one)");
+    if (!b.answer || typeof b.answer !== "object") probs.push("the answer is not in \"answer\": {...} (the contract's shape)");
+    else if (o && o.check) { const p = o.check(b.answer); if (p) probs.push(p); }
+    if (last.status !== 200) return lab.V.fail(act, "200 " + shape, "Bridge Lab answered " + last.status + ": " + last.note);
+    const hard = probs.filter((x) => x.indexOf("optional") < 0);
+    return hard.length ? lab.V.fail(act, "200 " + shape, probs.join("; ")) : lab.V.pass(act, "200 " + shape, probs.join("; ") || undefined);
+  });
+  const isStr = (k) => (a) => (typeof a[k] === "string" ? null : k + " must be a text");
+  const shown = (what) => Q("Is " + what + " shown in the Activity tab, under Bridge Lab?", { yes: "pass", no: "notdev", notdevText: "The card is not shown.", mustDo: AC_MUST.tab });
+  const hidden = (what, reason) => Q("Is " + what + " **missing** from the Activity tab (and nothing else broke)?", { yes: "pass", no: "fail", mustDo: AC_MUST.check + (reason ? " This card must be dropped with reason " + reason + "." : "") });
+  const openTab = H("Open the super app's **Activity** tab and **pull to refresh**. Then come back to Bridge Lab (to this test).");
+  const typeTest = (id, type, title, o) => t(id, G.AC, title, {
+    goal: o.goal, spec: ACS.types, mustDo: "Draw a " + type + " card as in the design (" + o.draw + ") and send " + o.shape + " when answered. " + AC_MUST.answer,
+    pre: ["Bridge Lab opened from the super app (so its backend knows you).", "You allowed **Post to your Activity** for Bridge Lab (asked by the super app, or in Bridge Lab's permission settings)."],
+    steps: [acMake("sample_" + type, "a sample " + type + " card for every user"), openTab, acFetched(), shown("the card \"" + o.cardTitle + "\""),
+      Q(o.looks + "?", { mustDo: "Draw it as the design says: " + o.draw + "." }), H(o.answer + " Then come back to Bridge Lab."), acAnswered(o.shape, { check: o.check }),
+      Q("After answering, did the card leave **Needs you** and show the answered line (\"You answered ...\") in **Done**?")],
+  });
+
+  t("AC01", G.AC, "The super app fetches Bridge Lab's feed with an activity ticket", {
+    goal: "With activities enabled for Bridge Lab and your consent, GET /api/v1/activity-sources lists Bridge Lab with a ticket, and the phone calls Bridge Lab's feedUrl directly with Authorization: Bearer <ticket>.",
+    pre: ["Staff: Bridge Lab has activities enabled with all 8 types (seed.py does it).", "Bridge Lab opened from the super app at least once in the last 90 days (just now is fine)."],
+    spec: ACS.sources, mustDo: AC_MUST.tab,
+    steps: [H("Allow **Post to your Activity** for Bridge Lab: the super app may ask, or open Bridge Lab's permission settings from its menu and switch it on."),
+      acMake("sample_info", "a sample info card for every user"), openTab, acFetched(),
+      A("The ticket passed every mandatory check", "valid ticket", async (lab, ctx) => {
+        const m = await acMine(lab, ctx.acSince);
+        const c = fromSuperApp(m, "feed").pop();
+        if (!c) return lab.V.notdev("No feed call yet.", AC_MUST.tab, ACS.feed);
+        return c.ticket && c.ticket.valid ? lab.V.pass(c.ticket.checks, "valid ticket") : lab.V.fail(c.ticket, "valid ticket");
+      })],
+  });
+  t("AC02", G.AC, "The ticket: RS256, aud = Bridge Lab, scope activity, 10 minutes, limits", {
+    goal: "Claims iss (as launch tokens), aud = Bridge Lab's app id, sub = your Bridge Lab alias, scope \"activity\", exp - iat = 600, lang, lim {types, maxCards, maxHours, maxCardBytes} = the staff settings.",
+    spec: ACS.ticket, mustDo: "Use the ticket from activity-sources as is (Adera signs it); refresh it 1 minute before it expires.",
+    steps: [A("Read the claims of the last ticket the super app sent", "aud, sub, scope, 600 s, lim", async (lab) => {
+      const m = await acMine(lab);
+      if (!m.alias) return acNoAlias(lab);
+      const c = fromSuperApp(m, "feed").concat(fromSuperApp(m, "answer")).sort((a, b) => a.seq - b.seq).pop();
+      if (!c) return lab.V.notdev("The super app has not called Bridge Lab's feed for you yet (run AC01).", AC_MUST.tab, ACS.feed);
+      const k = (c.ticket && c.ticket.claims) || {};
+      const probs = [];
+      if (k.aud !== lab.config.appId) probs.push("aud " + k.aud + " is not Bridge Lab's id " + lab.config.appId);
+      if (k.sub !== m.alias) probs.push("sub " + k.sub + " is not your Bridge Lab alias " + m.alias);
+      if (k.scope !== "activity") probs.push("scope " + k.scope);
+      if (k.exp - k.iat !== 600) probs.push("exp - iat = " + (k.exp - k.iat) + " (want 600)");
+      if (!k.lim || !Array.isArray(k.lim.types)) probs.push("no lim.types");
+      if (!k.lang) probs.push("no lang");
+      const act = { claims: k, limitsUsedByBridgeLab: m.lim };
+      return probs.length ? lab.V.fail(act, "as documented", probs.join("; ")) : lab.V.pass(act, "as documented");
+    }), Q("Do the lim values match Bridge Lab's settings in the backoffice (App > Activities: types, max cards, max hours, max card size)?")],
+  });
+  t("AC03", G.AC, "Bridge Lab's feed refuses bad tickets (self-test)", {
+    goal: "The mini-app side, as a reference: no ticket, garbage, alg none, a forged signature, an unknown key id and a launch token (no scope) all get 401.",
+    spec: ACS.ticket, mustDo: null,
+    steps: [A("Call Bridge Lab's own feed with broken tickets and with this page's launch token", "all 401 for the right reason", async (lab) => {
+      const r = await lab.api("POST", "/api/activities/selftest", { launchToken: launchToken(lab) || undefined });
+      const probes = (r.data && r.data.probes) || [];
+      if (!probes.length) return lab.V.fail(r.data, "probes");
+      return probes.every((p) => p.ok) ? lab.V.pass(probes, "all 401") : lab.V.fail(probes, "all 401 for the right reason");
+    })],
+  });
+  typeTest("AC04", "info", "info card: title, body, image and a button that opens Bridge Lab", {
+    goal: "An info card shows title, body and image, has no answer, and its button opens the mini app at the card's path.", cardTitle: "Bridge Lab news",
+    draw: "title, body, image, a button", shape: "nothing (info cards are not answered)", looks: "Does it show the title, the body, the image and an **Open Bridge Lab** button, and no answer buttons",
+    answer: "Tap **Open Bridge Lab** on the card.",
+  });
+  // the info card has no answer: replace the generic answer steps with the button check
+  T[T.length - 1].steps.splice(5, 3, H("Tap **Open Bridge Lab** on the card. Bridge Lab opens; come back to this test (AC04)."), routeCheck("/deeplink/activity", "from=card"));
+  typeTest("AC05", "yes_no", "yes_no card: two buttons, answer {\"value\"}", {
+    goal: "Two buttons Yes / No; one tap sends {\"answer\": {\"value\": \"yes\"}}.", cardTitle: "Coming to the test meetup?", draw: "title, body, two buttons",
+    shape: "{\"value\": \"yes\"|\"no\"}", looks: "Does it show **Yes** and **No** (in Amharic when the app is in Amharic)", answer: "Tap **Yes**.",
+    check: (a) => (["yes", "no"].includes(a.value) ? null : "value must be yes or no"),
+  });
+  typeTest("AC06", "choice", "choice card: 2 to 6 buttons", {
+    goal: "Four buttons; one tap sends {\"value\"} of that option.", cardTitle: "Which day suits you?", draw: "one button per option", shape: "{\"value\"}",
+    looks: "Does it show the four days as buttons", answer: "Tap **Friday**.", check: isStr("value"),
+  });
+  typeTest("AC07", "dropdown", "dropdown card: list, placeholder, submit label", {
+    goal: "A list of 8 times with the placeholder \"Choose a time\" and a **Book** button; sends {\"value\"}.", cardTitle: "Pick your pickup time",
+    draw: "a list with the placeholder, then the submit button with submitLabel", shape: "{\"value\"}", looks: "Does it show a list with \"Choose a time\" and a **Book** button (disabled until a time is chosen)",
+    answer: "Choose **11:00** and tap **Book**.", check: (a) => (a.value === "t11" ? null : "expected t11 (11:00), got " + a.value),
+  });
+  typeTest("AC08", "multi_choice", "multi_choice card: choose 1 to 3", {
+    goal: "Five check boxes; submit works only with 1 to 3 chosen; sends {\"values\": [...]}.", cardTitle: "Which topics interest you?",
+    draw: "check boxes and a submit button that respects min and max", shape: "{\"values\": [...]}", looks: "Does it show five check boxes, and does it stop you choosing a 4th (or keep submit disabled with 4)",
+    answer: "Choose **Payments** and **Rides** and submit.", check: (a) => (Array.isArray(a.values) && a.values.length >= 1 && a.values.length <= 3 ? null : "values must be a list of 1 to 3"),
+  });
+  typeTest("AC09", "rating", "rating card: stars and a comment", {
+    goal: "Five stars and an optional comment of at most 200 characters; sends {\"stars\", \"comment\"}.", cardTitle: "How was your last test run?",
+    draw: "stars, a comment box with a counter, a submit button", shape: "{\"stars\", \"comment\"?}", looks: "Does it show 5 stars and a comment box that stops at 200 characters",
+    answer: "Give **4 stars**, write \"fine\" and submit.", check: (a) => (Number.isInteger(a.stars) && a.stars >= 1 && a.stars <= 5 ? null : "stars must be 1 to 5"),
+  });
+  typeTest("AC10", "text", "text card: free text, max length", {
+    goal: "A text box with a counter, at most 140 characters; sends {\"text\"}.", cardTitle: "Any wish for Bridge Lab?", draw: "a text box with placeholder and counter, a submit button",
+    shape: "{\"text\"}", looks: "Does it show a text box with \"Type here\" and stop at 140 characters", answer: "Type \"more tests\" and submit.", check: isStr("text"),
+  });
+  t("AC11", G.AC, "status card: steps, moved by the partner", {
+    goal: "A progress line with 4 steps; the partner moves it (version grows); the phone shows the new step at the next fetch. No answer.",
+    spec: ACS.types, mustDo: "Draw status cards as a progress line (steps, current) with the optional button; redraw when the card's version grows.",
+    steps: [acMake("sample_status", "a status card at step 1 of 4"), openTab, acFetched(), Q("Does it show 4 steps with **Received** as the current one, a **Track** button, and no answer controls?"),
+      acAction("next-step", "move it to the next step (Packed)"), H("Pull to refresh the Activity tab."), acFetched("Bridge Lab: the super app fetched the moved card"),
+      Q("Does it now show **Packed** as the current step?", { yes: "pass", no: "fail", mustDo: "Replace a cached card when the feed returns a higher version." })],
+  });
+  t("AC12", G.AC, "An answered card leaves \"Needs you\" at once and stays out", {
+    goal: "On answer the phone hides the card from Needs you at once (before the partner answers), remembers it until it expires, and shows it under Done with the answeredText.",
+    spec: ACS.answered, mustDo: "Hide the card from Needs you as soon as the user answers; remember the card id as answered until expiresAt; show answered cards (answer not null) only under Done.",
+    steps: [acBehave({ answerDelayMs: 4000 }, "answers take 4 s (so \"at once\" is visible)"), acMake("sample_yes_no", "a yes_no card"), openTab,
+      H("Answer **No**. Watch the card closely."), Q("Did it leave **Needs you** at once, not after a few seconds?"), acAnswered("{\"value\": \"no\"}"),
+      H("Close the super app completely, open it again and open the Activity tab."), Q("Is the card still out of **Needs you**, and under **Done** with \"You answered: No\"?"), acNormal()],
+  });
+  t("AC13", G.AC, "Cached cards show at once while the feed refreshes", {
+    goal: "The tab draws from the phone's cache at once (0 ms); the refresh runs in the background.",
+    spec: ACS.nowait, mustDo: "Draw the last cached cards of every source at once when the tab opens; refresh in the background and replace a source's cards only when it answers.",
+    steps: [acMake("sample_choice", "a choice card"), openTab, acFetched(), acBehave({ feedDelayMs: 5000 }, "the feed now answers after 5 s"),
+      H("Close the super app completely, open it again and open the Activity tab."), Q("Did Bridge Lab's cards appear **at once** (no empty tab or spinner for 5 s)?"),
+      A("Bridge Lab: a feed call was made while the cached cards were showing", "a call with a 5 s delay", async (lab, ctx) => {
+        const m = await acMine(lab, ctx.acSince);
+        const slow = fromSuperApp(m, "feed").filter((c) => c.delay >= 5000);
+        return slow.length ? lab.V.pass(slow.map((c) => ({ at: c.at, status: c.status, ms: c.ms })), "a delayed call") : lab.V.info(fromSuperApp(m, "feed").map((c) => ({ at: c.at, delay: c.delay })), "No delayed call seen (did the phone skip the fetch because of max-age?). That is allowed; the cards must still show.");
+      }), acNormal()],
+  });
+  t("AC14", G.AC, "A slow or failing feed does not block the tab", {
+    goal: "After 1.5 s the phone gives up on a source and keeps its cached cards; other sources are not delayed; a 5xx keeps the cache too. Test with ?delay= on the feed or the composer's feed delay.",
+    spec: ACS.nowait, mustDo: "Fetch sources in parallel with a 1.5 s limit each; on a timeout or error keep that source's cached cards and try again at the next refresh.",
+    steps: [acMake("sample_dropdown", "a dropdown card"), openTab, acFetched(), acBehave({ feedDelayMs: 8000 }, "the feed now answers after 8 s"),
+      H("Pull to refresh the Activity tab and count: other sources (Adera, other mini apps) must show within about 1.5 s."),
+      Q("Did the tab finish refreshing within about 2 s, with Bridge Lab's cached dropdown card still there?"),
+      acBehave({ feedDelayMs: 0, feedMode: "error503" }, "the feed now answers 503"), H("Pull to refresh again."),
+      Q("Is Bridge Lab's dropdown card still there (no error over the whole tab)?"), acNormal()],
+  });
+  t("AC15", G.AC, "ETag and max-age: the phone asks little", {
+    goal: "The phone sends If-None-Match with the last ETag (Bridge Lab answers 304) and does not ask again within Cache-Control max-age unless the user pulls to refresh.",
+    spec: ACS.feed, mustDo: "Keep each source's ETag and send If-None-Match; respect Cache-Control max-age (and minRefreshSeconds) except on pull-to-refresh.",
+    steps: [acBehave({ maxAge: 120 }, "max-age is now 120 s"), acMake("sample_text", "a text card"), openTab, acFetched(),
+      H("Switch to another tab and back to Activity twice within a minute (no pull to refresh). Then pull to refresh once. Come back here."),
+      A("Bridge Lab: no extra calls within max-age; the pull sent If-None-Match and got 304", "If-None-Match + 304", async (lab, ctx) => {
+        const m = await acMine(lab, ctx.acSince);
+        const feeds = fromSuperApp(m, "feed");
+        const act = feeds.map((c) => ({ at: c.at, status: c.status, ifNoneMatch: c.ifNoneMatch, etag: c.etag }));
+        if (!feeds.length) return lab.V.notdev("No feed call.", AC_MUST.tab, ACS.feed);
+        const conditional = feeds.filter((c) => c.ifNoneMatch);
+        if (!conditional.length) return lab.V.fail(act, "If-None-Match on the later calls", "The phone never sent If-None-Match.");
+        const n304 = feeds.filter((c) => c.status === 304).length;
+        return n304 ? lab.V.pass(act, "304 seen", feeds.length > 3 ? feeds.length + " calls: more than expected within max-age?" : undefined) : lab.V.fail(act, "a 304", "If-None-Match did not match the current ETag.");
+      }), acNormal()],
+  });
+  t("AC16", G.AC, "Unapproved types are hidden", {
+    goal: "A card whose type is not in the ticket's lim.types is not shown and is counted as type_not_allowed: an unknown type (pay), and a phase-1 type staff unticked.",
+    spec: ACS.enforce, mustDo: AC_MUST.check,
+    steps: [acMake("break_unknown_type", "a card of type \"pay\""), openTab, acFetched(), hidden("the card \"Pay 100 ETB now\"", "type_not_allowed"),
+      H("Staff: backoffice -> Apps -> Bridge Lab -> Activities: untick **rating** and save."), acMake("break_unticked_type", "a rating card"), openTab, acFetched(),
+      hidden("the rating card", "type_not_allowed"), H("Staff: tick **rating** again and save."),
+      Q("Staff: does the backoffice show dropped cards for Bridge Lab with reason type_not_allowed (App -> Activities -> dropped, the next day at the latest)?", { yes: "pass", no: "info", expect: "yes" })],
+  });
+  t("AC17", G.AC, "Expiry longer than maxHours is hidden", {
+    goal: "expiresAt more than lim.maxHours away: not shown, counted as expiry_too_long.", spec: ACS.enforce, mustDo: AC_MUST.check,
+    steps: [acMake(["break_expiry_too_long", "break_expiry_31_days"], "two cards that expire too late"), openTab, acFetched(), hidden("both \"Rule breaker: expires ...\" cards", "expiry_too_long")],
+  });
+  t("AC18", G.AC, "Cards bigger than maxCardBytes are hidden", {
+    goal: "A card of more than lim.maxCardBytes of JSON is not shown (too_large), also when it is only 50 bytes over.", spec: ACS.enforce, mustDo: AC_MUST.check,
+    steps: [acMake(["break_too_large", "break_just_over_size"], "a 9 KB card and one 50 bytes over the limit"), openTab, acFetched(), hidden("both \"Rule breaker: ... card\" cards", "too_large")],
+  });
+  t("AC19", G.AC, "Cards with invalid fields are hidden; text is never HTML", {
+    goal: "Wrong option counts, duplicate values, a long title, no expiry, an http image, a button to another site, a bad id, 10 stars, a 2000 maxLength, a wrong status step, min above max, an answered info card: none is shown (invalid_card). HTML in text shows as typed.",
+    spec: ACS.enforce, mustDo: AC_MUST.check + " Draw text as plain text, never as HTML.",
+    steps: [acMake(["break_yes_no_three", "break_duplicate_values", "break_title_too_long", "break_no_expiry", "break_http_image", "break_button_outside", "break_bad_id", "break_rating_stars", "break_text_maxlength", "break_status_current", "break_multi_min_max", "break_answered_info", "break_html"], "13 rule-breaking cards"),
+      openTab, acFetched(), hidden("every \"Rule breaker: ...\" card except the one with tags in its title", "invalid_card"),
+      Q("If the card \"<b>Bold?</b> <script>...\" shows, are the tags shown **as typed** (no bold text, no alert, no image)?", { yes: "pass", no: "fail", mustDo: "Draw card text as plain text only." }),
+      H("In the composer, close or delete the rule breakers when done.")],
+  });
+  t("AC20", G.AC, "At most maxCards cards per app", {
+    goal: "With more valid cards than lim.maxCards, the phone shows the first maxCards in feed order and ignores the rest (over_max_cards).", spec: ACS.enforce, mustDo: "Show only the first lim.maxCards valid cards of each source, in the feed's order.",
+    steps: [acMake("break_too_many", "maxCards + 2 valid cards (Card 1 ... Card N)", { count: (m) => ((m.lim && m.lim.lim && m.lim.lim.maxCards) || 5) + 2 }), openTab, acFetched(),
+      Q("Does the tab show exactly **Card 1 ... Card maxCards** of Bridge Lab (maxCards is 5 after seed.py), and not the last two?"), H("In the composer, close or delete Card 1 ... Card N when done.")],
+  });
+  t("AC21", G.AC, "Expired cards disappear without a new fetch", {
+    goal: "The phone hides a card when its expiresAt passes, even from the cache and with no network; an already expired card is never shown.", spec: ACS.feed, mustDo: "Hide cards whose expiresAt has passed, on a timer and on every redraw, without waiting for a fetch.",
+    steps: [acMake(["sample_expires_soon", "break_expired"], "a card that expires in 3 minutes and one that expired an hour ago"), openTab, acFetched(),
+      Q("Is \"Short question: gone in 3 minutes\" shown, and \"expired an hour ago\" **not** shown?"),
+      H("Turn on airplane mode. Keep the Activity tab open for 3 minutes (or leave and come back after 3 minutes)."), Q("Did \"Short question\" disappear without any network?"), H("Turn airplane mode off.")],
+  });
+  t("AC22", G.AC, "A closed activity disappears at the next fetch", {
+    goal: "When the partner stops serving a card, the phone drops it from its cache when that source answers.", spec: ACS.feed, mustDo: "On a 200 from a source, replace all of that source's cached cards with the answer's cards.",
+    steps: [acMake("sample_choice", "a choice card"), openTab, acFetched(), acAction("close", "close the card (no longer in the feed)"), H("Pull to refresh the Activity tab."), acFetched("Bridge Lab: the super app fetched the feed again"),
+      Q("Is the closed card gone?")],
+  });
+  t("AC23", G.AC, "The app's kill switch removes its cards", {
+    goal: "Staff kill Bridge Lab's activities: activity-sources lists it in removed, the phone deletes its cached cards and stops calling its feed.", spec: ACS.kill,
+    mustDo: "On every activity-sources answer, delete the cached cards of every app in removed (and of apps no longer listed) and stop fetching them.",
+    steps: [acMake("sample_info", "an info card"), openTab, acFetched(), H("Staff: backoffice -> Apps -> Bridge Lab -> Activities -> **Kill** (reason \"test\")."),
+      A("Bridge Lab: mark the time of the kill", "marked", async (lab, ctx) => { ctx.killSince = (await acMine(lab)).last || 0; return lab.V.pass(ctx.killSince, "marked"); }),
+      H("Bring the super app to the foreground and open the Activity tab, pull to refresh."), Q("Are all of Bridge Lab's cards gone?"),
+      A("Bridge Lab: the super app did not fetch the feed after the kill", "no feed call", async (lab, ctx) => {
+        const m = await acMine(lab, ctx.killSince);
+        const f = fromSuperApp(m, "feed");
+        return f.length ? lab.V.fail(f.map((c) => c.at), "no feed call", "The phone still fetched Bridge Lab's feed after the kill.") : lab.V.pass("none", "no feed call");
+      }), H("Staff: **Unkill** Bridge Lab's activities.")],
+  });
+  t("AC24", G.AC, "The global kill switch empties the tab", {
+    goal: "SUPER_ADMIN sets killAll: the sources answer has killAll true and no sources; the phone hides every activity.", spec: ACS.kill,
+    mustDo: "When activity-sources says killAll: true, hide every card of every source (cache included) and fetch nothing.",
+    steps: [acMake("sample_info", "an info card"), openTab, H("SUPER_ADMIN: backoffice -> Settings -> Activities -> **Global kill** on."), H("Open the Activity tab again (pull to refresh)."),
+      Q("Is the whole Activity tab empty (Bridge Lab and every other source)?"), H("SUPER_ADMIN: Global kill **off**.")],
+  });
+  t("AC25", G.AC, "Consent off removes the cards", {
+    goal: "You switch off Post to your Activity for Bridge Lab: it is listed in removed, its cards go and its feed is no longer called.", spec: ACS.sources,
+    mustDo: "Delete the cached cards of apps listed in removed; never fetch an app the sources answer does not list.",
+    steps: [acMake("sample_info", "an info card"), openTab, acFetched(), H("Open Bridge Lab's permission settings (from the super app's menu, or **openPermissionSettings** in test S01) and switch **Post to your Activity** off."),
+      A("Bridge Lab: mark the time", "marked", async (lab, ctx) => { ctx.offSince = (await acMine(lab)).last || 0; return lab.V.pass(ctx.offSince, "marked"); }),
+      H("Open the Activity tab and pull to refresh."), Q("Are Bridge Lab's cards gone?"),
+      A("Bridge Lab: no feed call after the switch", "no feed call", async (lab, ctx) => {
+        const f = fromSuperApp(await acMine(lab, ctx.offSince), "feed");
+        return f.length ? lab.V.fail(f.map((c) => c.at), "no feed call") : lab.V.pass("none", "no feed call");
+      }), H("Switch **Post to your Activity** on again.")],
+  });
+  t("AC26", G.AC, "Per-user variants: two users see different options", {
+    goal: "One activity, different dropdown options per user (built by the partner when the phone asks); an answer is checked against what THAT user was offered.",
+    spec: ACS.variants, mustDo: "Draw exactly the options the feed returned for this user; send the chosen value.",
+    pre: ["Two test users have opened Bridge Lab from the super app (two phones, or sign out and in), so Bridge Lab has seen both aliases."],
+    steps: [acMake("sample_variants", "a dropdown whose options differ per seen user"),
+      A("Bridge Lab: what each user is offered", "different options per user", async (lab, ctx) => {
+        const id = (ctx.acIds || [])[0];
+        const r = await lab.api("GET", "/api/activities/" + encodeURIComponent(id || "x"));
+        if (r.status === 401) return opDenied(lab, r, "look at the activity's Stored JSON");
+        if (r.status !== 200) return lab.V.fail(r.data, "the activity");
+        const v = r.data.variants || {};
+        const act = Object.fromEntries(Object.entries(v).map(([a, x]) => [a, (x.options || []).map((o) => o.value)]));
+        return Object.keys(v).length >= 2 ? lab.V.pass(act, "two or more users") : lab.V.info(act, "Fewer than two users seen: open Bridge Lab from the super app as a second user, then run the previous step again.", "two or more users");
+      }),
+      H("User 1: open the Activity tab, note the times in **Pick one of your free slots** / **Your free slots (n)**. User 2: the same."),
+      Q("Did the two users see **different** times (as listed in the previous step)?"), H("Each user picks a time and taps **Book**."),
+      A("Bridge Lab: both answers were checked against that user's own options", "200 for each", async (lab, ctx) => {
+        const r = await lab.api("GET", "/api/activities/" + encodeURIComponent((ctx.acIds || [])[0] || "x"));
+        if (r.status !== 200) return opDenied(lab, r, "look at the activity's answers");
+        const ans = r.data.answers || [];
+        return ans.length >= 2 ? lab.V.pass(ans.map((a) => ({ alias: a.alias, value: a.answer.value })), "two answers") : lab.V.info(ans, "Fewer than two answers so far.", "two answers");
+      })],
+  });
+  t("AC27", G.AC, "An answer that fails is retried with the same answerId", {
+    goal: "On a network error or 5xx the phone keeps the answer and retries with the SAME answerId until the card expires; Bridge Lab treats the repeat as the same answer.",
+    spec: ACS.answer, mustDo: "Queue answers that failed (network, 5xx) and retry with the same answerId and body; never make a new answerId for a retry.",
+    steps: [acMake("sample_yes_no", "a yes_no card"), openTab, acFetched(), acBehave({ answerMode: "error503" }, "answers now get 503"),
+      H("Answer **Yes**. (Or: turn on airplane mode, answer, turn it off.) The card must still leave Needs you."),
+      A("Bridge Lab: the first attempt got 503", "a 503 with an answerId", async (lab, ctx) => {
+        const m = await acMine(lab, ctx.acSince);
+        const a = fromSuperApp(m, "answer").filter((c) => (ctx.acIds || []).includes(c.body && c.body.cardId));
+        if (!a.length) return lab.V.info("no attempt yet", "With airplane mode nothing arrives yet: that is fine, run the next steps.");
+        ctx.firstAnswerId = a[0].body.answerId;
+        return lab.V.pass(a.map((c) => ({ status: c.status, answerId: c.body.answerId })), "503");
+      }),
+      acBehave({ answerMode: "normal" }, "answers work again"), H("Wait for the retry (bring the app to the foreground, or open the Activity tab)."),
+      A("Bridge Lab: the retry used the same answerId and was stored once", "the same answerId, 200", async (lab, ctx) => {
+        const m = await acMine(lab, ctx.acSince);
+        const a = fromSuperApp(m, "answer").filter((c) => (ctx.acIds || []).includes(c.body && c.body.cardId));
+        const act = a.map((c) => ({ at: c.at, status: c.status, answerId: c.body.answerId, note: c.note }));
+        const ids = [...new Set(a.map((c) => c.body.answerId))];
+        const ok = a.some((c) => c.status === 200);
+        if (!ok) return lab.V.notdev("No successful retry yet.", "Retry failed answers with the same answerId.", ACS.answer, act);
+        return ids.length === 1 ? lab.V.pass(act, "one answerId") : lab.V.fail(act, "one answerId", "The retry used a new answerId: " + ids.join(", "));
+      }), acNormal()],
+  });
+  t("AC28", G.AC, "The partner refuses an answer (409, 410, 422)", {
+    goal: "When the answer endpoint says 409 already_answered, 410 expired or 422 invalid_answer, the phone refreshes that source and shows what the partner says now.",
+    spec: ACS.answer, mustDo: "On 409, 410 or 422 from the answer endpoint, do not retry; refresh that source and show its current cards.",
+    steps: [acMake("sample_choice", "a choice card"), openTab, acFetched(), acBehave({ answerMode: "refuse422" }, "answers now get 422 invalid_answer"),
+      H("Answer the card (tap **Monday**)."), acFetched("Bridge Lab: after the 422 the super app fetched the feed again"),
+      Q("Is the card back in **Needs you**, unanswered (as Bridge Lab's feed says), with no endless retry?"), acNormal()],
+  });
+  t("AC29", G.AC, "Report a card", {
+    goal: "The card's ⋯ menu has Report: the phone sends Adera the card as shown and a reason (POST /api/v1/activity-reports); staff see it in a queue with a one-click kill.",
+    spec: ACS.kill, mustDo: "Add Report to each card's ⋯ menu: POST /api/v1/activity-reports {appId, cardId, reason, note?, card} and confirm to the user.",
+    steps: [acMake("sample_info", "an info card"), openTab, H("On the card open **⋯** -> **Report**, choose **Misleading**, add a note, send."),
+      Q("Did the super app confirm the report?"), Q("Staff: does the backoffice's activity report queue show it with the card's JSON, Bridge Lab and the reason?")],
   });
 
   return { tests: T, groups: Object.values(G), SPEC };

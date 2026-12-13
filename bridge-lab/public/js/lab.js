@@ -147,7 +147,11 @@
     // ---- backend
     lab.api = async function (method, path, body) {
       try {
-        const res = await fetchImpl(path, { method, headers: { "Content-Type": "application/json", "X-Lab-Session": sessionId }, body: body === undefined ? undefined : JSON.stringify(body) });
+        const headers = { "Content-Type": "application/json", "X-Lab-Session": sessionId };
+        let op = null;
+        try { op = env.storage && env.storage.getItem("bridgeLab.operatorToken"); } catch { op = null; }
+        if (op) headers["X-Operator-Token"] = op; // entered once on the activities composer (same origin); the AC tests create cards with it
+        const res = await fetchImpl(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
         const text = await res.text();
         let data;
         try { data = text ? JSON.parse(text) : null; } catch { data = { _raw: text.slice(0, 300) }; }
@@ -200,7 +204,8 @@
     lab.raw = (msg, timeoutMs, matchId) => monitor.rawSend(msg, timeoutMs, matchId);
     lab.capabilities = () => (lab.config.capabilities || []).map((c) => c.key);
     lab.capability = (key) => (lab.config.capabilities || []).find((c) => c.key === key) || { key, label: "?", purpose: "?" };
-    lab.specUrl = (ref) => (lab.config.docsUrl || "/docs") + "/" + ref;
+    // docs/guides pages, or a design page in docs/src ("../src/17-activities.html#...")
+    lab.specUrl = (ref) => (ref.indexOf("../src/") === 0 ? (lab.config.docsSrcUrl || "/docs-src") + "/" + ref.slice(7) : (lab.config.docsUrl || "/docs") + "/" + ref);
 
     // ---- results
     lab.results = () => store.read("results") || {};

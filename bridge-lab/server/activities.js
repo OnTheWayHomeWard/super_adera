@@ -72,6 +72,7 @@ function createActivities({ store, jwks, cfg, log, SHARED, readBody }) {
     const t = await checkTicket(req);
     const key = t.valid ? t.alias : SHARED;
     const meta = { ifNoneMatch: req.headers["if-none-match"] || null, acceptLanguage: req.headers["accept-language"] || null, userAgent: req.headers["user-agent"] || null };
+    if (req.headers["x-lab-selftest"]) meta.selftest = true; // Bridge Lab calling itself with broken tickets (test AC02)
     if (!t.valid) {
       const rec = record({ kind: "feed", alias: null, status: 401, ms: Date.now() - started, ticket: ticketLog(t), ...meta });
       log.add(key, "activity", `feed GET -> 401 bad ticket: ${t.reason}`, { request: { method: "GET", path: url.pathname + url.search, ...meta }, status: 401, ticket: rec.ticket });

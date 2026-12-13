@@ -154,7 +154,7 @@ test("suggestion and report: a notdev step puts the test in 'what the super app 
   lab.saveResult("B01", { status: "notdev", note: "nothing injected" });
   const r = lab.report();
   assert.equal(r.counts.notdev, 1);
-  assert.equal(r.counts.total, 116);
+  assert.equal(r.counts.total, 145);
   assert.ok(r.superAppTodo.find((x) => x.id === "B01" && x.mustDo[0].includes("Inject window.adera")));
   const md = lab.reportMarkdown();
   assert.match(md, /## What the super app still needs to build/);
@@ -164,10 +164,10 @@ test("suggestion and report: a notdev step puts the test in 'what the super app 
 });
 
 // ------------------------------------------------------------------------------------------ the test list itself
-test("116 tests, unique ids, every auto step runnable, every test has a spec link", () => {
+test("145 tests, unique ids, every auto step runnable, every test has a spec link", () => {
   const ids = LabTests.tests.map((t) => t.id);
-  assert.equal(ids.length, 116);
-  assert.equal(new Set(ids).size, 116);
+  assert.equal(ids.length, 145);
+  assert.equal(new Set(ids).size, 145);
   for (const t of LabTests.tests) {
     assert.ok(t.spec, t.id + " spec");
     assert.ok(t.steps.length, t.id + " steps");
@@ -176,7 +176,7 @@ test("116 tests, unique ids, every auto step runnable, every test has a spec lin
 });
 test("the README lists exactly the same tests", () => {
   const readme = fs.readFileSync(new URL("../README.md", import.meta.url), "utf8");
-  const listed = [...readme.matchAll(/^\| ((?:L|B|P|S|LO|PR|N|C|D|SA|E|O|BN)\d\d) \|/gm)].map((m) => m[1]);
+  const listed = [...readme.matchAll(/^\| ((?:L|B|P|S|LO|PR|N|C|D|SA|E|O|BN|AC)\d\d) \|/gm)].map((m) => m[1]);
   assert.deepEqual(listed.sort(), LabTests.tests.map((t) => t.id).sort());
 });
 test("every spec link points at an existing page and anchor in docs/guides", () => {

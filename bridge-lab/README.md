@@ -256,7 +256,7 @@ Callbacks carry no shared secret: they are verified with Adera's public key from
 
 ## The full test list
 
-116 tests in 13 groups. "Human" = a person must act in the super app or the backoffice; "auto" = Bridge Lab
+145 tests in 14 groups. "Human" = a person must act in the super app or the backoffice; "auto" = Bridge Lab
 checks it; "not specified" = the docs imply super-app behaviour that has no contract yet: the test records what
 happens and says what the super app should do.
 
@@ -432,3 +432,41 @@ the super app should do for that action type. Images go through the backend's `/
 | BN10 | A NONE banner is not tappable | human |
 | BN11 | Banners of a paused mini app disappear | human (staff) + auto |
 | BN12 | Images load without mixed content (proxy serves real images, refuses others; links under the storage prefix) | auto |
+
+### Activities (29)
+Bridge Lab's backend is the mini app's activity feed and answer endpoint (see [Activities](#activities)). Most tests create
+their cards through the composer's API (on a laptop's `localhost` nothing is needed; elsewhere enter the operator token once on
+`/activities.html` in the same browser), send you to the super app's **Activity** tab, then read what the super app did with
+your feed and answers. Spec: `docs/src/17-activities.html`.
+
+| Id | Test | Kind |
+|---|---|---|
+| AC01 | The super app fetches Bridge Lab's feed with an activity ticket | human + auto |
+| AC02 | The ticket: RS256, aud = Bridge Lab, scope activity, 10 minutes, limits | auto + human |
+| AC03 | Bridge Lab's feed refuses bad tickets (self-test) | auto |
+| AC04 | info card: title, body, image and a button that opens Bridge Lab | human + auto |
+| AC05 | yes_no card: two buttons, answer `{"value"}` | human + auto |
+| AC06 | choice card: 2 to 6 buttons | human + auto |
+| AC07 | dropdown card: list, placeholder, submit label | human + auto |
+| AC08 | multi_choice card: choose 1 to 3 | human + auto |
+| AC09 | rating card: stars and a comment | human + auto |
+| AC10 | text card: free text, max length | human + auto |
+| AC11 | status card: steps, moved by the partner | human + auto |
+| AC12 | An answered card leaves "Needs you" at once and stays out | human + auto |
+| AC13 | Cached cards show at once while the feed refreshes (feed delay 5 s) | human + auto |
+| AC14 | A slow (8 s) or failing (503) feed does not block the tab | human + auto |
+| AC15 | ETag and max-age: the phone asks little (If-None-Match, 304) | human + auto |
+| AC16 | Unapproved types are hidden (`pay`, and a type staff unticked) | human (staff) + auto |
+| AC17 | Expiry longer than maxHours is hidden | human + auto |
+| AC18 | Cards bigger than maxCardBytes are hidden | human + auto |
+| AC19 | Cards with invalid fields are hidden; text is never HTML | human + auto |
+| AC20 | At most maxCards cards per app | human + auto |
+| AC21 | Expired cards disappear without a new fetch | human + auto |
+| AC22 | A closed activity disappears at the next fetch | human + auto |
+| AC23 | The app's kill switch removes its cards | human (staff) + auto |
+| AC24 | The global kill switch empties the tab | human (SUPER_ADMIN) |
+| AC25 | Consent off removes the cards | human + auto |
+| AC26 | Per-user variants: two users see different options | human (two users) + auto |
+| AC27 | An answer that fails is retried with the same answerId | human + auto |
+| AC28 | The partner refuses an answer (409, 410, 422) | human + auto |
+| AC29 | Report a card | human (staff) |
