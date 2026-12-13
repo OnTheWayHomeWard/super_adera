@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Bridge Lab - Activities composer</title>
+<link rel="stylesheet" href="/app.css">
+<style>
+  main { max-width: 980px; }
+  .box { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 10px 0; background: var(--bg); }
+  .box > h2 { margin-top: 2px; }
+  label { display: block; font-size: 13px; color: var(--soft); margin: 8px 0 2px; }
+  label.inline { display: inline-flex; gap: 6px; align-items: center; color: var(--fg); font-size: 14px; margin: 4px 12px 4px 0; }
+  input[type=text], input[type=number], input[type=password], input[type=url], select, textarea { font: inherit; width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--fg); }
+  textarea { min-height: 70px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 10px; }
+  @media (max-width: 640px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+  .row button { min-height: 34px; padding: 6px 10px; }
+  .problems { margin: 6px 0; padding: 6px 9px; border-radius: 7px; background: var(--badbg); color: var(--bad); font-size: 13px; }
+  .fine { margin: 6px 0; padding: 6px 9px; border-radius: 7px; background: var(--okbg); color: var(--ok); font-size: 13px; }
+  .expect { margin: 4px 0; padding: 6px 9px; border-radius: 7px; background: var(--warnbg); font-size: 13px; }
+  .act { border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; margin: 8px 0; }
+  .act.closed, .act.expired { opacity: .6; }
+  .act h3 { margin: 0; font-size: 15px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; border-bottom: 1px solid var(--line); padding: 4px 6px; vertical-align: top; }
+  td code { font-size: 12px; }
+  .breaker { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: start; border-bottom: 1px dashed var(--line); padding: 6px 0; }
+  .breaker button { min-height: 34px; padding: 6px 10px; white-space: nowrap; }
+  .variant { border-left: 3px solid var(--accent); padding-left: 8px; margin: 8px 0; }
+  .call { font-size: 13px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+  #auth[hidden], .hide { display: none; }
+  .pill.warn { color: var(--warn); border-color: var(--warn); background: var(--warnbg); }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="row1"><a class="brand" href="/activities.html">Bridge Lab &middot; Activities</a><nav><a href="/?entry=1">Tests</a><a href="#new">New</a><a href="#breakers">Rule breakers</a><a href="#list">Activities</a></nav></div>
+  <div id="status" class="counts"></div>
+</header>
+<main>
+  <section id="auth" class="box" hidden>
+    <h2>Operator token</h2>
+    <p id="auth-msg" class="soft"></p>
+    <div class="row"><input id="token" type="password" placeholder="BRIDGE_LAB_OPERATOR_TOKEN" autocomplete="off" style="max-width: 360px"><button id="token-save" class="run">Use token</button></div>
+    <p class="soft">The token is kept in this browser only (localStorage). Test steps of the AC group running in the same browser use it too.</p>
+  </section>
+
+  <section class="box">
+    <h2>Endpoints and limits</h2>
+    <div id="endpoints" class="soft"></div>
+    <h2>Test behaviour</h2>
+    <p class="soft">Changes how the feed and answer endpoints behave for every user, to test the super app's slow-feed, offline and refusal handling. Put it back to normal afterwards.</p>
+    <div class="grid3">
+      <div><label for="b-delay">Feed delay (ms, 0 to 20000)</label><input id="b-delay" type="number" min="0" max="20000" step="100"></div>
+      <div><label for="b-feedmode">Feed answers</label><select id="b-feedmode"><option value="normal">normal</option><option value="error500">500 error</option><option value="error503">503 error</option></select></div>
+      <div><label for="b-maxage">Cache-Control max-age (s; empty = default)</label><input id="b-maxage" type="number" min="0" max="86400"></div>
+      <div><label for="b-answermode">Answers</label><select id="b-answermode"><option value="normal">normal (checked and stored)</option><option value="error503">503 (the phone must retry with the same answerId)</option><option value="error500">500</option><option value="refuse409">409 already_answered</option><option value="refuse410">410 expired</option><option value="refuse422">422 invalid_answer</option></select></div>
+      <div><label for="b-answerdelay">Answer delay (ms)</label><input id="b-answerdelay" type="number" min="0" max="20000" step="100"></div>
+      <div><label>&nbsp;</label><div class="row"><button id="b-save" class="run">Save behaviour</button><button id="b-reset">Back to normal</button></div></div>
+    </div>
+    <p class="soft">One feed call can also be slowed with <code>?delay=ms</code> on the feed URL.</p>
+  </section>
+
+  <section class="box" id="samples-box">
+    <h2>Samples (one click)</h2>
+    <p class="soft">One good card of each type, for all users (per-user: for the users Bridge Lab has seen). The super app must show and answer them.</p>
+    <div id="samples"></div>
+  </section>
+
+  <section class="box" id="new">
+    <h2>New activity</h2>
+    <div class="grid3">
+      <div><label for="f-type">Type</label><select id="f-type"></select></div>
+      <div><label for="f-id">Id (empty: generated)</label><input id="f-id" type="text" maxlength="64" placeholder="lab-yes_no-..."></div>
+      <div><label for="f-hours">Expires in hours</label><input id="f-hours" type="number" step="0.01" value="6"></div>
+    </div>
+    <div class="row"><button id="f-example">Fill an example for this type</button></div>
+    <div class="grid2">
+      <div><label for="f-title-en">Title (English, at most 80)</label><input id="f-title-en" type="text"></div>
+      <div><label for="f-title-am">Title (Amharic)</label><input id="f-title-am" type="text"></div>
+      <div><label for="f-body-en">Body (English, at most 500)</label><textarea id="f-body-en"></textarea></div>
+      <div><label for="f-body-am">Body (Amharic)</label><textarea id="f-body-am"></textarea></div>
+    </div>
+    <label for="f-image">Image (https URL, optional)</label><input id="f-image" type="url" placeholder="https://...">
+    <div id="t-options" class="t">
+      <label for="f-options">Options: one per line, <code>value | English | Amharic</code></label>
+      <textarea id="f-options"></textarea>
+    </div>
+    <div id="t-dropdown" class="t grid2">
+      <div><label for="f-placeholder">Placeholder (English)</label><input id="f-placeholder" type="text"></div>
+      <div><label for="f-submit">Submit label (English)</label><input id="f-submit" type="text"></div>
+    </div>
+    <div id="t-multi" class="t grid2">
+      <div><label for="f-min">min</label><input id="f-min" type="number" min="1" value="1"></div>
+      <div><label for="f-max">max</label><input id="f-max" type="number" min="1" value="2"></div>
+    </div>
+    <div id="t-rating" class="t grid3">
+      <div><label for="f-stars">Stars (3 to 5)</label><input id="f-stars" type="number" min="3" max="5" value="5"></div>
+      <div><label class="inline"><input id="f-comment" type="checkbox" checked> Comment box</label><label for="f-comment-ph">Comment placeholder</label><input id="f-comment-ph" type="text"></div>
+      <div><label for="f-comment-max">Comment max length (1 to 500)</label><input id="f-comment-max" type="number" min="1" max="500" value="200"></div>
+    </div>
+    <div id="t-text" class="t grid2">
+      <div><label for="f-text-ph">Placeholder (English)</label><input id="f-text-ph" type="text"></div>
+      <div><label for="f-maxlen">Max length (1 to 500)</label><input id="f-maxlen" type="number" min="1" max="500" value="140"></div>
+    </div>
+    <div id="t-status" class="t grid2">
+      <div><label for="f-steps">Steps: one per line, <code>English | Amharic</code> (2 to 8)</label><textarea id="f-steps"></textarea></div>
+      <div><label for="f-current">Current step (0 = first)</label><input id="f-current" type="number" min="0" value="0"></div>
+    </div>
+    <div id="t-button" class="t grid2">
+      <div><label for="f-btn-label">Button label (empty: no button)</label><input id="f-btn-label" type="text"></div>
+      <div><label for="f-btn-path">Button path (opens Bridge Lab there; starts with /)</label><input id="f-btn-path" type="text" value="/deeplink/activity"></div>
+    </div>
+
+    <h2>Audience</h2>
+    <div class="row">
+      <label class="inline"><input type="radio" name="aud" value="all" checked> All users</label>
+      <label class="inline"><input type="radio" name="aud" value="list"> Only these users</label>
+      <label class="inline"><input type="radio" name="aud" value="variants"> Per-user variants</label>
+    </div>
+    <div id="aud-pick">
+      <p class="soft">Users Bridge Lab has seen (launch tokens and activity tickets). Add another alias by hand if needed.</p>
+      <div id="aliases"></div>
+      <div class="row"><input id="alias-add" type="text" placeholder="u_p_..." style="max-width: 360px"><button id="alias-add-btn">Add</button></div>
+    </div>
+    <div id="variants-box">
+      <label class="inline"><input id="others-base" type="checkbox"> Users not listed get the base card above</label>
+      <p class="soft">Each checked user gets their own options (same line format) and title. Empty fields keep the base card's.</p>
+      <div id="variants"></div>
+    </div>
+
+    <h2>Check and create</h2>
+    <div id="f-check"></div>
+    <details><summary>Card JSON (as the feed will serve it)</summary><pre id="f-json"></pre></details>
+    <div class="row">
+      <button id="f-create" class="run">Create activity</button>
+      <label class="inline"><input id="f-allow" type="checkbox"> Create even with problems (it becomes a rule breaker)</label>
+    </div>
+    <div id="f-result"></div>
+  </section>
+
+  <section class="box" id="breakers">
+    <h2>Rule breakers</h2>
+    <p class="soft">Cards the super app must refuse. Each says what the super app should do. Close or delete them after the test.</p>
+    <div class="row"><label for="br-count" style="margin:0">Number of cards for "too many cards"</label><input id="br-count" type="number" min="2" max="15" value="7" style="max-width: 90px"></div>
+    <div id="breaker-list"></div>
+  </section>
+
+  <section class="box" id="list">
+    <h2>Activities <span id="count" class="soft"></span></h2>
+    <div class="row">
+      <label class="inline"><input id="show-closed" type="checkbox" checked> show closed and expired</label>
+      <input id="preview-alias" type="text" placeholder="u_p_... (preview a user's feed)" style="max-width: 300px"><button id="preview-btn">Preview feed</button>
+    </div>
+    <div id="preview"></div>
+    <div id="acts"></div>
+  </section>
+
+  <section class="box">
+    <h2>Feed and answer calls (latest first)</h2>
+    <div id="calls"></div>
+  </section>
+</main>
+<div id="toast" hidden></div>
+<script src="/js/activity-cards.js"></script>
+<script src="/js/activity-presets.js"></script>
+<script src="/js/composer.js"></script>
+</body>
+</html>

@@ -11,6 +11,7 @@ const { verifyLaunchToken, tamperedVariants } = require("./launch");
 const { createPartner, mask } = require("./partner");
 const { ActivityStore } = require("./activity-store");
 const { createActivities } = require("./activities");
+const { createActivityAdmin } = require("./activity-admin");
 
 // ------------------------------------------------------------------------------------------------ configuration
 const ROOT = path.resolve(__dirname, "..");
@@ -51,6 +52,8 @@ const CFG = {
   answerPath: env.ACTIVITY_ANSWER_PATH || "/adera/activity-answers",
   feedMaxAge: Number(env.ACTIVITY_FEED_MAX_AGE ?? 60), // Cache-Control max-age of the feed, seconds (the composer can change it)
   dataFile: env.BRIDGE_LAB_DATA_FILE || path.join(ROOT, ".local", "data", "activities.json"),
+  // the composer (public/activities.html) and its API: this token, or (unset) localhost only
+  operatorToken: env.BRIDGE_LAB_OPERATOR_TOKEN || "",
 };
 let privateKeyPem = null;
 if (CFG.privateKeyFile) {
@@ -62,6 +65,7 @@ const jwks = createJwks(CFG.base);
 const partner = createPartner({ base: CFG.base, keyId: CFG.keyId, privateKeyPem, jwks });
 const activityStore = new ActivityStore(CFG.dataFile);
 const activities = createActivities({ store: activityStore, jwks, cfg: CFG, log, SHARED, readBody });
+const activityAdmin = createActivityAdmin({ store: activityStore, activities, cfg: CFG, log, readJson, send });
 const seenJti = new Map();
 const sessions = new Map(); // labSession -> { key, alias, claims, at }
 const callbacks = []; // { seq, key, event, alias, verified, idempotencyKey, duplicate, body, headers, at }
@@ -149,6 +153,7 @@ function publicConfig(req) {
     allowedOrigins: fileConfig.allowedOrigins || [CFG.publicUrl, CFG.altUrl], callbackUrl: fileConfig.callbackUrl || null,
     capabilities: fileConfig.capabilities || [], templates: fileConfig.templates || {}, grafanaUrl: CFG.grafanaUrl, docsUrl: CFG.docsUrl,
     storagePrefixes: CFG.storagePrefixes, placements: PLACEMENTS, categories: CATEGORIES,
+    activities: { feedUrl: CFG.publicUrl + CFG.feedPath, answerUrl: CFG.publicUrl + CFG.answerPath, composer: "/activities.html", operatorToken: !!CFG.operatorToken },
     servedFrom: (req.headers["x-forwarded-proto"] || "http") + "://" + req.headers.host,
   };
 }
@@ -255,6 +260,7 @@ async function api(req, res, url) {
   const s = session(req, url);
 
   if (p === "/api/config" && req.method === "GET") return send(res, 200, publicConfig(req));
+  if (await activityAdmin.route(req, res, url, s)) return;
 
   if (p === "/api/banners" && req.method === "GET") return send(res, 200, await bannerList(s, url));
 
