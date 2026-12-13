@@ -135,7 +135,11 @@ public class StripeSdkGateway implements StripeGateway {
 		catch (StripeException e) {
 			boolean serverSide = e.getStatusCode() != null && e.getStatusCode() >= 500;
 			String code = e.getStripeError() != null && e.getStripeError().getCode() != null ? e.getStripeError().getCode() : e.getCode();
-			throw new StripeFailure(code, "stripe refused (" + e.getStatusCode() + " " + code + ")", serverSide, e);
+			String message = e.getStripeError() != null ? e.getStripeError().getMessage() : null;
+			if (code == null && message != null && message.contains("signed up for Connect")) {
+				code = "connect_not_enabled"; // the platform account has not activated Stripe Connect yet (dashboard -> Connect)
+			}
+			throw new StripeFailure(code, "stripe refused (" + e.getStatusCode() + " " + code + "): " + message, serverSide, e);
 		}
 	}
 

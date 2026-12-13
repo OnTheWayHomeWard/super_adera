@@ -39,7 +39,9 @@ accounts per (app, currency): `APP_PENDING`, `APP_AVAILABLE`, `APP_RESERVED`, `A
 | rejected / cancelled / Stripe transfer failed | D reserved · C available |
 | paid (Stripe transfer, or staff mark-paid for ETB) | D reserved · C paid out |
 
-`GET /admin/api/v1/money/ledger-check` recomputes every balance from the entries.
+`GET /admin/api/v1/money/ledger-check` recomputes every balance from the entries. Removing a throw-away test app from the dev stack
+(tests/e2e/payments.py does) needs `SET adera.ledger_purge = 'on'` in that session, and afterwards the shared per-currency accounts
+(clearing, fees) must be recomputed from their entries (the script's `RECOMPUTE_SYSTEM`). Never on real data.
 
 ## Statuses
 
