@@ -16,7 +16,7 @@ else
   trap '(cd "$repo" && python3 -I tests/e2e/tempstaff.py remove "$email")' EXIT
 fi
 docker run --rm --network host --ipc=host \
-  -e STAFF_EMAIL="$email" -e ROLE="${ROLE:-SUPER_ADMIN}" -e SCRIPT="${SCRIPT:-walkthrough.mjs}" -e GATEWAY_URL="${GATEWAY_URL:-http://127.0.0.1:9080}" \
+  -e STAFF_EMAIL="$email" -e ROLE="${ROLE:-SUPER_ADMIN}" -e SCRIPT="${SCRIPT:-walkthrough.mjs}" -e DECIDE="${DECIDE:-1}" -e GATEWAY_URL="${GATEWAY_URL:-http://127.0.0.1:9080}" \
   -v "$here":/work -v "$repo/tests/e2e":/e2e:ro \
   mcr.microsoft.com/playwright:v1.63.0-noble \
   bash -c 'mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1.63.0 >/dev/null && cp /work/${SCRIPT:-walkthrough.mjs} /tmp/pw/ && node ${SCRIPT:-walkthrough.mjs}'
