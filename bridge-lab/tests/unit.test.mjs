@@ -286,3 +286,225 @@ test("banner field checks and tap advice per action type", () => {
   assert.match(BNR.advice({ ...base, actionType: "EXTERNAL", target: "https://x" }).steps.join(), /browser/);
   assert.match(BNR.advice({ ...base, actionType: "NONE", target: null }).steps.join(), /not tappable/);
 });
+
+// ------------------------------------------------------------------------------------------ activities
+const ACards = require("../public/js/activity-cards.js");
+const APresets = require("../public/js/activity-presets.js");
+const { verifyActivityTicket } = require("../server/ticket.js");
+const { ActivityStore } = require("../server/activity-store.js");
+const { createActivities } = require("../server/activities.js");
+const { operatorCheck } = require("../server/activity-admin.js");
+const LIM = { types: ACards.TYPES, maxCards: 5, maxHours: 24, maxCardBytes: 4096 };
+const inH = (h) => new Date(Date.now() + h * 3600000).toISOString();
+const yesNo = (more) => Object.assign({ id: "q1", type: "yes_no", version: 1, title: { en: "Coming?", am: "ይመጣሉ?" }, options: [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }], expiresAt: inH(2), answer: null }, more || {});
+const reasons = (card, lim) => ACards.validateCard(card, lim || LIM).map((p) => p.reason);
+
+test("activities: every sample is a valid card (variants too); every rule breaker is refused for its reason", () => {
+  const now = Date.now();
+  const lim = { ...LIM, types: ACards.TYPES.filter((t) => t !== "rating") };
+  for (const [key, p] of Object.entries(APresets.SAMPLES)) {
+    const b = p.build(now, { aliases: ["u_p_a", "u_p_b", "u_p_c"] });
+    assert.deepEqual(reasons({ id: "x", ...b.card }), [], key);
+    for (const [alias, v] of Object.entries(b.variants || {})) assert.deepEqual(reasons({ id: "x", ...b.card, ...v }), [], key + " " + alias);
+  }
+  for (const [key, p] of Object.entries(APresets.BREAKERS)) {
+    const list = [].concat(p.build(now, { lim, count: 7 }));
+    const cards = list.map((x, i) => ({ id: "c" + i, version: 1, ...x.card }));
+    const out = ACards.checkFeed(cards, key === "break_unticked_type" ? lim : LIM, now);
+    if (p.reason === "html") { assert.equal(out.shown.length, 1, key); continue; }
+    assert.ok(out.dropped.length >= 1 && out.dropped.every((d) => d.reason === p.reason), key + ": " + JSON.stringify(out.dropped.map((d) => d.reason)));
+  }
+});
+test("activities: the card checker names type, expiry, size and field problems", () => {
+  assert.deepEqual(reasons(yesNo()), []);
+  assert.deepEqual(reasons(yesNo({ type: "pay" })).slice(0, 1), ["type_not_allowed"]);
+  assert.deepEqual(reasons(yesNo(), { ...LIM, types: ["info"] }), ["type_not_allowed"]);
+  assert.deepEqual(reasons(yesNo({ expiresAt: inH(25) })), ["expiry_too_long"]);
+  assert.deepEqual(reasons(yesNo({ expiresAt: inH(23.9) })), []);
+  assert.deepEqual(reasons(yesNo({ expiresAt: inH(-0.1) })), ["expired"]);
+  assert.deepEqual(reasons(yesNo({ padding: "x".repeat(5000) })), ["too_large"]);
+  assert.deepEqual(reasons(yesNo({ title: "x".repeat(81) })), ["invalid_card"]);
+  assert.deepEqual(reasons(yesNo({ title: "ሀ".repeat(80) })), [], "Amharic letters count as one character each");
+  assert.deepEqual(reasons(yesNo({ options: [{ value: "a", label: "A" }] })), ["invalid_card"]);
+  assert.deepEqual(reasons(yesNo({ options: [{ value: "a", label: "A" }, { value: "a", label: "B" }] })), ["invalid_card"]);
+  assert.deepEqual(reasons(yesNo({ id: "bad id" })), ["invalid_card"]);
+  assert.deepEqual(reasons(yesNo({ image: "http://x.example/a.jpg" })), ["invalid_card"]);
+  assert.deepEqual(reasons({ id: "i", type: "info", title: "T", expiresAt: inH(1), button: { label: "Go", path: "https://evil.example" } }), ["invalid_card"]);
+  assert.deepEqual(reasons({ id: "i", type: "info", title: "T", expiresAt: inH(1), button: { label: "Go", path: "/x?y=1" } }), []);
+  assert.ok(reasons({ id: "m", type: "multi_choice", title: "T", expiresAt: inH(1), min: 3, max: 2, options: [{ value: "a", label: "A" }, { value: "b", label: "B" }, { value: "c", label: "C" }] }).includes("invalid_card"));
+  assert.deepEqual(reasons({ id: "s", type: "status", title: "T", expiresAt: inH(1), steps: [{ label: "a" }, { label: "b" }], current: 2 }), ["invalid_card"]);
+  assert.deepEqual(reasons({ id: "r", type: "rating", title: "T", expiresAt: inH(1), stars: 6 }), ["invalid_card"]);
+  assert.deepEqual(reasons({ id: "t", type: "text", title: "T", expiresAt: inH(1), maxLength: 501 }), ["invalid_card"]);
+  const feed = ACards.checkFeed([1, 2, 3, 4, 5, 6, 7].map((i) => yesNo({ id: "c" + i })).concat([yesNo({ id: "c1" })]), LIM);
+  assert.deepEqual(feed.shown.map((c) => c.id), ["c1", "c2", "c3", "c4", "c5"]);
+  assert.deepEqual(feed.dropped.map((d) => d.reason), ["over_max_cards", "over_max_cards", "invalid_card"]);
+});
+test("activities: audience and per-user variants", () => {
+  const a = { id: "pick", version: 3, card: { type: "dropdown", title: "Pick", options: [{ value: "a", label: "A" }, { value: "b", label: "B" }], expiresAt: inH(1) },
+    audience: { kind: "variants", aliases: ["u_p_1", "u_p_2"], othersGetBase: false }, variants: { u_p_1: { options: [{ value: "x", label: "X" }, { value: "y", label: "Y" }] }, u_p_2: { title: "Yours" } } };
+  assert.deepEqual(ACards.resolveCard(a, "u_p_1").options.map((o) => o.value), ["x", "y"]);
+  assert.equal(ACards.resolveCard(a, "u_p_1").id, "pick");
+  assert.equal(ACards.resolveCard(a, "u_p_1").version, 3);
+  assert.equal(ACards.resolveCard(a, "u_p_2").title, "Yours");
+  assert.deepEqual(ACards.resolveCard(a, "u_p_2").options.map((o) => o.value), ["a", "b"]);
+  assert.equal(ACards.resolveCard(a, "u_p_3"), null);
+  assert.equal(ACards.resolveCard({ ...a, audience: { ...a.audience, othersGetBase: true } }, "u_p_3").title, "Pick");
+  assert.equal(ACards.resolveCard({ ...a, audience: { kind: "list", aliases: ["u_p_9"] } }, "u_p_1"), null);
+  assert.ok(ACards.resolveCard({ ...a, audience: { kind: "all" } }, "anyone"));
+  assert.equal(ACards.resolveCard({ ...a, closedAt: "2026-01-01T00:00:00Z" }, "u_p_1"), null);
+});
+test("activities: answers are checked against what THIS user was offered", () => {
+  const dd = { type: "dropdown", options: [{ value: "x", label: { en: "X", am: "ኤክስ" } }, { value: "y", label: "Y" }] };
+  assert.equal(ACards.validateAnswer(dd, { value: "x" }), null);
+  assert.match(ACards.validateAnswer(dd, { value: "a" }), /not offered/);
+  assert.match(ACards.validateAnswer(dd, { value: "x", extra: 1 }), /unexpected/);
+  const mc = { type: "multi_choice", min: 1, max: 2, options: ["a", "b", "c"].map((v) => ({ value: v, label: v })) };
+  assert.equal(ACards.validateAnswer(mc, { values: ["a", "b"] }), null);
+  assert.match(ACards.validateAnswer(mc, { values: ["a", "b", "c"] }), /choose 1 to 2/);
+  assert.match(ACards.validateAnswer(mc, { values: ["a", "a"] }), /twice/);
+  assert.match(ACards.validateAnswer(mc, { values: [] }), /choose/);
+  const rt = { type: "rating", stars: 4, comment: { enabled: true, maxLength: 5 } };
+  assert.equal(ACards.validateAnswer(rt, { stars: 4, comment: "ok" }), null);
+  assert.match(ACards.validateAnswer(rt, { stars: 5 }), /1 to 4/);
+  assert.match(ACards.validateAnswer(rt, { stars: 3, comment: "too long" }), /longer/);
+  assert.match(ACards.validateAnswer({ type: "rating" }, { stars: 3, comment: "hi" }), /no comment/);
+  assert.equal(ACards.validateAnswer({ type: "text", maxLength: 3 }, { text: "abc" }), null);
+  assert.match(ACards.validateAnswer({ type: "text", maxLength: 3 }, { text: "abcd" }), /longer/);
+  assert.match(ACards.validateAnswer({ type: "text", maxLength: 3 }, { text: "  " }), /non-empty/);
+  assert.match(ACards.validateAnswer({ type: "info" }, { value: "x" }), /no answer/);
+  assert.match(ACards.validateAnswer({ type: "status" }, {}), /no answer/);
+  assert.deepEqual(ACards.answerFromBody({ cardId: "q", answer: { value: "x" } }), { value: "x" });
+  assert.deepEqual(ACards.answerFromBody({ cardId: "q", value: "x" }), { value: "x" }, "the design page's top-level value is accepted too");
+  assert.deepEqual(ACards.answeredText(dd, { value: "x" }), { en: "You answered: X ✓", am: "መልስዎ፦ ኤክስ ✓" });
+});
+
+function activityIssuer() {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const jwks = { key: async (k) => { if (k !== "kid-1") throw new Error("unknown key id " + k); return publicKey; }, kids: () => ["kid-1"] };
+  const enc = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  const t = Math.floor(Date.now() / 1000);
+  const base = { iss: "adera", aud: "app-1", sub: "u_p_alice", scope: "activity", lang: "am", lim: LIM, iat: t, exp: t + 600, jti: "tk1" };
+  const issue = (over, header, key) => { const h = enc({ alg: "RS256", typ: "JWT", kid: "kid-1", ...(header || {}) }); const c = enc({ ...base, ...(over || {}) }); return h + "." + c + "." + crypto.sign("sha256", Buffer.from(h + "." + c), key || privateKey).toString("base64url"); };
+  return { jwks, issue, t };
+}
+test("activities: ticket checks (RS256 via kid, iss, aud, scope, exp with 60 s skew)", async () => {
+  const { jwks, issue, t } = activityIssuer();
+  const v = (tok, o) => verifyActivityTicket(tok, { jwks, appId: "app-1", ...(o || {}) });
+  const good = await v(issue());
+  assert.equal(good.valid, true, good.reason);
+  assert.equal(good.alias, "u_p_alice");
+  assert.equal(good.lang, "am");
+  assert.deepEqual(good.lim, LIM);
+  assert.match((await v(issue({ scope: undefined, scopes: ["user.basic"] }))).reason, /^scope/, "a launch token is not a ticket");
+  assert.match((await v(issue({ aud: "other" }))).reason, /^aud/);
+  assert.match((await v(issue({ iss: "evil" }))).reason, /^iss/);
+  assert.equal((await v(issue({ exp: t - 30 }))).valid, true, "30 s late is within the skew");
+  assert.match((await v(issue({ exp: t - 61 }))).reason, /^exp/);
+  assert.match((await v(issue({ sub: "123" }))).reason, /^sub/);
+  assert.match((await v(issue({}, { kid: "nope" }))).reason, /^kid/);
+  assert.match((await v(issue({}, { alg: "HS256" }))).reason, /^alg/);
+  assert.match((await v(issue({}, {}, crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey))).reason, /^signature/);
+  assert.match((await v(null)).reason, /^present/);
+  assert.match((await v("garbage")).reason, /^format/);
+  assert.match((await v(issue(), { issuer: "https://api.adera.et" })).reason, /^iss/, "the issuer is configurable");
+});
+test("activities: the store survives a restart (atomic file) and keeps working in memory when it cannot write", () => {
+  const dir = fs.mkdtempSync(require("node:os").tmpdir() + "/bl-store-");
+  const file = dir + "/sub/activities.json";
+  const s1 = new ActivityStore(file, { delayMs: 0 });
+  s1.add({ id: "a1", version: 1, card: { type: "info" } });
+  s1.addAnswer({ activityId: "a1", alias: "u_p_1", answerId: "x1", answer: {} });
+  s1.seeAlias("u_p_1", "launch token");
+  assert.equal(s1.saveNow(), true);
+  assert.deepEqual(fs.readdirSync(dir + "/sub"), ["activities.json"], "no temporary file left");
+  const s2 = new ActivityStore(file);
+  assert.equal(s2.get("a1").id, "a1");
+  assert.equal(s2.answerById("x1").alias, "u_p_1");
+  assert.equal(s2.aliases()[0].alias, "u_p_1");
+  assert.throws(() => s2.add({ id: "a1" }), /exists/);
+  s2.remove("a1");
+  assert.equal(s2.answerById("x1"), null, "deleting an activity deletes its answers");
+  fs.writeFileSync(dir + "/blocker", "");
+  const s3 = new ActivityStore(dir + "/blocker/activities.json", { delayMs: 0 });
+  const warn = console.warn; console.warn = () => {};
+  try { s3.add({ id: "m" }); assert.equal(s3.saveNow(), false); } finally { console.warn = warn; }
+  assert.equal(s3.status().persisted, false);
+  assert.equal(s3.get("m").id, "m");
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+test("activities: operator check (token, or localhost without a proxy)", () => {
+  const req = (h) => ({ headers: h });
+  assert.equal(operatorCheck(req({ host: "localhost:8095" }), "").ok, true);
+  assert.equal(operatorCheck(req({ host: "127.0.0.1:8095" }), "").ok, true);
+  assert.equal(operatorCheck(req({ host: "localhost:8095", "x-forwarded-for": "1.2.3.4" }), "").ok, false);
+  assert.equal(operatorCheck(req({ host: "bridge-lab.example" }), "").ok, false);
+  assert.equal(operatorCheck(req({ host: "localhost", "x-operator-token": "s3cret" }), "s3cret").ok, true);
+  assert.equal(operatorCheck(req({ host: "x", authorization: "Bearer s3cret" }), "s3cret").ok, true);
+  assert.equal(operatorCheck(req({ host: "localhost" }), "s3cret").ok, false, "with a token set, localhost needs it too");
+  assert.equal(operatorCheck(req({ host: "x", "x-operator-token": "wrong" }), "s3cret").ok, false);
+});
+test("activities: feed and answer endpoints over HTTP (ETag/304, 401, 422, idempotent answerId, 409, 410)", async () => {
+  const http = require("node:http");
+  const { jwks, issue } = activityIssuer();
+  const dir = fs.mkdtempSync(require("node:os").tmpdir() + "/bl-http-");
+  const store = new ActivityStore(dir + "/a.json", { delayMs: 0 });
+  const logged = [];
+  const log = { add: (key, kind, title) => logged.push(key + " " + title) };
+  const readBody = (req) => new Promise((r) => { const c = []; req.on("data", (d) => c.push(d)); req.on("end", () => r(Buffer.concat(c))); });
+  const acts = createActivities({ store, jwks, cfg: { appId: "app-1", issuer: "adera", feedPath: "/adera/activities", answerPath: "/adera/activity-answers", feedMaxAge: 60 }, log, SHARED: "unmatched", readBody });
+  store.add({ id: "pick", version: 1, card: { type: "dropdown", title: "Pick", options: [{ value: "a", label: "A" }, { value: "b", label: "B" }], expiresAt: inH(2) },
+    audience: { kind: "variants", aliases: ["u_p_alice"], othersGetBase: false }, variants: { u_p_alice: { options: [{ value: "x", label: "X" }, { value: "y", label: "Y" }] } } });
+  store.add({ id: "old", version: 1, card: { type: "info", title: "Old", expiresAt: inH(-1) }, audience: { kind: "all" } });
+  store.add({ id: "brk", version: 1, card: { type: "info", title: "Old breaker", expiresAt: inH(-1) }, audience: { kind: "all" }, breaker: { key: "break_expired" } });
+  const srv = http.createServer(async (req, res) => { if (!(await acts.route(req, res, new URL(req.url, "http://x")))) { res.writeHead(404); res.end(); } });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const B = "http://127.0.0.1:" + srv.address().port;
+  const orig = console.log; console.log = () => {};
+  try {
+    const T = issue();
+    const H = { authorization: "Bearer " + T, "content-type": "application/json" };
+    let r = await fetch(B + "/adera/activities", { headers: H });
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get("cache-control"), "private, max-age=60");
+    const etag = r.headers.get("etag");
+    const body = await r.json();
+    assert.deepEqual(body.cards.map((c) => c.id), ["brk", "pick"], "expired normal cards leave the feed; rule breakers stay");
+    assert.deepEqual(body.cards[1].options.map((o) => o.value), ["x", "y"], "alice gets her own options");
+    assert.equal((await fetch(B + "/adera/activities", { headers: { ...H, "if-none-match": etag } })).status, 304);
+    assert.equal((await fetch(B + "/adera/activities", { headers: { authorization: "Bearer " + issue({ sub: "u_p_bob" }) } }).then((x) => x.json())).cards.length, 1, "bob is not in the audience");
+    assert.equal((await fetch(B + "/adera/activities", { headers: { authorization: "Bearer " + issue({ scope: "launch" }) } })).status, 401);
+    assert.equal((await fetch(B + "/adera/activities?delay=300", { headers: H }).then(async (x) => { await x.text(); return x; })).status, 200);
+    const post = (b, tok) => fetch(B + "/adera/activity-answers", { method: "POST", headers: { authorization: "Bearer " + (tok || T), "content-type": "application/json" }, body: JSON.stringify(b) }).then(async (x) => [x.status, await x.json()]);
+    let [st, out] = await post({ cardId: "pick", answer: { value: "a" }, answerId: "A1" });
+    assert.equal(st, 422, "a is someone else's option");
+    assert.equal(out.error, "invalid_answer");
+    [st, out] = await post({ cardId: "pick", version: 1, answer: { value: "y" }, answerId: "A2", answeredAt: new Date().toISOString() });
+    assert.equal(st, 200);
+    assert.deepEqual(out.card.answer, { value: "y" });
+    assert.equal(out.card.answeredText.en, "You answered: Y ✓");
+    [st, out] = await post({ cardId: "pick", answer: { value: "x" }, answerId: "A2" });
+    assert.equal(st, 200, "a repeated answerId is the same answer");
+    assert.deepEqual(out.card.answer, { value: "y" });
+    assert.equal(store.answersFor("pick").length, 1);
+    [st, out] = await post({ cardId: "pick", answer: { value: "x" }, answerId: "A3" });
+    assert.equal(st, 409);
+    assert.equal(out.error, "already_answered");
+    assert.equal((await post({ cardId: "pick", answer: { value: "a" }, answerId: "B1" }, issue({ sub: "u_p_bob" })))[0], 410, "not offered to bob");
+    assert.equal((await post({ cardId: "old", answer: {}, answerId: "A4" }))[0], 410, "expired");
+    assert.equal((await post({ cardId: "brk", answer: {}, answerId: "A5" }))[0], 410);
+    assert.equal((await post({ cardId: "pick", answer: { value: "y" }, answerId: "A6" }, issue({ aud: "other" })))[0], 401);
+    store.setBehaviour({ answerMode: "error503" });
+    assert.equal((await post({ cardId: "pick", answer: { value: "y" }, answerId: "A7" }))[0], 503);
+    store.setBehaviour({ answerMode: "normal", feedMode: "error500" });
+    assert.equal((await fetch(B + "/adera/activities", { headers: H })).status, 500);
+    r = await fetch(B + "/adera/activities", { method: "OPTIONS" });
+    assert.equal(r.status, 204);
+    assert.match(r.headers.get("access-control-allow-headers"), /If-None-Match/);
+    assert.ok(logged.some((l) => l.startsWith("u_p_alice answer POST pick -> 200")), "answers are in the user's backend log");
+    assert.ok(acts.recentCalls((c) => c.kind === "feed").length >= 5);
+  } finally {
+    console.log = orig;
+    srv.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

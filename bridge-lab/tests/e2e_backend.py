@@ -11,9 +11,12 @@
   9. the receiver refuses forged callbacks and recognises a duplicate delivery
  10. DEV synthetic users and badly signed partner calls answer as documented
  11. the backend log stream (SSE) carries the launch, partner and callback entries
+ 12. activities (when the stack has them): consent activity.post, GET /api/v1/activity-sources lists Bridge Lab with a ticket,
+     Bridge Lab's feed answers 200 with a new card and 304 on its ETag, an answer is stored, repeated idempotently, a value not
+     offered is 422, a second answer is 409; a launch token is refused as a ticket
 Run: python3 -I bridge-lab/tests/e2e_backend.py      (LAB=http://localhost:8095 by default)
-What it changes: Demo Abebe's consents for the Bridge Lab app (user.full_name, notify.inapp) and two in-app messages from Bridge Lab
-in his inbox. Nothing of the demo apps is touched."""
+What it changes: Demo Abebe's consents for the Bridge Lab app (user.full_name, notify.inapp, activity.post) and two in-app messages
+from Bridge Lab in his inbox; one closed yes_no activity (with his answer) in Bridge Lab's activity store. Nothing of the demo apps is touched."""
 import json, os, sys, time, urllib.error, urllib.request, uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -37,7 +40,10 @@ def ok(label, cond, extra=""):
 
 def lab(method, path, body=None, session=SESSION):
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(LAB + path, data=data, method=method, headers={"Content-Type": "application/json", "X-Lab-Session": session})
+    headers = {"Content-Type": "application/json", "X-Lab-Session": session}
+    if os.environ.get("BRIDGE_LAB_OPERATOR_TOKEN"):  # the composer API (activities) needs it when the server has one
+        headers["X-Operator-Token"] = os.environ["BRIDGE_LAB_OPERATOR_TOKEN"]
+    req = urllib.request.Request(LAB + path, data=data, method=method, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             raw, code = r.read(), r.status
@@ -176,6 +182,8 @@ def main():
             if {"launch", "partner", "callback"} <= kinds:
                 break
     ok("11. the SSE log stream carries launch, partner and callback entries for this user", {"launch", "partner", "callback"} <= kinds, kinds)
+    # 12. activities
+    activities_check(token, alias, tok)
     # report upload round trip
     st, r = lab("POST", "/api/report", {"markdown": "# test", "counts": {}})
     st2, md = 0, None
@@ -188,6 +196,57 @@ def main():
     passed = sum(1 for _, c in results if c)
     print(f"\n{passed}/{len(results)} checks passed")
     return passed == len(results)
+
+
+def raw(method, url, headers=None, body=None):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method, headers={"Content-Type": "application/json", **(headers or {})})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, dict(r.headers), r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, dict(e.headers), e.read()
+
+
+def activities_check(token, alias, launch_token):
+    st, src = user("GET", "/api/v1/activity-sources", token)
+    if st == 404:
+        print("SKIP 12. activities: GET /api/v1/activity-sources -> 404 (not on this stack yet)")
+        return
+    st, r = user("PUT", "/api/v1/me/apps/bridge-lab/permissions/activity.post", token, {"state": "GRANTED"})
+    ok("12. user API: switch activity.post on", st == 200, f"{st} {r}")
+    st, made = lab("POST", "/api/activities/preset", {"preset": "sample_yes_no"})
+    if not ok("    Bridge Lab composer API: a yes_no card for every user", st == 201, made):
+        return
+    card_id = made["activities"][0]["id"]
+    st, src = user("GET", "/api/v1/activity-sources", token)
+    me = next((x for x in (src.get("sources") or []) if x.get("appId") == CONFIG["appId"]), None)
+    if not ok("    activity-sources lists Bridge Lab with a ticket and its feed/answer URLs", st == 200 and me and me.get("ticket"), f"{st} {json.dumps(src)[:300]}"):
+        return
+    ok("    the URLs are Bridge Lab's", me["feedUrl"] == CONFIG.get("activityFeedUrl") and me["answerUrl"] == CONFIG.get("activityAnswerUrl"), (me["feedUrl"], me["answerUrl"]))
+    feed = LAB + "/adera/activities"  # the registered URL is as the phone sees it; this script reaches the same server here
+    answer = LAB + "/adera/activity-answers"
+    auth = {"Authorization": "Bearer " + me["ticket"]}
+    st, h, b = raw("GET", feed, auth)
+    cards = json.loads(b or b"{}").get("cards", [])
+    ok("    feed with the ticket -> 200 with the new card, ETag, Cache-Control max-age", st == 200 and any(c["id"] == card_id for c in cards) and h.get("ETag") and "max-age" in h.get("Cache-Control", ""), (st, h.get("ETag"), h.get("Cache-Control")))
+    st2, _, _ = raw("GET", feed, {**auth, "If-None-Match": h.get("ETag", "")})
+    ok("    the same ETag -> 304", st2 == 304, st2)
+    st3, _, _ = raw("GET", feed, {"Authorization": "Bearer " + launch_token})
+    ok("    a launch token is not a ticket -> 401", st3 == 401, st3)
+    body = {"cardId": card_id, "version": 1, "answer": {"value": "yes"}, "answerId": "e2e_" + uuid.uuid4().hex[:10], "answeredAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    st, _, b = raw("POST", answer, auth, {**body, "answer": {"value": "maybe"}, "answerId": "e2e_bad_" + uuid.uuid4().hex[:6]})
+    ok("    an answer that was not offered -> 422 invalid_answer", st == 422 and json.loads(b).get("error") == "invalid_answer", b[:200])
+    st, _, b = raw("POST", answer, auth, body)
+    c = json.loads(b or b"{}").get("card") or {}
+    ok("    the answer -> 200 with the card answered", st == 200 and c.get("answer") == {"value": "yes"} and c.get("answeredText"), b[:300])
+    st, _, b = raw("POST", answer, auth, body)
+    ok("    the same answerId again -> 200, the same answer (idempotent)", st == 200 and (json.loads(b).get("card") or {}).get("answer") == {"value": "yes"}, b[:200])
+    st, _, b = raw("POST", answer, auth, {**body, "answerId": "e2e_" + uuid.uuid4().hex[:10], "answer": {"value": "no"}})
+    ok("    another answerId for the same card -> 409 already_answered", st == 409, b[:200])
+    st, mine = lab("GET", "/api/activities/mine")
+    ok("    Bridge Lab recorded the feed and answer calls for this user", mine.get("alias") == alias and any(x["kind"] == "answer" for x in mine.get("calls", [])), mine.get("alias"))
+    lab("POST", f"/api/activities/{card_id}/close")
 
 
 if __name__ == "__main__":
