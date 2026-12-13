@@ -1,6 +1,7 @@
 import { Alert, Button, Checkbox, Form, Input, InputNumber, Space, Spin, Switch, Table, Tag, Typography } from "antd";
 import { useState } from "react";
 import { Link } from "react-router";
+import { KillActivitiesButton, UnkillActivitiesButton } from "../../../components/ActivityKill";
 import { applyApiError, ErrorAlert, RoleGate, Time, useCan } from "../../../components/common";
 import {
   ACTIVITY_LIMITS,
@@ -15,6 +16,7 @@ import {
   type ActivityLimitKey,
 } from "../../../lib/activities";
 import { api } from "../../../lib/client";
+import { appLabel } from "../../../lib/format";
 import { useApiQuery, useRefreshKeys } from "../../../lib/hooks";
 import { ACTIVITY_TYPES, type ActivityDrop, type ActivityGlobal, type ActivitySettings } from "../../../lib/types";
 import type { TabProps } from "./types";
@@ -52,6 +54,15 @@ export function ActivitiesTab({ detail, reload }: TabProps) {
         />
       )}
       {settings.data && <StateBanner settings={settings.data} />}
+      {settings.data && (
+        <div style={{ marginBottom: 16 }}>
+          {settings.data.killed ? (
+            <UnkillActivitiesButton appId={appId} appName={appLabel(detail.app, appId)} onDone={reload} />
+          ) : (
+            <KillActivitiesButton appId={appId} appName={appLabel(detail.app, appId)} onDone={reload} />
+          )}
+        </div>
+      )}
       {!granted && (
         <Alert
           type="warning"

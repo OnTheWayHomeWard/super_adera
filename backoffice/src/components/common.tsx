@@ -156,7 +156,7 @@ export interface ConfirmProps {
   okText?: string;
   danger?: boolean;
   /** Ask for a written reason (shown to the server and written to the audit log). */
-  reason?: { label: string; minLength: number; required: boolean };
+  reason?: { label: string; minLength: number; required: boolean; maxLength?: number };
   /** Runs when confirmed; a rejection is shown inside the dialog and keeps it open. */
   onConfirm: (reason: string) => Promise<unknown>;
   disabled?: boolean;
@@ -215,7 +215,7 @@ export function ConfirmButton(props: ConfirmProps) {
               {need.label}
               {need.required ? ` (at least ${need.minLength} characters)` : ""}
             </div>
-            <Input.TextArea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} showCount />
+            <Input.TextArea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={need.maxLength ?? 500} showCount />
           </div>
         ) : null}
         <div style={{ marginTop: 8 }}>
