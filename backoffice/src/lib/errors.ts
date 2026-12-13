@@ -80,6 +80,8 @@ function messageFor(code: string, fields: Record<string, string>, details: Recor
   }
   if (code === "apply_failed") {
     const detail = details.detail ?? details.message ?? fields.detail;
+    // partner-service: {"error":"apply_failed","fields":{"reason":"<registry's code>", "<field>": "<message>"...}} (the field lines are listed below the message)
+    if (!detail && fields.reason) return `The change could not be applied: the app's settings refused it (${fields.reason}). The request stays pending; see the details below.`;
     if (detail) return `The change could not be applied: ${typeof detail === "string" ? detail : JSON.stringify(detail)}. The request stays pending.`;
   }
   return ERROR_TEXT[code] ?? code;

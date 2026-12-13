@@ -30,6 +30,9 @@ describe("toApiError", () => {
   it("shows why approving a partner request could not apply the change", () => {
     const e = toApiError(409, JSON.stringify({ error: "apply_failed", detail: "capability pay.request needs a purpose in English" }));
     expect(describeError(e)).toBe("The change could not be applied: capability pay.request needs a purpose in English. The request stays pending.");
+    const f = toApiError(409, JSON.stringify({ error: "apply_failed", fields: { reason: "validation_failed", allowedCidrs: "0.0.0.0/0 is not allowed in PROD" } }));
+    expect(describeError(f)).toContain("(validation_failed)");
+    expect(f.fields.allowedCidrs).toBe("0.0.0.0/0 is not allowed in PROD");
     expect(describeError(toApiError(409, JSON.stringify({ error: "apply_failed" })))).toBe("The change could not be applied, so the request stays pending.");
   });
   it("explains not_ready_for_live with what is missing", () => {
