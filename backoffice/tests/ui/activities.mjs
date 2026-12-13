@@ -141,7 +141,7 @@ await step(page, "Activities page: global switch", async () => {
 await step(page, "Activity reports: filters, and a row opens to show the card", async () => {
   await page.getByRole("link", { name: "Activity reports" }).first().click();
   await page.getByRole("heading", { name: "Activity reports" }).waitFor();
-  await page.getByLabel("Status").waitFor();
+  await page.getByRole("combobox", { name: "Status" }).waitFor();
   const expand = page.getByRole("button", { name: /expand row/i }).first();
   if (await expand.count()) {
     await expand.click();
