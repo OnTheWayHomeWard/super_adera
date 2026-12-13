@@ -151,7 +151,7 @@ public class ActivitySourceService {
 				withTicket.put(k, v);
 				if (k.equals("answerUrl")) {
 					withTicket.put("ticket", ticket.token());
-					withTicket.put("ticketExpiresAt", ticket.expiresAt());
+					withTicket.put("ticketExpiresAt", ticket.expiresAt() == null ? null : ticket.expiresAt().toString());
 				}
 			});
 			sources.set(i, withTicket);
