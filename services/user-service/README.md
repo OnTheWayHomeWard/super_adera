@@ -27,6 +27,9 @@ profile ─► Postgres "users" (app_user, device)        avatar files ─► Ru
   granted by staff and allowed by the user, app opened within `ACTIVITY_SOURCE_INACTIVE_DAYS` (90; the launch endpoint records
   `last_opened_at`, at most once an hour), at most `ACTIVITY_MAX_SOURCES` (20). registry-service's settings are reused
   `ACTIVITY_SETTINGS_CACHE_SECONDS` (15).
+  `POST /api/v1/activity-reports` (a user reports a card; 20 per user per day) and `POST /api/v1/activity-drops` (counts of cards the
+  phone dropped, per app, day and reason). Staff: `GET /admin/api/v1/activity-reports`, `POST .../activity-reports/{id}/resolve`
+  (audited), `GET /admin/api/v1/apps/{id}/activity-drops?days=7`. Reports and counts are deleted after 90 days (daily job).
 
 ## Security model
 - Only the gateway can call `/api/**` and `/internal/auth/verify`: it sends `X-Gateway-Secret` (`USER_GATEWAY_SECRET`);

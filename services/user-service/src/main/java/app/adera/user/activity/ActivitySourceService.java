@@ -73,13 +73,7 @@ public class ActivitySourceService {
 	}
 
 	public Result sources(UUID userId, String ifNoneMatch) {
-		AppUser user = profiles.getOrCreate(userId);
-		if (user.getStatus() == AppUser.Status.SUSPENDED) {
-			throw new ApiException(403, "account_suspended");
-		}
-		if (user.getStatus() != AppUser.Status.ACTIVE) {
-			throw new ApiException(403, "account_deleted");
-		}
+		AppUser user = activeUser(profiles, userId);
 		String lang = LANGS.contains(user.getLanguage()) ? user.getLanguage() : "en";
 		RegistryAppClient.ActivitySettings all = settings.get();
 		Map<UUID, RegistryAppClient.ActivityApp> configured = new LinkedHashMap<>();
@@ -167,6 +161,18 @@ public class ActivitySourceService {
 		body.put("sources", sources);
 		body.put("removed", removed);
 		return new Result(etag, body);
+	}
+
+	/** The user's profile, refused when the account is suspended or deleted (same codes as the consent endpoints). */
+	static AppUser activeUser(ProfileService profiles, UUID userId) {
+		AppUser user = profiles.getOrCreate(userId);
+		if (user.getStatus() == AppUser.Status.SUSPENDED) {
+			throw new ApiException(403, "account_suspended");
+		}
+		if (user.getStatus() != AppUser.Status.ACTIVE) {
+			throw new ApiException(403, "account_deleted");
+		}
+		return user;
 	}
 
 	/** The app-side conditions (the user-side ones are checked by the caller). */
