@@ -84,7 +84,6 @@ export function ActivityReportsPage() {
           { title: "Card", render: (_, r) => <code>{r.cardId}</code> },
           { title: "Reason", dataIndex: "reason", render: (v) => <Tag>{v}</Tag> },
           { title: "User's note", dataIndex: "note", render: (v) => <LongText value={v} empty="(none)" /> },
-          { title: "By user", render: (_, r) => <Link to={`/users/${r.userId}`}>{shortId(r.userId)}</Link> },
           { title: "Status", render: (_, r) => <StatusTag value={r.status} /> },
           { title: "Resolved", render: (_, r) => (r.resolvedAt ? <Time value={r.resolvedAt} /> : "-") },
           { title: "Staff note", dataIndex: "resolutionNote", render: (v) => <LongText value={v} empty="-" /> },

@@ -134,7 +134,7 @@ export interface ActivityReport {
   id: string;
   appId: string;
   appSlug?: string;
-  userId: string;
+  /** Who reported is never returned: staff see the card, not the person. */
   cardId: string;
   reason: "SPAM" | "MISLEADING" | "OFFENSIVE" | "SCAM" | "OTHER";
   note: string | null;
