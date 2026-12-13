@@ -1,5 +1,5 @@
 import { Space, Table, Tag, Tooltip, Typography } from "antd";
-import { ErrorAlert, StatusTag, Time } from "../../../components/common";
+import { ErrorAlert, Time } from "../../../components/common";
 import { useApiQuery } from "../../../lib/hooks";
 import { cursorPage, PARTNER_ROLE_HELP, partnerAppName } from "../../../lib/partners";
 import type { PartnerMember } from "../../../lib/types";
@@ -33,14 +33,14 @@ export function MembersTab({ partner: p }: PartnerTabProps) {
       <ErrorAlert error={q.error} title="Could not load the members" />
       <Table<PartnerMember>
         size="small"
-        rowKey="id"
+        rowKey={(m) => m.memberId ?? m.id ?? m.email}
         loading={q.isLoading}
         pagination={false}
         dataSource={rows}
         scroll={{ x: "max-content" }}
         locale={{ emptyText: "Nobody yet." }}
         columns={[
-          { title: "Name", render: (_, m) => m.name },
+          { title: "Name", render: (_, m) => (m.title ? `${m.name} (${m.title})` : m.name) },
           { title: "Email", render: (_, m) => m.email },
           { title: "Phone", render: (_, m) => m.phone || "-" },
           { title: "Company role", render: (_, m) => <Tag color={m.role === "OWNER" ? "gold" : "default"}>{m.role}</Tag> },
@@ -61,7 +61,6 @@ export function MembersTab({ partner: p }: PartnerTabProps) {
                 <Typography.Text type="secondary">no apps</Typography.Text>
               ),
           },
-          { title: "Status", render: (_, m) => <StatusTag value={m.status ?? null} /> },
           { title: "Last sign-in", render: (_, m) => (m.lastSignInAt ? <Time value={m.lastSignInAt} /> : <Typography.Text type="secondary">never</Typography.Text>) },
         ]}
       />

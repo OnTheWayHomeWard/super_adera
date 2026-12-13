@@ -14,6 +14,13 @@ import type { PartnerTabProps } from "./types";
 const REJECT = { label: "Why (the partner reads this)", minLength: 3, required: true, maxLength: 500 };
 const APPROVE = { label: "Note (optional)", minLength: 3, required: false, maxLength: 500 };
 
+function uploaderText(by: PartnerDocument["uploadedBy"]): string {
+  const kind = typeof by === "string" ? by : by?.kind;
+  const name = typeof by === "object" && by ? by.name : null;
+  const who = kind === "STAFF" ? "staff" : kind === "PARTNER" ? "the partner" : "?";
+  return name ? `${who} (${name})` : who;
+}
+
 function sizeText(bytes: number | null | undefined): string {
   if (!bytes) return "";
   return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -81,9 +88,9 @@ export function DocumentsTab({ partner: p, reload }: PartnerTabProps) {
             title: "Notes",
             render: (_, d) => (
               <div style={{ maxWidth: 320, whiteSpace: "pre-wrap" }}>
-                {d.note && <div>Asked: {d.note}</div>}
+                {(d.requestNote ?? d.note) && <div>Asked: {d.requestNote ?? d.note}</div>}
                 {d.reviewNote && <div>Review: {d.reviewNote}</div>}
-                {!d.note && !d.reviewNote && <Typography.Text type="secondary">-</Typography.Text>}
+                {!(d.requestNote ?? d.note) && !d.reviewNote && <Typography.Text type="secondary">-</Typography.Text>}
               </div>
             ),
           },
@@ -98,8 +105,7 @@ export function DocumentsTab({ partner: p, reload }: PartnerTabProps) {
                     {d.fileName ?? "file"} {sizeText(d.sizeBytes)}
                   </span>
                   <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                    by {d.uploadedBy?.kind === "STAFF" ? "staff" : d.uploadedBy?.kind === "PARTNER" ? "the partner" : "?"}
-                    {d.uploadedBy?.name ? ` (${d.uploadedBy.name})` : ""}
+                    by {uploaderText(d.uploadedBy)}
                   </Typography.Text>
                 </Space>
               ),

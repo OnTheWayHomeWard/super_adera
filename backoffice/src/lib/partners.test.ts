@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appsTakenByOthers, badgeCount, companyBody, cursorPage, describeRequest, newPartnerBody, partnerAppName, partnerName, requestTypeLabel, valueText } from "./partners";
+import { appsTakenByOthers, badgeCount, companyBody, companyPatch, cursorPage, describeRequest, newPartnerBody, partnerAppName, partnerName, requestTypeLabel, valueText } from "./partners";
 import type { AppDetail } from "./types";
 
 const detail = {
@@ -33,6 +33,11 @@ describe("partner helpers", () => {
       newPartnerBody({ legalName: " Ride Fix PLC ", tradeName: "", country: "et", email: "Info@RideFix.ET", ownerName: "Abebe", ownerEmail: " Abebe@RideFix.et ", ownerPhone: "", ownerTitle: "CEO" }),
     ).toEqual({ company: { legalName: "Ride Fix PLC", country: "ET", email: "info@ridefix.et" }, owner: { name: "Abebe", email: "abebe@ridefix.et", title: "CEO" } });
     expect(companyBody({ website: "https://x.et", address: null })).toEqual({ website: "https://x.et" });
+    // an edit sends only what changed, and an emptied field as null
+    expect(companyPatch({ legalName: "Ride Fix PLC", country: "et", website: "", phone: "+251911" }, { legalName: "Ride Fix PLC", country: "ET", website: "https://x.et", phone: null })).toEqual({
+      website: null,
+      phone: "+251911",
+    });
   });
   it("says values in words", () => {
     expect(valueText(null)).toBe("(none)");

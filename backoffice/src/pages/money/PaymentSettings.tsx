@@ -97,7 +97,7 @@ export function PaymentSettingsPage() {
             extra="Gives time for refunds and card disputes. Changing it affects payments from now on."
             rules={[{ required: true, message: "Enter the number of days" }]}
           >
-            <InputNumber min={0} max={60} precision={0} addonAfter="days" style={{ width: 180 }} />
+            <InputNumber min={0} max={90} precision={0} addonAfter="days" style={{ width: 180 }} />
           </Form.Item>
         </Card>
         <Card size="small" title="Adera's fee" style={{ marginBottom: 12 }}>
@@ -119,7 +119,7 @@ export function PaymentSettingsPage() {
             {CURRENCIES.map((c) => (
               <Col key={c} xs={24} sm={12}>
                 <Form.Item label={c} name={["minWithdrawal", c]} rules={[{ required: true, message: "Enter the minimum" }]}>
-                  <InputNumber min={0} precision={2} addonAfter={c} style={{ width: 220 }} />
+                  <InputNumber min={0.01} precision={2} addonAfter={c} style={{ width: 220 }} />
                 </Form.Item>
               </Col>
             ))}

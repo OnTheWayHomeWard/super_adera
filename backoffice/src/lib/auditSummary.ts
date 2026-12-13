@@ -65,7 +65,13 @@ function summarisePartnerMoney(action: string, m: Record<string, unknown>): stri
     case "partner.unsuspend":
       return `active again: ${quoted(m.reason)}`;
     case "partner.kyc":
-      return withNote(`KYC ${str(m.status) ?? "?"}${str(m.previousStatus) ? ` (was ${str(m.previousStatus)})` : ""}`, m.note);
+    {
+      const to = str(m.to) ?? str(m.status) ?? "?";
+      const from = str(m.from) ?? str(m.previousStatus);
+      return withNote(`KYC ${to}${from && from !== to ? ` (was ${from})` : ""}`, m.note);
+    }
+    case "partner.owner_invite":
+      return "owner's invitation sent again";
     case "partner.owner_change": {
       const to = str(m.email) ?? str(m.newOwnerEmail) ?? str(m.ownerEmail) ?? "?";
       const from = str(m.previousEmail) ?? str(m.oldOwnerEmail);
@@ -91,6 +97,16 @@ function summarisePartnerMoney(action: string, m: Record<string, unknown>): stri
       return withNote(`withdrawal of ${money(m.amount, m.currency)} approved${str(m.transferId) ? `, paid by Stripe transfer ${str(m.transferId)}` : ""}`, m.note);
     case "withdrawal.reject":
       return `withdrawal of ${money(m.amount, m.currency)} rejected: ${quoted(m.reason)}`;
+    case "withdrawal.request":
+      return withNote(`partner asked to withdraw ${money(m.amount, m.currency)}`, m.note);
+    case "withdrawal.cancel":
+      return `partner cancelled the withdrawal of ${money(m.amount, m.currency)}`;
+    case "payout_account.add":
+      return `partner added a ${str(m.currency) ?? ""} ${str(m.kind) ?? ""} payout account`.replace(/ +/g, " ");
+    case "payout_account.default":
+      return `partner made a ${str(m.currency) ?? ""} payout account the default`.replace(/ +/g, " ");
+    case "payout_account.delete":
+      return `partner removed a ${str(m.currency) ?? ""} payout account`.replace(/ +/g, " ");
     case "withdrawal.mark_paid":
       return `withdrawal of ${money(m.amount, m.currency)} paid, bank reference ${str(m.reference) ?? "?"}`;
     case "payout_account.approve":
@@ -99,10 +115,19 @@ function summarisePartnerMoney(action: string, m: Record<string, unknown>): stri
       return `payout account ${str(m.currency) ?? ""} ${str(m.kind) ?? ""} rejected: ${quoted(m.reason)}`.replace(/ +/g, " ");
   }
   if (action.startsWith("bank.")) {
+    // bank.update keeps {before, after}
+    if (m.after && typeof m.after === "object") m = m.after as Record<string, unknown>;
     const visible = typeof m.visible === "boolean" ? (m.visible ? ", visible to partners" : ", hidden from partners") : "";
     return `bank ${str(m.code) ?? "?"}${enName(m.name) ? ` "${enName(m.name)}"` : ""}${visible}`;
   }
   if (action.startsWith("payment_settings.")) {
+    // payment-service keeps {before, after}: name only what changed
+    const before = m.before && typeof m.before === "object" ? (m.before as Record<string, unknown>) : null;
+    const reason = m.reason;
+    if (m.after && typeof m.after === "object") m = m.after as Record<string, unknown>;
+    const changed = (k: string) => !before || JSON.stringify(before[k]) !== JSON.stringify(m[k]);
+    if (before) m = Object.fromEntries(Object.entries(m).filter(([k]) => changed(k)));
+    if (reason !== undefined) m = { ...m, reason };
     const parts: string[] = [];
     if (typeof m.stripeEnabled === "boolean") parts.push(`Stripe ${m.stripeEnabled ? "on" : "off"}`);
     if (typeof m.paymentsKillAll === "boolean") parts.push(m.paymentsKillAll ? "ALL PAYMENTS STOPPED" : "payments running");

@@ -13,6 +13,8 @@ export function PartnerListPage() {
   const kycStatus = params.get("kyc") ?? undefined;
   const q = params.get("q") ?? undefined;
   const list = useCursorList<Partner>(["partners", "list"], "partners", { status, kycStatus, q });
+  // the KYC filter is also applied here, in case the server does not filter by it
+  const rows = kycStatus ? list.rows.filter((p) => p.kycStatus === kycStatus) : list.rows;
 
   const setFilter = (key: string, value: string | undefined) => {
     const next = new URLSearchParams(params);
@@ -54,7 +56,7 @@ export function PartnerListPage() {
         size="small"
         rowKey="id"
         loading={list.isLoading}
-        dataSource={list.rows}
+        dataSource={rows}
         pagination={false}
         scroll={{ x: "max-content" }}
         onRow={(r) => ({ onDoubleClick: () => navigate(`/partners/${r.id}`) })}

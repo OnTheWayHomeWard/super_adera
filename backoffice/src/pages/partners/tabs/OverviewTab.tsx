@@ -2,7 +2,7 @@ import { Alert, App as AntApp, Button, Card, Col, Descriptions, Form, Input, Mod
 import { useState } from "react";
 import { applyApiError, ConfirmButton, ErrorAlert, RoleGate, StatusTag, Time } from "../../../components/common";
 import { api } from "../../../lib/client";
-import { companyBody, KYC_HELP, partnerName } from "../../../lib/partners";
+import { companyPatch, KYC_HELP, partnerName } from "../../../lib/partners";
 import { KYC_STATUSES, type KycStatus, type PartnerCompany } from "../../../lib/types";
 import { CompanyFields, OwnerFields } from "../PartnerCreate";
 import type { PartnerTabProps } from "./types";
@@ -74,12 +74,13 @@ function EditCompanyModal({ partner: p, reload, onClose }: PartnerTabProps & { o
     setBusy(true);
     setError(null);
     try {
-      await api(`partners/${p.id}`, { method: "PATCH", body: companyBody(values) });
+      const body = companyPatch(values, p.company ?? {});
+      if (Object.keys(body).length) await api(`partners/${p.id}`, { method: "PATCH", body });
       await reload();
       onClose();
     } catch (e) {
       setError(e);
-      applyApiError(form, e, Object.fromEntries(Object.keys(p.company ?? {}).map((k) => [`company.${k}`, k])));
+      applyApiError(form, e);
     } finally {
       setBusy(false);
     }
@@ -107,6 +108,12 @@ function StatusCard({ partner: p, reload }: PartnerTabProps) {
           {p.status === "SUSPENDED" ? "Nobody from this company can sign in to the partner portal. Their apps keep running." : "The company's people can sign in to the partner portal."}
         </Typography.Text>
       </Space>
+      {p.statusReason && (
+        <div style={{ marginTop: 6 }}>
+          <Typography.Text type="secondary">Reason: </Typography.Text>
+          <span style={{ whiteSpace: "pre-wrap" }}>{p.statusReason}</span>
+        </div>
+      )}
       <RoleGate ability="write">
         <div style={{ marginTop: 8 }}>
           {p.status === "ACTIVE" ? (

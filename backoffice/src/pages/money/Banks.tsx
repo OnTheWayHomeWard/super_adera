@@ -95,7 +95,7 @@ function BankModal({ value, onClose, onSaved }: { value: Bank | null; onClose: (
     const body = {
       code: v.code.trim().toUpperCase(),
       name,
-      accountNumberPattern: v.accountNumberPattern?.trim() || null,
+      accountNumberPattern: v.accountNumberPattern?.trim() ?? "",
       accountNumberHint: v.accountNumberHint?.trim() || null,
       visible: !!v.visible,
     };
@@ -125,7 +125,7 @@ function BankModal({ value, onClose, onSaved }: { value: Bank | null; onClose: (
             : { visible: true }
         }
       >
-        <Form.Item label="Code" name="code" extra="Short and unique, for example CBE." rules={[{ required: true, message: "Enter a code" }, { pattern: /^[A-Za-z0-9_-]{2,20}$/, message: "2 to 20 letters, digits, - or _" }]}>
+        <Form.Item label="Code" name="code" extra="Short and unique, for example CBE." rules={[{ required: true, message: "Enter a code" }, { pattern: /^[A-Za-z0-9_]{2,30}$/, message: "2 to 30 letters, digits or _" }]}>
           <Input style={{ width: 200 }} />
         </Form.Item>
         <Form.Item label="Name (English)" name="en" rules={[{ required: true, message: "Enter the name" }, { max: 100 }]}>
@@ -137,8 +137,8 @@ function BankModal({ value, onClose, onSaved }: { value: Bank | null; onClose: (
         <Form.Item
           label="Account number rule (regular expression)"
           name="accountNumberPattern"
-          extra="Empty = any number. For example ^1000\d{9}$ for 13 digits starting with 1000."
-          rules={[{ validator: async (_, v) => { const p = patternProblem(v); if (p) throw new Error(p); } }]}
+          extra="The whole account number must match it. For example ^1000\d{9}$ for 13 digits starting with 1000."
+          rules={[{ required: true, message: "Enter the rule" }, { validator: async (_, v) => { const p = patternProblem(v); if (p) throw new Error(p); } }]}
         >
           <Input style={{ fontFamily: "monospace" }} />
         </Form.Item>

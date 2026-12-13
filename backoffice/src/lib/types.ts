@@ -376,6 +376,8 @@ export interface PartnerApp {
 export interface Partner {
   id: string;
   status: PartnerStatus;
+  /** The reason given for the last suspend or unsuspend. */
+  statusReason?: string | null;
   kycStatus: KycStatus;
   kycNote: string | null;
   company: PartnerCompany;
@@ -391,7 +393,10 @@ export interface Partner {
 export type PartnerRole = "OWNER" | "MANAGER" | "DEVELOPER" | "FINANCE" | "VIEWER";
 
 export interface PartnerMember {
-  id: string;
+  /** partner-service answers memberId; id kept for older answers. */
+  memberId?: string;
+  id?: string;
+  title?: string | null;
   name: string;
   email: string;
   phone?: string | null;
@@ -412,15 +417,17 @@ export interface PartnerDocument {
   documentTypeId: string | null;
   documentType?: { id: string; name: I18n } | null;
   status: DocumentStatus;
-  /** Staff's note when requesting. */
+  /** Staff's note when requesting (partner-service: requestNote). */
+  requestNote?: string | null;
   note?: string | null;
+  hasFile?: boolean;
   /** Staff's note when approving or rejecting. */
   reviewNote?: string | null;
   fileName?: string | null;
   contentType?: string | null;
   sizeBytes?: number | null;
-  /** STAFF or PARTNER (who uploaded the file), with a name when known. */
-  uploadedBy?: { kind?: string; name?: string | null } | null;
+  /** Who uploaded the file: "STAFF" or "PARTNER" (or {kind, name}). */
+  uploadedBy?: string | { kind?: string; name?: string | null } | null;
   uploadedAt?: string | null;
   requestedAt?: string | null;
   reviewedAt?: string | null;

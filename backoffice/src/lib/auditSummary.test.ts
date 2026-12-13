@@ -41,6 +41,9 @@ describe("audit details", () => {
     expect(summariseAudit("partner.unsuspend", {})).toBe("active again: no reason given");
     expect(summariseAudit("partner.kyc", { status: "VERIFIED", previousStatus: "PENDING", note: "licence checked" })).toBe('KYC VERIFIED (was PENDING): "licence checked"');
     expect(summariseAudit("partner.kyc", { status: "REJECTED" })).toBe("KYC REJECTED");
+    expect(summariseAudit("partner.kyc", { from: "PENDING", to: "VERIFIED", note: null })).toBe("KYC VERIFIED (was PENDING)");
+    expect(summariseAudit("partner.owner_change", { newOwnerEmail: "n@x.et", newOwnerMemberId: "m2" })).toBe("owner is now n@x.et");
+    expect(summariseAudit("partner.update", { fields: ["website"] })).toBe("company details changed: website");
     expect(summariseAudit("partner.owner_change", { email: "new@x.et", previousEmail: "old@x.et" })).toBe("owner is now new@x.et (was old@x.et)");
     expect(summariseAudit("partner.app_link", { appId: "a1", appSlug: "ride" })).toBe("app ride linked");
     expect(summariseAudit("partner.app_unlink", { appId: "a1" })).toBe("app a1 unlinked");
@@ -59,12 +62,21 @@ describe("audit details", () => {
     expect(summariseAudit("withdrawal.approve", { amount: 250000, currency: "USD", transferId: "tr_1" })).toBe("withdrawal of 2500.00 USD approved, paid by Stripe transfer tr_1");
     expect(summariseAudit("withdrawal.reject", { amount: 50000, currency: "ETB", reason: "KYC expired" })).toBe('withdrawal of 500.00 ETB rejected: "KYC expired"');
     expect(summariseAudit("withdrawal.mark_paid", { amount: 50000, currency: "ETB", reference: "CBE-123" })).toBe("withdrawal of 500.00 ETB paid, bank reference CBE-123");
+    expect(summariseAudit("withdrawal.request", { amount: 2500, currency: "USD", note: "December" })).toBe('partner asked to withdraw 25.00 USD: "December"');
+    expect(summariseAudit("payout_account.add", { currency: "ETB", kind: "BANK" })).toBe("partner added a ETB BANK payout account");
     expect(summariseAudit("payout_account.approve", { currency: "ETB", kind: "BANK", usableFrom: "2026-12-16T10:00:00Z" })).toBe("payout account ETB BANK approved, usable from 2026-12-16T10:00:00Z");
     expect(summariseAudit("payout_account.reject", { currency: "USD", kind: "STRIPE", reason: "name mismatch" })).toBe('payout account USD STRIPE rejected: "name mismatch"');
     expect(summariseAudit("bank.create", { code: "CBE", name: { en: "Commercial Bank of Ethiopia" }, visible: true })).toBe('bank CBE "Commercial Bank of Ethiopia", visible to partners');
     expect(summariseAudit("payment_settings.set", { stripeEnabled: true, paymentsKillAll: false, holdDays: 7, feeBps: { USD: { card: 500 } }, minWithdrawalMinor: { ETB: 50000 } })).toBe(
       "Stripe on, payments running, hold 7 days, USD card fee 5%, minimum withdrawal 500.00 ETB",
     );
+    expect(
+      summariseAudit("payment_settings.set", {
+        before: { stripeEnabled: true, paymentsKillAll: false, holdDays: 7, feeBps: { USD: { card: 500 } }, minWithdrawalMinor: { USD: 2000 } },
+        after: { stripeEnabled: true, paymentsKillAll: false, holdDays: 10, feeBps: { USD: { card: 500 } }, minWithdrawalMinor: { USD: 2000 } },
+      }),
+    ).toBe("hold 10 days");
+    expect(summariseAudit("bank.update", { before: { code: "CBE", visible: true }, after: { code: "CBE", name: { en: "CBE" }, visible: false } })).toBe('bank CBE "CBE", hidden from partners');
     expect(summariseAudit("payment_settings.kill", { paymentsKillAll: true, reason: "incident" })).toBe('ALL PAYMENTS STOPPED: "incident"');
   });
   it("falls back to key=value and shortens long text", () => {

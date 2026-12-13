@@ -110,6 +110,18 @@ export function companyBody(values: Partial<Record<(typeof COMPANY_KEYS)[number]
   return out as Partial<PartnerCompany>;
 }
 
+/** PATCH /partners/{id} body: only the fields that changed; an emptied field is sent as null (cleared). */
+export function companyPatch(values: Partial<Record<(typeof COMPANY_KEYS)[number], string | null>>, current: Partial<PartnerCompany>): Record<string, string | null> {
+  const next = companyBody(values) as Record<string, string>;
+  const out: Record<string, string | null> = {};
+  for (const key of COMPANY_KEYS) {
+    const before = clean((current as Record<string, string | null | undefined>)[key] ?? null) ?? null;
+    const after = next[key] ?? null;
+    if (before !== after) out[key] = after;
+  }
+  return out;
+}
+
 /** POST /partners body. */
 export function newPartnerBody(v: NewPartnerValues): { company: Partial<PartnerCompany>; owner: { name: string; email: string; phone?: string; title?: string } } {
   const owner: { name: string; email: string; phone?: string; title?: string } = { name: v.ownerName.trim(), email: v.ownerEmail.trim().toLowerCase() };
