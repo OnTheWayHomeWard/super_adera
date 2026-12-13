@@ -20,6 +20,18 @@ upstreams:
     type: roundrobin
     nodes:
       "backoffice:8080": 1
+  - id: partner-service
+    type: roundrobin
+    nodes:
+      "partner-service:8080": 1
+  - id: payment-service
+    type: roundrobin
+    nodes:
+      "payment-service:8080": 1
+  - id: partner-portal
+    type: roundrobin
+    nodes:
+      "partner-portal:8080": 1
 
 # Where traces go (APISIX 3.x keeps the OpenTelemetry exporter settings here, not in config.yaml).
 plugin_metadata:
@@ -875,4 +887,226 @@ routes:
         redis_username: apisix
         redis_password: ${{APISIX_REDIS_PASSWORD}}
     upstream_id: backoffice
+
+  # ==== Partner platform: partner portal, partner-service and payment-service ==========================================
+  # Partner portal API: forward-auth asks partner-service (which asks Kratos) whether this is a signed-in partner (schema
+  # "partner", authenticator step done, active member of an active partner); it answers with X-Partner-User-Id and
+  # X-Partner-Id, which APISIX sets on the forwarded request (always both, so whatever a client sent is replaced). Otherwise
+  # 401 {"error": not_signed_in | aal2_required | not_partner | suspended}. Money lives in payment-service (more specific route).
+  - id: partner-api-portal
+    uris: ["/partner/api/v1", "/partner/api/v1/*"]
+    priority: 20
+    plugins:
+      forward-auth:
+        uri: http://partner-service:8080/internal/auth/partner
+        request_headers: ["Authorization", "Cookie"]
+        upstream_headers: ["X-Partner-User-Id", "X-Partner-Id"]
+        extra_headers:
+          X-Gateway-Secret: ${{USER_GATEWAY_SECRET}}
+        status_on_error: 503
+      proxy-rewrite:
+        headers:
+          set:
+            X-Gateway-Secret: ${{USER_GATEWAY_SECRET}}
+            X-Client-IP: $remote_addr
+          remove: ["X-Staff-Id", "X-Staff-Role", "X-User-Id", "X-Partner-User-Id", "X-Partner-Id"]
+      limit-count:
+        count: 300
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+        policy: redis
+        redis_host: redis
+        redis_port: 6379
+        redis_username: apisix
+        redis_password: ${{APISIX_REDIS_PASSWORD}}
+    upstream_id: partner-service
+  - id: partner-api-money
+    uris: ["/partner/api/v1/money", "/partner/api/v1/money/*"]
+    priority: 30
+    plugins:
+      forward-auth:
+        uri: http://partner-service:8080/internal/auth/partner
+        request_headers: ["Authorization", "Cookie"]
+        upstream_headers: ["X-Partner-User-Id", "X-Partner-Id"]
+        extra_headers:
+          X-Gateway-Secret: ${{USER_GATEWAY_SECRET}}
+        status_on_error: 503
+      proxy-rewrite:
+        headers:
+          set:
+            X-Gateway-Secret: ${{USER_GATEWAY_SECRET}}
+            X-Client-IP: $remote_addr
+          remove: ["X-Staff-Id", "X-Staff-Role", "X-User-Id", "X-Partner-User-Id", "X-Partner-Id"]
+      limit-count:
+        count: 300
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+        policy: redis
+        redis_host: redis
+        redis_port: 6379
+        redis_username: apisix
+        redis_password: ${{APISIX_REDIS_PASSWORD}}
+    upstream_id: payment-service
+
+  # ---- Staff: partners, KYC documents, document types, change requests -> partner-service (more specific than admin-api) ----
+  - id: admin-partners
+    uris: ["/admin/api/v1/partners", "/admin/api/v1/partners/*", "/admin/api/v1/document-types", "/admin/api/v1/document-types/*", "/admin/api/v1/partner-requests", "/admin/api/v1/partner-requests/*"]
+    priority: 30
+    plugins:
+      forward-auth:
+        uri: http://registry-service:8080/internal/staff/verify
+        request_headers: ["Authorization"]
+        upstream_headers: ["X-Staff-Id", "X-Staff-Role"]
+        extra_headers:
+          X-Gateway-Secret: ${{USER_GATEWAY_SECRET}}
+        status_on_error: 503
+      proxy-rewrite:
+        headers:
+          set:
+            X-Gateway-Secret: ${{USER_GATEWAY_SECRET}}
+            X-Client-IP: $remote_addr
+      limit-count:
+        count: 300
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+        policy: redis
+        redis_host: redis
+        redis_port: 6379
+        redis_username: apisix
+        redis_password: ${{APISIX_REDIS_PASSWORD}}
+    upstream_id: partner-service
+
+  # ---- Staff: money (overview, payments, withdrawals, payout accounts, banks, payment settings) -> payment-service ----------
+  # /admin/api/v1/apps/{id}/payment-settings (an app's currencies and limits) stays in registry-service: only the exact paths below move.
+  - id: admin-money
+    uris: ["/admin/api/v1/money", "/admin/api/v1/money/*", "/admin/api/v1/payments", "/admin/api/v1/payments/*", "/admin/api/v1/withdrawals", "/admin/api/v1/withdrawals/*", "/admin/api/v1/payout-accounts", "/admin/api/v1/payout-accounts/*", "/admin/api/v1/banks", "/admin/api/v1/banks/*", "/admin/api/v1/payment-settings"]
+    priority: 30
+    plugins:
+      forward-auth:
+        uri: http://registry-service:8080/internal/staff/verify
+        request_headers: ["Authorization"]
+        upstream_headers: ["X-Staff-Id", "X-Staff-Role"]
+        extra_headers:
+          X-Gateway-Secret: ${{USER_GATEWAY_SECRET}}
+        status_on_error: 503
+      proxy-rewrite:
+        headers:
+          set:
+            X-Gateway-Secret: ${{USER_GATEWAY_SECRET}}
+            X-Client-IP: $remote_addr
+      limit-count:
+        count: 300
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+        policy: redis
+        redis_host: redis
+        redis_port: 6379
+        redis_username: apisix
+        redis_password: ${{APISIX_REDIS_PASSWORD}}
+    upstream_id: payment-service
+
+  # ---- Payments from mini-app backends (signed with ADERA-SIG-1, checked by payment-service; more specific than /v1/*) -------
+  - id: partner-payments
+    uris: ["/v1/payments", "/v1/payments/*"]
+    priority: 30
+    plugins:
+      proxy-rewrite:
+        headers:
+          set:
+            X-Gateway-Secret: ${{USER_GATEWAY_SECRET}}
+            X-Client-IP: $remote_addr
+          remove: ["X-User-Id", "X-Staff-Id", "X-Staff-Role", "X-Partner-User-Id", "X-Partner-Id"]
+      limit-count:
+        count: 600
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+        policy: redis
+        redis_host: redis
+        redis_port: 6379
+        redis_username: apisix
+        redis_password: ${{APISIX_REDIS_PASSWORD}}
+    upstream_id: payment-service
+
+  # ---- Payments in the super app (signed-in user: the payment sheet, card checkout, confirm) -> payment-service --------------
+  - id: user-payments
+    uris: ["/api/v1/payments", "/api/v1/payments/*"]
+    priority: 30
+    plugins:
+      forward-auth:
+        uri: http://user-service:8080/internal/auth/verify
+        request_headers: ["Authorization", "Cookie"]
+        upstream_headers: ["X-User-Id"]
+        extra_headers:
+          X-Gateway-Secret: ${{USER_GATEWAY_SECRET}}
+        status_on_error: 503
+      proxy-rewrite:
+        headers:
+          set:
+            X-Gateway-Secret: ${{USER_GATEWAY_SECRET}}
+            X-Client-IP: $remote_addr
+      limit-count:
+        count: 120
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+        policy: redis
+        redis_host: redis
+        redis_port: 6379
+        redis_username: apisix
+        redis_password: ${{APISIX_REDIS_PASSWORD}}
+    upstream_id: payment-service
+
+  # ---- Stripe webhooks: no session; payment-service checks the Stripe-Signature with STRIPE_WEBHOOK_SECRET -------------------
+  - id: stripe-webhook
+    uris: ["/webhooks/stripe"]
+    methods: ["POST"]
+    priority: 30
+    plugins:
+      proxy-rewrite:
+        headers:
+          set:
+            X-Gateway-Secret: ${{USER_GATEWAY_SECRET}}
+            X-Client-IP: $remote_addr
+          remove: ["X-User-Id", "X-Staff-Id", "X-Staff-Role", "X-Partner-User-Id", "X-Partner-Id", "Authorization", "Cookie"]
+      limit-count:
+        count: 600
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+        policy: redis
+        redis_host: redis
+        redis_port: 6379
+        redis_username: apisix
+        redis_password: ${{APISIX_REDIS_PASSWORD}}
+    upstream_id: payment-service
+
+  # ---- Partner portal (static files at /partners/, same origin as /partner/api/v1). Public files, no secrets in them. --------
+  - id: partner-portal-static
+    uris: ["/partners", "/partners/*"]
+    priority: 10
+    plugins:
+      limit-count:
+        count: 600
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+        policy: redis
+        redis_host: redis
+        redis_port: 6379
+        redis_username: apisix
+        redis_password: ${{APISIX_REDIS_PASSWORD}}
+    upstream_id: partner-portal
 #END
