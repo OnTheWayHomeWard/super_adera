@@ -59,7 +59,7 @@
 <li><a href="08b-staff-api.html">8b. Staff / dashboard API</a>
 </li>
 <li><a href="08c-partner-api.html" class=current>8c. Partner API</a>
-<ul><li><a href="#how-it-works">How the partner API works</a></li><li><a href="#templates">Templates</a></li><li><a href="#notifications">Notifications</a></li><li><a href="#callback">The callback Adera sends you</a></li><li><a href="#statuses">Notification statuses</a></li></ul>
+<ul><li><a href="#how-it-works">How the partner API works</a></li><li><a href="#templates">Templates</a></li><li><a href="#notifications">Notifications</a></li><li><a href="#callback">The callback Adera sends you</a></li><li><a href="#activities">Activities</a></li><li><a href="#statuses">Notification statuses</a></li></ul>
 </li>
 <li><a href="08d-internal-api.html">8d. Internal API</a>
 </li>
@@ -567,6 +567,9 @@ X-Adera-Signature: m3INcq5+aoB6oKdXXc1zXHpw... (base64 RS256 signature)
   ]
 }</code></pre></section>
 
+<section><h2 id="activities">Activities (feed and answer endpoints you host)</h2>
+<p><span class="badge built">built 2026-12-13</span> Activities reverse the direction of this page: Adera has no endpoint a partner calls for them. The partner <b>hosts</b> two endpoints, a feed (<code>GET {feedUrl}</code>, one user's cards) and an answer endpoint (<code>POST {answerUrl}</code>), and the user's phone calls them directly with an activity ticket: an RS256 JWT from Adera with <code>iss</code> <code>"adera"</code>, <code>aud</code> the app id, <code>sub</code> the user's alias, <code>scope</code> <code>"activity"</code>, valid 10 minutes, checked offline with <code>/.well-known/jwks.json</code> (the same key as the launch token). The full partner guide, with ticket checks in Node, Java and Python, the card reference for all eight types and a reference implementation, is <a href="../guides/partner-activities/index.html">Activities for mini apps</a>; the design is <a href="17-activities.html">17. Activities</a>.</p>
+</section>
 <section><h2 id="statuses">Notification statuses</h2>
 <div class="table-wrap"><div class="table-wrap"><table>
 <thead><tr><th>Status</th><th>Final?</th><th>Meaning</th></tr></thead>

@@ -57,7 +57,7 @@
 <li><a href="08a-user-api.html">8a. End-user API</a>
 </li>
 <li><a href="08b-staff-api.html" class=current>8b. Staff / dashboard API</a>
-<ul><li><a href="#how-it-works">How staff calls work</a></li><li><a href="#me">Who am I</a></li><li><a href="#apps">Mini apps</a></li><li><a href="#config">Capabilities, payment settings, limits, addresses</a></li><li><a href="#keys">Partner keys</a></li><li><a href="#moderation">Reviews and reports</a></li><li><a href="#audit-staff">Audit log and staff accounts</a></li><li><a href="#dashboard-users">Dashboard counts and users</a></li><li><a href="#templates">Notification templates</a></li><li><a href="#delivery-log">Delivery log and usage</a></li><li><a href="#banners">Banners</a></li></ul>
+<ul><li><a href="#how-it-works">How staff calls work</a></li><li><a href="#me">Who am I</a></li><li><a href="#apps">Mini apps</a></li><li><a href="#config">Capabilities, payment settings, limits, addresses</a></li><li><a href="#keys">Partner keys</a></li><li><a href="#moderation">Reviews and reports</a></li><li><a href="#audit-staff">Audit log and staff accounts</a></li><li><a href="#dashboard-users">Dashboard counts and users</a></li><li><a href="#templates">Notification templates</a></li><li><a href="#delivery-log">Delivery log and usage</a></li><li><a href="#banners">Banners</a></li><li><a href="#activities">Activities</a></li></ul>
 </li>
 <li><a href="08c-partner-api.html">8c. Partner API</a>
 </li>
@@ -2459,6 +2459,72 @@ HTTP 200
 </div></details>
 
 </section>
+<section><h2 id="activities">Activities</h2>
+<p><span class="badge built">built 2026-12-13</span> Per-app activity settings, the kill switches, the reports queue and the dropped-card counts (design in <a href="17-activities.html">17. Activities</a>; staff guide <code>docs/guides/admin-activities/</code>). Settings and kill switches are registry-service's (route <code>admin-api</code>, tables <code>app_activity_settings</code> and <code>activity_global</code>, migration V10); reports and drop counts are user-service's (routes <code>admin-activity-reports</code> and <code>admin-app-activity-drops</code>, tables <code>activity_report</code> and <code>activity_drop_daily</code>, migration V7). Reads need any staff role; writes ADMIN; the global switch SUPER_ADMIN (<code>403 insufficient_role</code> otherwise). Audited: <code>activities.set</code>, <code>activities.kill</code>, <code>activities.unkill</code>, <code>activities.global_kill</code>, <code>activities.report_resolve</code>. The capability <code>activity.post</code> is granted like any other (<a href="#config">above</a>); <code>GET /admin/api/v1/capabilities</code> now also returns each capability's <code>group</code> (<code>activity.post</code> is in "Activities"). The examples are written from the code, not captured.</p>
+<p>Settings shape (every answer of the settings and kill endpoints): <code>appId</code>, <code>enabled</code>, <code>allowedTypes</code> (subset of <code>info</code>, <code>yes_no</code>, <code>choice</code>, <code>dropdown</code>, <code>multi_choice</code>, <code>rating</code>, <code>text</code>, <code>status</code>, in that order), <code>maxCards</code> (1 to 10, default 3), <code>maxHours</code> (1 to 720, default 24), <code>minRefreshSeconds</code> (30 to 3600, default 120), <code>maxCardBytes</code> (512 to 8192, default 4096), <code>feedUrl</code>, <code>answerUrl</code>, <code>killed</code>, <code>killReason</code>, <code>killedAt</code>, <code>killedBy</code>, <code>updatedAt</code> (null while only defaults exist).</p>
+
+<details class="endpoint" id="ep-staff-get-activity-settings"><summary><span class="method m-get">GET</span><span class="path">/admin/api/v1/apps/{appId}/activity-settings</span><span class="sum">An app's activity settings (defaults if none)</span></summary><div class="body">
+<dl class="meta"><dt>Client path</dt><dd>through the gateway (route <code>admin-api</code>, same path on registry-service)</dd><dt>Auth</dt><dd>aal2 staff session, any role</dd><dt>Implemented in</dt><dd><code>services/registry-service/.../activity/ActivityAdminController.java, ActivitySettingsService.java</code></dd></dl>
+<h4>Purpose</h4><p>The backoffice Activities tab. <code>404 not_found</code> for an unknown app.</p>
+<pre><code>curl -sS "$BASE/admin/api/v1/apps/$APP/activity-settings" -H "Authorization: Bearer $TOKEN"</code></pre>
+<pre class="out"><code>{ "appId": "8c1d0f5e-...", "enabled": false, "allowedTypes": [], "maxCards": 3, "maxHours": 24, "minRefreshSeconds": 120,
+  "maxCardBytes": 4096, "feedUrl": null, "answerUrl": null, "killed": false, "killReason": null, "killedAt": null,
+  "killedBy": null, "updatedAt": null }</code></pre>
+</div></details>
+
+<details class="endpoint" id="ep-staff-put-activity-settings"><summary><span class="method m-put">PUT</span><span class="path">/admin/api/v1/apps/{appId}/activity-settings</span><span class="sum">Change an app's activity settings (merge)</span></summary><div class="body">
+<dl class="meta"><dt>Auth</dt><dd>aal2 staff, ADMIN or SUPER_ADMIN</dd><dt>Audit</dt><dd><code>activities.set</code>, meta: all eight values now in force</dd></dl>
+<h4>Purpose</h4><p>MERGE semantics like payment settings: an omitted field keeps its value; an explicit <code>null</code> resets it (<code>enabled</code> false, <code>allowedTypes</code> none, a limit its default, a URL none). Does not touch the kill state.</p>
+<h4>Request parameters</h4><div class="table-wrap"><table><thead><tr><th>Name</th><th>Type</th><th>Rules</th></tr></thead><tbody>
+<tr><td><code>enabled</code></td><td>boolean</td><td>-</td></tr>
+<tr><td><code>allowedTypes</code></td><td>list of strings</td><td>known types only (case-insensitive, duplicates removed); unknown: 400</td></tr>
+<tr><td><code>maxCards</code>, <code>maxHours</code>, <code>minRefreshSeconds</code>, <code>maxCardBytes</code></td><td>integer</td><td>ranges above</td></tr>
+<tr><td><code>feedUrl</code>, <code>answerUrl</code></td><td>string</td><td>at most 500; <code>https://</code> with a host and no user info; <code>http://</code> only for host <code>localhost</code> or <code>127.0.0.1</code></td></tr>
+</tbody></table></div>
+<pre><code>curl -sS -X PUT "$BASE/admin/api/v1/apps/$APP/activity-settings" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"enabled": true, "allowedTypes": ["yes_no", "dropdown"], "feedUrl": "https://rides.example.et/adera/activities", "answerUrl": "https://rides.example.et/adera/answers"}'</code></pre>
+<h4>Errors</h4><div class="table-wrap"><table><thead><tr><th>Status</th><th><code>error</code></th><th>When</th></tr></thead><tbody><tr><td>400</td><td><code>validation_failed</code></td><td><code>fields</code>: unknown field, unknown type, number out of range ("must be a whole number from 1 to 10 (null = 3)"), bad URL</td></tr><tr><td>403</td><td><code>insufficient_role</code></td><td>VIEWER</td></tr><tr><td>404</td><td><code>not_found</code></td><td>no such app</td></tr></tbody></table></div>
+</div></details>
+
+<details class="endpoint" id="ep-staff-activities-kill"><summary><span class="method m-post">POST</span><span class="path">/admin/api/v1/apps/{appId}/activities/kill</span><span class="sum">Kill one app's activities</span></summary><div class="body">
+<dl class="meta"><dt>Auth</dt><dd>aal2 staff, ADMIN or SUPER_ADMIN</dd><dt>Audit</dt><dd><code>activities.kill</code>, meta <code>reason</code>, <code>wasKilled</code></dd></dl>
+<h4>Purpose</h4><p>Body <code>{"reason"}</code>, required, 3 to 300 characters, no other field. From this moment (plus user-service's 15 s settings cache) no tickets are issued for the app and it is listed in <code>removed</code>; phones drop its cards at their next refresh. Works for an app that was never configured (a settings row with activities off is created). Killing again updates the reason. Answer: the settings.</p>
+<pre><code>curl -sS -X POST "$BASE/admin/api/v1/apps/$APP/activities/kill" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"reason": "misleading payment request"}'</code></pre>
+</div></details>
+
+<details class="endpoint" id="ep-staff-activities-unkill"><summary><span class="method m-post">POST</span><span class="path">/admin/api/v1/apps/{appId}/activities/unkill</span><span class="sum">Lift one app's kill</span></summary><div class="body">
+<dl class="meta"><dt>Auth</dt><dd>aal2 staff, ADMIN or SUPER_ADMIN</dd><dt>Audit</dt><dd><code>activities.unkill</code>, meta <code>reason</code>, old <code>killReason</code>, <code>killedAt</code></dd></dl>
+<h4>Purpose</h4><p>Body <code>{"reason"}</code> optional (3 to 300 if given). Settings are kept. If the app is not killed nothing changes and nothing is audited. Answer: the settings.</p>
+</div></details>
+
+<details class="endpoint" id="ep-staff-activity-global-get"><summary><span class="method m-get">GET</span><span class="path">/admin/api/v1/activity-settings/global</span><span class="sum">The global kill switch</span></summary><div class="body">
+<dl class="meta"><dt>Auth</dt><dd>aal2 staff, any role</dd></dl>
+<pre class="out"><code>{ "killAll": false, "reason": null, "updatedAt": null, "updatedBy": null }</code></pre>
+</div></details>
+
+<details class="endpoint" id="ep-staff-activity-global-put"><summary><span class="method m-put">PUT</span><span class="path">/admin/api/v1/activity-settings/global</span><span class="sum">Stop or restart every app's activities</span></summary><div class="body">
+<dl class="meta"><dt>Auth</dt><dd>aal2 staff, SUPER_ADMIN only</dd><dt>Audit</dt><dd><code>activities.global_kill</code>, meta <code>killAll</code>, <code>reason</code>, <code>previousKillAll</code></dd></dl>
+<h4>Purpose</h4><p>Body <code>{"killAll": true|false, "reason"}</code>; the reason (3 to 300) is required to turn the kill <b>on</b>, optional to turn it off. While on, every activity-sources answer has <code>killAll: true</code> and no sources. Per-app settings and kills are kept.</p>
+<pre><code>curl -sS -X PUT "$BASE/admin/api/v1/activity-settings/global" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"killAll": true, "reason": "card renderer crash in app 1.4.2"}'</code></pre>
+</div></details>
+
+<details class="endpoint" id="ep-staff-activity-reports"><summary><span class="method m-get">GET</span><span class="path">/admin/api/v1/activity-reports</span><span class="sum">Reported activity cards (queue)</span></summary><div class="body">
+<dl class="meta"><dt>Client path</dt><dd>through the gateway (route <code>admin-activity-reports</code>, user-service)</dd><dt>Auth</dt><dd>aal2 staff, any role</dd><dt>Implemented in</dt><dd><code>services/user-service/.../activity/AdminActivityController.java</code></dd></dl>
+<h4>Purpose</h4><p>Query <code>status</code> (<code>OPEN</code>, <code>DISMISSED</code>, <code>ACTIONED</code>; none = all), <code>appId</code>, <code>cursor</code>. 50 per page, newest first; answer <code>{"items": [...], "nextCursor": null | "..."}</code>. Each item: <code>id</code>, <code>appId</code>, <code>cardId</code>, <code>reason</code>, <code>note</code>, <code>card</code> (as the phone showed it), <code>status</code>, <code>resolutionNote</code>, <code>resolvedBy</code>, <code>resolvedAt</code>, <code>createdAt</code>. The reporter is never returned. Bad <code>status</code>, <code>appId</code> or <code>cursor</code>: <code>400 validation_failed</code>. Reports are deleted after 90 days.</p>
+<pre><code>curl -sS "$BASE/admin/api/v1/activity-reports?status=OPEN" -H "Authorization: Bearer $TOKEN"</code></pre>
+</div></details>
+
+<details class="endpoint" id="ep-staff-activity-report-resolve"><summary><span class="method m-post">POST</span><span class="path">/admin/api/v1/activity-reports/{id}/resolve</span><span class="sum">Dismiss a report or mark it actioned</span></summary><div class="body">
+<dl class="meta"><dt>Auth</dt><dd>aal2 staff, ADMIN or SUPER_ADMIN</dd><dt>Audit</dt><dd><code>activities.report_resolve</code> (central audit log, in the same transaction), meta <code>appId</code>, <code>reason</code>, <code>status</code>, <code>note</code></dd></dl>
+<h4>Purpose</h4><p>Body <code>{"status": "DISMISSED" | "ACTIONED", "note"?}</code> (note at most 500). Only an <code>OPEN</code> report: otherwise <code>409 already_resolved</code>; unknown id <code>404 not_found</code>. Answer <code>{"id", "status", "resolutionNote", "resolvedBy", "resolvedAt"}</code>.</p>
+</div></details>
+
+<details class="endpoint" id="ep-staff-activity-drops"><summary><span class="method m-get">GET</span><span class="path">/admin/api/v1/apps/{appId}/activity-drops</span><span class="sum">Dropped-card counts of one app</span></summary><div class="body">
+<dl class="meta"><dt>Client path</dt><dd>through the gateway (route <code>admin-app-activity-drops</code>, matched by regular expression, user-service)</dd><dt>Auth</dt><dd>aal2 staff, any role</dd></dl>
+<h4>Purpose</h4><p>Query <code>days</code> 1 to 90 (default 7, today included, UTC). Answer: <code>[{"day": "2027-01-18", "reason": "expiry_too_long", "count": 37}, ...]</code>, newest day first. Counts come from phones (<a href="08a-user-api.html#ep-user-activity-drops">POST /api/v1/activity-drops</a>) and are kept 90 days.</p>
+</div></details>
+</section>
+
 <div class="pager"><a class="prev" href="08a-user-api.html"><small>Previous</small>8a. End-user API</a><a class="next" href="08c-partner-api.html"><small>Next</small>8c. Partner API</a></div>
 <p class="footer">Adera backend documentation &middot; last verified 2026-10-25 &middot; <a href="../index.html">contents</a></p>
 </main>

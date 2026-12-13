@@ -55,7 +55,7 @@
 </ul>
 <h4>Endpoints</h4><ul>
 <li><a href="08a-user-api.html" class=current>8a. End-user API</a>
-<ul><li><a href="#how-auth-works">How a request is authenticated</a></li><li><a href="#route-table">Gateway routes behind this page</a></li><li><a href="#endpoints">Endpoints</a></li></ul>
+<ul><li><a href="#how-auth-works">How a request is authenticated</a></li><li><a href="#route-table">Gateway routes behind this page</a></li><li><a href="#endpoints">Endpoints</a></li><li><a href="#activities">Activities</a></li></ul>
 </li>
 <li><a href="08b-staff-api.html">8b. Staff / dashboard API</a>
 </li>
@@ -1628,6 +1628,85 @@ X-Request-Id: f6dcc6ab-2455-4618-816f-a35547769fb2
 }</code></pre>
 <h4>Errors</h4><div class="table-wrap"><table><thead><tr><th>Status</th><th>Error code</th><th>When it happens</th></tr></thead><tbody><tr><td><strong>404</strong></td><td><code>not_found</code></td><td>No such app, <em>or the app exists but is not LIVE</em> (DRAFT, PAUSED and KILLED apps are invisible to users, so they cannot be told apart from unknown ones).</td></tr><tr><td><strong>400</strong></td><td><code>validation_failed</code></td><td>Missing or unknown <code>reason</code>; <code>details</code> longer than 2000 chars.</td></tr><tr><td><strong>400</strong></td><td><code>invalid_request</code></td><td>Body missing or not valid JSON.</td></tr><tr><td><strong>401</strong></td><td><code>(empty body)</code></td><td>Missing, expired, revoked or malformed session token. Produced by the gateway's forward-auth step (user-service <code>/internal/auth/verify</code> answers 401, the body is empty). A session of an account that has an authenticator app but only completed the first step (<code>aal1</code>) is also a 401 here.</td></tr><tr><td><strong>429</strong></td><td><code>(HTML page)</code></td><td>Gateway rate limit exceeded. The body is APISIX's HTML page, not JSON; the response carries <code>X-RateLimit-*</code> headers (see <a href="08f-operational.html#gateway-behaviour">8f</a>).</td></tr><tr><td><strong>503</strong></td><td><code>identity_service_unavailable</code></td><td>Kratos could not be reached while the gateway asked who the token belongs to (forward-auth is sent to user-service, which answers 503 instead of a misleading 401).</td></tr></tbody></table></div>
 </div></details>
+<h3 id="activities">Activities</h3>
+<p><span class="badge built">built 2026-12-13</span> The super app's three calls for the Activity tab (design in <a href="17-activities.html">17. Activities</a>; client specification <code>docs/guides/super-app-activities/</code>). Cards and answers never pass through Adera: the phone fetches each mini app's feed directly with the ticket from <code>activity-sources</code>. Served by user-service; gateway routes <code>activity-sources</code> (GET, 120 / 60 s) and <code>activity-feedback</code> (POST, 60 / 60 s), both forward-auth (user). Every call answers <code>403 account_suspended</code> / <code>account_deleted</code> for an account that is not active. The examples are written from the code, not captured.</p>
+<details class="endpoint" id="ep-user-activity-sources">
+<summary><span class="method m-get">GET</span><span class="path">/api/v1/activity-sources</span><span class="sum">Which mini apps to fetch activity cards from, with tickets</span></summary>
+<div class="body"><dl class="meta"><dt>Audience</dt><dd>signed-in end user (the super app)</dd><dt>Client path</dt><dd><code>/api/v1/activity-sources</code> through the gateway, base <code>$GATEWAY</code></dd><dt>Internal path</dt><dd>same path on user-service</dd><dt>Auth</dt><dd><code>Authorization: Bearer $TOKEN</code> (Kratos session token), forward-auth</dd><dt>Rate limit</dt><dd>120 per 60 s per client IP (route <code>activity-sources</code>)</dd><dt>Implemented in</dt><dd><code>services/user-service/.../activity/ActivitySourceController.java, ActivitySourceService.java</code></dd></dl>
+<h4>Purpose</h4><p>Called every time the app comes to the foreground or the Activity tab opens (the phone skips it within 30 s). Lists the apps this user may see cards from now: activities enabled and not killed (per app and globally), app LIVE, <code>activity.post</code> granted by staff, feed and answer URLs set, the user has an alias for the app, the user's <code>activity.post</code> consent is <code>GRANTED</code>, and the user opened the app within <code>ACTIVITY_SOURCE_INACTIVE_DAYS</code> (90). At most <code>ACTIVITY_MAX_SOURCES</code> (20), most recently opened first. Every other configured app the user has an alias for is in <code>removed</code>. Each source gets a ticket (RS256 JWT, 10 minutes, <code>scope</code> "activity", <code>aud</code> the app, <code>sub</code> the alias, <code>lang</code>, <code>lim</code>), signed in one batch by notification-service. Writes nothing. Registry settings are cached 15 s (<code>ACTIVITY_SETTINGS_CACHE_SECONDS</code>).</p>
+<h4>Request parameters</h4><div class="table-wrap"><table><thead><tr><th>Name</th><th>In</th><th>Type</th><th>Required</th><th>Constraints</th><th>Why it exists</th></tr></thead><tbody><tr><td><code>If-None-Match</code></td><td>header</td><td>string</td><td>no</td><td>the last ETag; weak tags and <code>*</code> accepted</td><td>A <code>304</code> costs no signing. The ETag covers the answer without tickets (and with the logo's image id instead of its signed link) plus the user's language, so it changes only when the list, a setting or the language changes. Leave it out to get fresh tickets.</td></tr></tbody></table></div>
+<h4>Example request</h4>
+<pre><code>curl -s -i "$GATEWAY/api/v1/activity-sources" \
+  -H "Authorization: Bearer $TOKEN"</code></pre>
+<pre class="out"><code>HTTP/1.1 200 OK
+Content-Type: application/json
+Cache-Control: private, no-cache
+ETag: "src-8d0c3f1a9e2b4c5d6e7f"
+
+{
+  "killAll": false,
+  "sources": [
+    {
+      "appId": "8c1d0f5e-2b7a-4f0e-9c1d-0b6c3a7e9f12",
+      "name": { "am": "ሐበሻ ራይድስ", "en": "Habesha Rides" },
+      "logoUrl": "http://127.0.0.1:9000/adera-media/apps/.../logo/....png?X-Amz-...",
+      "priority": 10,
+      "feedUrl": "https://rides.example.et/adera/activities",
+      "answerUrl": "https://rides.example.et/adera/answers",
+      "ticket": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Ii4uLiJ9...",
+      "ticketExpiresAt": "2027-01-18T10:20:00Z",
+      "limits": { "types": ["yes_no", "dropdown"], "maxCards": 3, "maxHours": 24, "maxCardBytes": 4096, "minRefreshSeconds": 120 }
+    }
+  ],
+  "removed": ["3b9e1a77-5c2d-4e8f-9a1b-7c6d5e4f3a2b"]
+}</code></pre>
+<pre><code>curl -s -i "$GATEWAY/api/v1/activity-sources" -H "Authorization: Bearer $TOKEN" -H 'If-None-Match: "src-8d0c3f1a9e2b4c5d6e7f"'</code></pre>
+<pre class="out"><code>HTTP/1.1 304 Not Modified
+ETag: "src-8d0c3f1a9e2b4c5d6e7f"
+Cache-Control: private, no-cache</code></pre>
+<h4>Errors</h4><div class="table-wrap"><table><thead><tr><th>Status</th><th>Error code</th><th>When it happens</th></tr></thead><tbody><tr><td><strong>403</strong></td><td><code>account_suspended</code>, <code>account_deleted</code></td><td>The account is not active.</td></tr><tr><td><strong>503</strong></td><td>-</td><td>registry-service (settings) or notification-service (signing) cannot answer; never an older copy of the settings than the cache time, so a kill is never hidden.</td></tr><tr><td><strong>401</strong> / <strong>429</strong></td><td>(gateway)</td><td>No valid session / over the route limit.</td></tr></tbody></table></div>
+<h4>How to use it</h4><ul><li><code>killAll: true</code>: <code>sources</code> is empty and every configured app is in <code>removed</code>; the phone empties the tab.</li><li>Delete the cached cards of every app in <code>removed</code> and of every app no longer in <code>sources</code>.</li><li>Renew tickets 1 minute before <code>ticketExpiresAt</code> by calling without <code>If-None-Match</code>.</li></ul>
+</div></details>
+
+<details class="endpoint" id="ep-user-activity-report">
+<summary><span class="method m-post">POST</span><span class="path">/api/v1/activity-reports</span><span class="sum">Report one activity card to staff</span></summary>
+<div class="body"><dl class="meta"><dt>Audience</dt><dd>signed-in end user (the card's ⋯ menu)</dd><dt>Client path</dt><dd><code>/api/v1/activity-reports</code> through the gateway</dd><dt>Internal path</dt><dd>same path on user-service</dd><dt>Auth</dt><dd><code>Authorization: Bearer $TOKEN</code>, forward-auth</dd><dt>Rate limit</dt><dd>60 per 60 s per client IP (route <code>activity-feedback</code>, shared with activity-drops); and 20 reports per user in 24 hours (<code>429 rate_limited</code>)</dd><dt>Implemented in</dt><dd><code>services/user-service/.../activity/ActivityFeedbackController.java, ActivityFeedbackService.java</code></dd></dl>
+<h4>Purpose</h4><p>Keeps a copy of the card exactly as the phone showed it, with the user's reason and note, for the staff queue (<a href="08b-staff-api.html#ep-staff-activity-reports">8b</a>). The only activity content Adera stores; rows are deleted after 90 days by a daily job.</p>
+<h4>Request parameters</h4><div class="table-wrap"><table><thead><tr><th>Name</th><th>In</th><th>Type</th><th>Required</th><th>Constraints</th><th>Why it exists</th></tr></thead><tbody>
+<tr><td><code>appId</code></td><td>body</td><td>uuid</td><td>yes</td><td>an app the user has an alias for</td><td>Which partner showed it.</td></tr>
+<tr><td><code>cardId</code></td><td>body</td><td>string</td><td>yes</td><td>1 to 64 of <code>A-Z a-z 0-9 _ . : -</code></td><td>The partner's card id, to quote to the partner.</td></tr>
+<tr><td><code>reason</code></td><td>body</td><td>enum</td><td>yes</td><td><code>SPAM</code>, <code>MISLEADING</code>, <code>OFFENSIVE</code>, <code>SCAM</code>, <code>OTHER</code></td><td>Sorting the queue.</td></tr>
+<tr><td><code>note</code></td><td>body</td><td>string</td><td>no</td><td>at most 500 characters</td><td>The user's words.</td></tr>
+<tr><td><code>card</code></td><td>body</td><td>object</td><td>yes</td><td>at most 8192 bytes serialised</td><td>Evidence: the partner may change or remove the card later.</td></tr>
+</tbody></table></div>
+<h4>Example request</h4>
+<pre><code>curl -s -i -X POST "$GATEWAY/api/v1/activity-reports" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"appId": "8c1d0f5e-2b7a-4f0e-9c1d-0b6c3a7e9f12", "cardId": "promo-77", "reason": "SCAM",
+       "card": {"id": "promo-77", "type": "info", "title": "You won 5000 birr!", "expiresAt": "2027-01-18T20:00:00Z"}}'</code></pre>
+<pre class="out"><code>HTTP/1.1 201 Created
+Content-Type: application/json
+
+{ "id": "1f7d3c2a-9b8e-4d6f-a5c4-3b2a1f0e9d8c" }</code></pre>
+<h4>Errors</h4><div class="table-wrap"><table><thead><tr><th>Status</th><th>Error code</th><th>When it happens</th></tr></thead><tbody><tr><td><strong>400</strong></td><td><code>validation_failed</code></td><td>A field breaks a rule or is unknown; <code>fields.appId</code> = "not an app you have opened" without an alias.</td></tr><tr><td><strong>429</strong></td><td><code>rate_limited</code></td><td>20 reports in the last 24 hours.</td></tr><tr><td><strong>403</strong></td><td><code>account_suspended</code>, <code>account_deleted</code></td><td>The account is not active.</td></tr></tbody></table></div>
+</div></details>
+
+<details class="endpoint" id="ep-user-activity-drops">
+<summary><span class="method m-post">POST</span><span class="path">/api/v1/activity-drops</span><span class="sum">Counts of activity cards the phone refused to show</span></summary>
+<div class="body"><dl class="meta"><dt>Audience</dt><dd>signed-in end user (the super app, once a day)</dd><dt>Client path</dt><dd><code>/api/v1/activity-drops</code> through the gateway</dd><dt>Internal path</dt><dd>same path on user-service</dd><dt>Auth</dt><dd><code>Authorization: Bearer $TOKEN</code>, forward-auth</dd><dt>Rate limit</dt><dd>60 per 60 s per client IP (route <code>activity-feedback</code>)</dd><dt>Implemented in</dt><dd><code>services/user-service/.../activity/ActivityFeedbackService.java#drops</code></dd></dl>
+<h4>Purpose</h4><p>The phone's card checker drops cards that break a rule; partners and staff need to know, but Adera never sees the cards. The phone sends anonymous counts, which are added to today's (UTC) row of <code>activity_drop_daily (app_id, day, reason, count)</code>. Kept 90 days. Staff read them with <a href="08b-staff-api.html#ep-staff-activity-drops">GET .../activity-drops</a>.</p>
+<h4>Request parameters</h4><div class="table-wrap"><table><thead><tr><th>Name</th><th>In</th><th>Type</th><th>Required</th><th>Constraints</th><th>Why it exists</th></tr></thead><tbody>
+<tr><td><code>items</code></td><td>body</td><td>list</td><td>yes</td><td>at most 50</td><td>One entry per app and reason.</td></tr>
+<tr><td><code>items[].appId</code></td><td>body</td><td>uuid</td><td>yes</td><td>items for apps the user has no alias for are skipped silently</td><td>Which partner.</td></tr>
+<tr><td><code>items[].reason</code></td><td>body</td><td>enum</td><td>yes</td><td><code>type_not_allowed</code>, <code>expiry_too_long</code>, <code>too_large</code>, <code>over_max_cards</code>, <code>invalid_card</code>, <code>feed_error</code>, <code>feed_timeout</code></td><td>What the partner must fix.</td></tr>
+<tr><td><code>items[].count</code></td><td>body</td><td>integer</td><td>yes</td><td>1 to 1000</td><td>Bounded so one phone cannot inflate a partner's numbers.</td></tr>
+</tbody></table></div>
+<h4>Example request</h4>
+<pre><code>curl -s -i -X POST "$GATEWAY/api/v1/activity-drops" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"items": [{"appId": "8c1d0f5e-2b7a-4f0e-9c1d-0b6c3a7e9f12", "reason": "expiry_too_long", "count": 4}]}'</code></pre>
+<pre class="out"><code>HTTP/1.1 204 No Content</code></pre>
+<h4>Errors</h4><div class="table-wrap"><table><thead><tr><th>Status</th><th>Error code</th><th>When it happens</th></tr></thead><tbody><tr><td><strong>400</strong></td><td><code>validation_failed</code></td><td>No <code>items</code> list, more than 50, an unknown field or reason, a count outside 1 to 1000; nothing is stored.</td></tr><tr><td><strong>403</strong></td><td><code>account_suspended</code>, <code>account_deleted</code></td><td>The account is not active.</td></tr></tbody></table></div>
+</div></details>
+
 <div class="pager"><a class="prev" href="08-endpoints.html"><small>Previous</small>8. Endpoint reference</a><a class="next" href="08b-staff-api.html"><small>Next</small>8b. Staff / dashboard API</a></div>
 <p class="footer">Adera backend documentation &middot; last verified 2026-10-25 &middot; <a href="../index.html">contents</a></p>
 </main>
