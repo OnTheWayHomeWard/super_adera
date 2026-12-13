@@ -21,7 +21,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * <li>{@code /api/**}: via the gateway with a verified user id, except the public banner list {@code /api/v1/banners},
  * which needs only the gateway (it is shown before sign-in);</li>
  * <li>{@code /internal/staff/verify}: via the gateway;</li>
- * <li>{@code /internal/apps/**}, {@code /internal/partner-keys/**}: other services, with the internal secret.</li>
+ * <li>{@code /internal/apps/**}, {@code /internal/partner-keys/**}, {@code /internal/activity-settings}, {@code /internal/audit}: other
+ * services, with the internal secret.</li>
  * </ul>
  * An empty secret disables its check (local dev only; a warning is logged at startup).
  */

@@ -58,6 +58,12 @@ public class ActivitySettingsRepository {
 		return jdbc.sql("SELECT " + COLUMNS + " FROM app_activity_settings ORDER BY app_id").query(this::row).list();
 	}
 
+	/** Apps whose staff grant of {@code activity.post} is GRANTED (gate 1; the user's own consent is gate 2, in user-service). */
+	public java.util.Set<UUID> activityPostGranted() {
+		return new java.util.HashSet<>(jdbc.sql("SELECT app_id FROM app_capability WHERE capability = 'activity.post' AND state = 'GRANTED'")
+			.query(UUID.class).list());
+	}
+
 	/** Writes the configurable part; the kill columns are left alone (they change only through kill / unkill). */
 	public void upsertSettings(Settings s, UUID by, Instant now) {
 		jdbc.sql("""
