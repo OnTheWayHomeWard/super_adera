@@ -20,7 +20,8 @@ export type Ability =
   | "audit.read" // the audit log (ADMIN)
   | "user.pii" // full phone, email, date of birth, extra JSON (ADMIN; VIEWER sees masked values)
   | "staff.manage" // staff list and changes (SUPER_ADMIN)
-  | "app.revive"; // move a KILLED app back (SUPER_ADMIN)
+  | "app.revive" // move a KILLED app back (SUPER_ADMIN)
+  | "activities.global"; // stop or restart every app's activities at once (SUPER_ADMIN)
 
 const NEEDED: Record<Ability, Role> = {
   write: "ADMIN",
@@ -28,6 +29,7 @@ const NEEDED: Record<Ability, Role> = {
   "user.pii": "ADMIN",
   "staff.manage": "SUPER_ADMIN",
   "app.revive": "SUPER_ADMIN",
+  "activities.global": "SUPER_ADMIN",
 };
 
 export function can(role: Role | null | undefined, ability: Ability): boolean {

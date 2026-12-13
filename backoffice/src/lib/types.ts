@@ -92,6 +92,65 @@ export interface AppDetail {
   notificationLimits: LimitRow[];
   environments: EnvironmentRow[];
   keys: KeyView[];
+  /** The app's activity settings when the server includes them (it may not: the Activities tab reads its own path). */
+  activitySettings?: ActivitySettings | null;
+}
+
+/** Card types a mini app can show in the Activity tab (docs/src/17-activities.html, section 14). */
+export type ActivityType = "info" | "yes_no" | "choice" | "dropdown" | "multi_choice" | "rating" | "text" | "status";
+export const ACTIVITY_TYPES: ActivityType[] = ["info", "yes_no", "choice", "dropdown", "multi_choice", "rating", "text", "status"];
+
+/** GET /apps/{appId}/activity-settings (defaults when nothing is saved yet). */
+export interface ActivitySettings {
+  appId: string;
+  enabled: boolean;
+  allowedTypes: ActivityType[];
+  maxCards: number;
+  maxHours: number;
+  minRefreshSeconds: number;
+  maxCardBytes: number;
+  feedUrl: string | null;
+  answerUrl: string | null;
+  killed: boolean;
+  killReason: string | null;
+  killedAt: string | null;
+  killedBy: string | null;
+  updatedAt: string | null;
+}
+
+/** GET /activity-settings/global: the switch that stops every app's activities at once. */
+export interface ActivityGlobal {
+  killAll: boolean;
+  reason: string | null;
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
+
+export type ActivityReportStatus = "OPEN" | "DISMISSED" | "ACTIONED";
+export const ACTIVITY_REPORT_STATUSES: ActivityReportStatus[] = ["OPEN", "DISMISSED", "ACTIONED"];
+
+/** A user's report of one card, with a copy of the card as the phone showed it. */
+export interface ActivityReport {
+  id: string;
+  appId: string;
+  appSlug?: string;
+  userId: string;
+  cardId: string;
+  reason: "SPAM" | "MISLEADING" | "OFFENSIVE" | "SCAM" | "OTHER";
+  note: string | null;
+  card: Record<string, unknown> | null;
+  status: ActivityReportStatus;
+  resolutionNote: string | null;
+  resolvedBy: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+}
+
+/** One line of GET /apps/{appId}/activity-drops: cards phones refused to show, counted per day and reason. */
+export interface ActivityDrop {
+  day: string;
+  reason: string;
+  count: number;
 }
 
 export interface CapabilityInfo {

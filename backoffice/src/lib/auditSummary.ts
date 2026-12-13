@@ -2,6 +2,8 @@
 
 const limit = (v: unknown): string => (v === null || v === undefined ? "unlimited" : String(v));
 
+const quoted = (v: unknown): string => (typeof v === "string" && v.trim() ? `"${v.trim()}"` : "no reason given");
+
 export function summariseAudit(action: string, meta: Record<string, unknown>): string {
   if (action === "limit.set") {
     // new entries have real fields; entries written before 2026-10-26 were converted by a migration
@@ -22,6 +24,15 @@ export function summariseAudit(action: string, meta: Record<string, unknown>): s
     const was = meta.previousState ? `was ${String(meta.previousState)}, ${say(meta.previousPurpose)}` : "new";
     const now = say(meta.purpose);
     return `${String(meta.capability)}: ${String(meta.state)}, ${now === "no purpose text" ? now : `purpose ${now}`} (${was})`;
+  }
+  if (action === "activities.set") {
+    const types = Array.isArray(meta.allowedTypes) && meta.allowedTypes.length ? meta.allowedTypes.join(", ") : "none";
+    return `${meta.enabled ? "on" : "off"}, types ${types}, max ${meta.maxCards ?? "?"} cards, ${meta.maxHours ?? "?"} hours, refresh at least ${meta.minRefreshSeconds ?? "?"} s, ${meta.maxCardBytes ?? "?"} bytes per card`;
+  }
+  if (action === "activities.kill") return `killed: ${quoted(meta.reason)}`;
+  if (action === "activities.unkill") return `back on: ${quoted(meta.reason)}`;
+  if (action === "activities.global_kill") {
+    return `${meta.killAll ? "all activities stopped" : "all activities back on"}: ${quoted(meta.reason)}`;
   }
   const text = Object.entries(meta)
     .map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : String(v)}`)
