@@ -148,3 +148,27 @@ export function overviewOf(data: unknown): MoneyOverview {
     : [];
   return { totals, apps };
 }
+
+/** A bank's account number rule must be a working regular expression (empty = any number). */
+export function patternProblem(pattern: string | null | undefined): string | null {
+  const p = (pattern ?? "").trim();
+  if (!p) return null;
+  if (p.length > 200) return "At most 200 characters.";
+  try {
+    new RegExp(p);
+    return null;
+  } catch {
+    return "Not a valid regular expression.";
+  }
+}
+
+/** Whether a sample account number passes the bank's rule (whole number must match). */
+export function accountNumberMatches(pattern: string | null | undefined, sample: string): boolean {
+  const p = (pattern ?? "").trim();
+  if (!p) return true;
+  try {
+    return new RegExp(`^(?:${p.replace(/^\^/, "").replace(/\$$/, "")})$`).test(sample.trim());
+  } catch {
+    return false;
+  }
+}

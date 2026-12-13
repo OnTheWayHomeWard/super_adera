@@ -1,0 +1,139 @@
+import { Alert, Button, Card, Col, Form, InputNumber, Row, Space, Spin, Switch, Tag, Typography } from "antd";
+import { useState } from "react";
+import { applyApiError, ConfirmButton, ErrorAlert, PageHeading, RoleGate, Time, useCan } from "../../components/common";
+import { api } from "../../lib/client";
+import { useApiQuery } from "../../lib/hooks";
+import { formToSettings, METHODS, settingsToForm, type PaymentSettingsForm } from "../../lib/money";
+import { CURRENCIES, type PaymentSettings } from "../../lib/types";
+
+/** Platform-wide payment settings (one app's currencies and limits stay on the app's Payment tab). */
+export function PaymentSettingsPage() {
+  const canWrite = useCan("write");
+  const q = useApiQuery<PaymentSettings>(["payment-settings"], "payment-settings");
+  const [form] = Form.useForm<PaymentSettingsForm>();
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  if (q.isLoading) return <Spin />;
+  if (q.error || !q.data) return <ErrorAlert error={q.error} title="Could not load the payment settings" />;
+  const s = q.data;
+
+  const put = async (body: Omit<PaymentSettings, "updatedAt" | "updatedBy">) => {
+    await api("payment-settings", { method: "PUT", body });
+    await q.refetch();
+  };
+  const submit = async (values: PaymentSettingsForm) => {
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    try {
+      await put(formToSettings(values, s, false));
+      setSaved(true);
+    } catch (e) {
+      setError(e);
+      applyApiError(form, e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const setKill = (killAll: boolean) => put({ ...formToSettings(settingsToForm(s), s, false), paymentsKillAll: killAll });
+
+  return (
+    <div style={{ maxWidth: 900 }}>
+      <PageHeading title="Payment settings" subtitle="For every app. Each app's currencies and amount limits are on its own Payment tab." />
+      <Alert
+        type={s.paymentsKillAll ? "error" : "success"}
+        showIcon
+        style={{ marginBottom: 16 }}
+        message={
+          s.paymentsKillAll ? (
+            <span>
+              <Tag color="red">ALL STOPPED</Tag> Every new payment is refused, for every app.
+            </span>
+          ) : (
+            "Payments run normally."
+          )
+        }
+        description={
+          s.updatedAt ? (
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              Settings changed <Time value={s.updatedAt} />
+              {s.updatedBy ? ` by ${s.updatedBy}` : ""}
+            </Typography.Text>
+          ) : undefined
+        }
+        action={
+          <div style={{ alignSelf: "center" }}>
+            <RoleGate ability="payments.killall" fallback={<Typography.Text type="secondary">Only a super admin can stop all payments.</Typography.Text>}>
+              {s.paymentsKillAll ? (
+                <ConfirmButton label="Restart payments" size="middle" type="primary" title="Restart payments for every app?" okText="Restart payments" description="Apps can create payments again (each still needs Stripe on and its own settings)." onConfirm={() => setKill(false)} />
+              ) : (
+                <ConfirmButton
+                  label="Stop all payments"
+                  size="middle"
+                  danger
+                  title="Stop every payment?"
+                  okText="Stop all payments"
+                  description={<Alert type="error" showIcon message="Every app's new payments are refused at once, and users cannot pay anything still open. Payments already paid and withdrawals are not touched. Use it for an incident." />}
+                  onConfirm={() => setKill(true)}
+                />
+              )}
+            </RoleGate>
+          </div>
+        }
+      />
+      <ErrorAlert error={error} title="Could not save" />
+      <Form form={form} layout="vertical" disabled={!canWrite} onFinish={submit} initialValues={settingsToForm(s)}>
+        <Card size="small" title="Card payments (Stripe)" style={{ marginBottom: 12 }}>
+          <Form.Item name="stripeEnabled" valuePropName="checked" extra="Off: card payments are refused for every app. Stripe runs in test mode for now." style={{ marginBottom: 0 }}>
+            <Switch checkedChildren="Stripe on" unCheckedChildren="Stripe off" />
+          </Form.Item>
+        </Card>
+        <Card size="small" title="Holding period" style={{ marginBottom: 12 }}>
+          <Form.Item
+            label="Days a payment stays pending before it can be withdrawn"
+            name="holdDays"
+            extra="Gives time for refunds and card disputes. Changing it affects payments from now on."
+            rules={[{ required: true, message: "Enter the number of days" }]}
+          >
+            <InputNumber min={0} max={60} precision={0} addonAfter="days" style={{ width: 180 }} />
+          </Form.Item>
+        </Card>
+        <Card size="small" title="Adera's fee" style={{ marginBottom: 12 }}>
+          <Typography.Paragraph type="secondary">A percentage of each payment, per currency and payment method. Taken when the payment succeeds.</Typography.Paragraph>
+          <Row gutter={12}>
+            {CURRENCIES.map((c) =>
+              METHODS.map((m) => (
+                <Col key={`${c}-${m.key}`} xs={24} sm={12}>
+                  <Form.Item label={`${c} · ${m.label}`} name={["fee", c, m.key]} rules={[{ required: true, message: "Enter the fee" }]}>
+                    <InputNumber min={0} max={50} step={0.1} precision={2} addonAfter="%" style={{ width: 180 }} />
+                  </Form.Item>
+                </Col>
+              )),
+            )}
+          </Row>
+        </Card>
+        <Card size="small" title="Minimum withdrawal" style={{ marginBottom: 12 }}>
+          <Row gutter={12}>
+            {CURRENCIES.map((c) => (
+              <Col key={c} xs={24} sm={12}>
+                <Form.Item label={c} name={["minWithdrawal", c]} rules={[{ required: true, message: "Enter the minimum" }]}>
+                  <InputNumber min={0} precision={2} addonAfter={c} style={{ width: 220 }} />
+                </Form.Item>
+              </Col>
+            ))}
+          </Row>
+        </Card>
+        <RoleGate ability="write" fallback={<Typography.Text type="secondary">Your role can view these settings but not change them.</Typography.Text>}>
+          <Space>
+            <Button type="primary" htmlType="submit" loading={busy}>
+              Save payment settings
+            </Button>
+            {saved && <Typography.Text type="success">Saved</Typography.Text>}
+          </Space>
+        </RoleGate>
+      </Form>
+    </div>
+  );
+}

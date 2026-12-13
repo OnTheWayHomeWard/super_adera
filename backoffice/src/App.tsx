@@ -1,5 +1,6 @@
 import {
   AuditOutlined,
+  BankOutlined,
   BellOutlined,
   ShopOutlined,
   DashboardOutlined,
@@ -37,6 +38,12 @@ import { BannerListPage } from "./pages/banners/BannerList";
 import { DashboardPage } from "./pages/Dashboard";
 import { LoginPage } from "./pages/Login";
 import { ModerationPage } from "./pages/Moderation";
+import { BanksPage } from "./pages/money/Banks";
+import { MoneyOverviewPage } from "./pages/money/MoneyOverview";
+import { PaymentListPage, PaymentShowPage } from "./pages/money/Payments";
+import { PaymentSettingsPage } from "./pages/money/PaymentSettings";
+import { PayoutAccountsPage } from "./pages/money/PayoutAccounts";
+import { WithdrawalsPage } from "./pages/money/Withdrawals";
 import { PartnerRequestListPage } from "./pages/partnerRequests/RequestList";
 import { PartnerRequestShowPage } from "./pages/partnerRequests/RequestShow";
 import { DocumentTypesPage } from "./pages/partners/DocumentTypes";
@@ -95,6 +102,13 @@ export function App() {
               { name: "apps", list: "/apps", create: "/apps/create", show: "/apps/:id", meta: { label: "Mini apps", icon: icon(<AppstoreOutlined />) } },
               { name: "partners", list: "/partners", create: "/partners/create", show: "/partners/:id", meta: { label: "Partners", icon: icon(<ShopOutlined />) } },
               { name: "partner-requests", list: "/partner-requests", show: "/partner-requests/:id", meta: { label: "Partner requests", icon: icon(<RequestsMenuIcon />) } },
+              { name: "money", meta: { label: "Money", icon: icon(<BankOutlined />) } },
+              { name: "money-overview", list: "/money", meta: { label: "Overview", parent: "money" } },
+              { name: "payments", list: "/money/payments", show: "/money/payments/:id", meta: { label: "Payments", parent: "money" } },
+              { name: "withdrawals", list: "/money/withdrawals", meta: { label: "Withdrawals", parent: "money" } },
+              { name: "payout-accounts", list: "/money/payout-accounts", meta: { label: "Payout accounts", parent: "money" } },
+              { name: "banks", list: "/money/banks", meta: { label: "Banks", parent: "money" } },
+              { name: "payment-settings", list: "/money/settings", meta: { label: "Payment settings", parent: "money" } },
               { name: "banners", list: "/banners", create: "/banners/create", edit: "/banners/:id", meta: { label: "Banners", icon: icon(<PictureOutlined />) } },
               { name: "activities", list: "/activities", meta: { label: "Activities", icon: icon(<ThunderboltOutlined />) } },
               { name: "moderation", list: "/moderation", meta: { label: "Moderation", icon: icon(<FlagOutlined />) } },
@@ -134,6 +148,15 @@ export function App() {
                 <Route path="/partner-requests">
                   <Route index element={<PartnerRequestListPage />} />
                   <Route path=":id" element={<PartnerRequestShowPage />} />
+                </Route>
+                <Route path="/money">
+                  <Route index element={<MoneyOverviewPage />} />
+                  <Route path="payments" element={<PaymentListPage />} />
+                  <Route path="payments/:id" element={<PaymentShowPage />} />
+                  <Route path="withdrawals" element={<WithdrawalsPage />} />
+                  <Route path="payout-accounts" element={<PayoutAccountsPage />} />
+                  <Route path="banks" element={<BanksPage />} />
+                  <Route path="settings" element={<PaymentSettingsPage />} />
                 </Route>
                 <Route path="/banners">
                   <Route index element={<BannerListPage />} />

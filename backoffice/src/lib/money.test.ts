@@ -50,3 +50,16 @@ describe("money helpers", () => {
     expect(overviewOf(null)).toEqual({ totals: [], apps: [] });
   });
 });
+
+describe("bank account number rules", async () => {
+  const { accountNumberMatches, patternProblem } = await import("./money");
+  it("checks the rule and a sample number", () => {
+    expect(patternProblem("^1000\\d{9}$")).toBeNull();
+    expect(patternProblem("")).toBeNull();
+    expect(patternProblem("([0-9")).toBe("Not a valid regular expression.");
+    expect(accountNumberMatches("^1000\\d{9}$", "1000123456789")).toBe(true);
+    expect(accountNumberMatches("1000\\d{9}", "x1000123456789")).toBe(false);
+    expect(accountNumberMatches("\\d{13}", "123")).toBe(false);
+    expect(accountNumberMatches(null, "anything")).toBe(true);
+  });
+});
