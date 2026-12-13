@@ -1,14 +1,26 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App as AntApp, ConfigProvider } from "antd";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
-import { AuthEvents, RequireSession, useMe } from "./auth/MeContext";
+import { AuthEvents, RequireSession } from "./auth/MeContext";
+import { PortalLayout } from "./components/PortalLayout";
+import { AppListPage } from "./pages/app/AppList";
+import { HomePage } from "./pages/Home";
 import { LoginPage } from "./pages/Login";
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: false } } });
 
-function Placeholder() {
-  const { me } = useMe();
-  return <div style={{ padding: 24 }}>{me.partner.company.legalName}</div>;
+function Protected() {
+  return (
+    <RequireSession>
+      <PortalLayout>
+        <Routes>
+          <Route index element={<HomePage />} />
+          <Route path="apps" element={<AppListPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </PortalLayout>
+    </RequireSession>
+  );
 }
 
 export function App() {
@@ -20,17 +32,7 @@ export function App() {
             <AuthEvents />
             <Routes>
               <Route path="/login" element={<LoginPage />} />
-              <Route
-                path="/*"
-                element={
-                  <RequireSession>
-                    <Routes>
-                      <Route index element={<Placeholder />} />
-                      <Route path="*" element={<Navigate to="/" replace />} />
-                    </Routes>
-                  </RequireSession>
-                }
-              />
+              <Route path="/*" element={<Protected />} />
             </Routes>
           </AntApp>
         </ConfigProvider>
