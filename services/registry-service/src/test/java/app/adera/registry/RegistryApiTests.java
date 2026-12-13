@@ -236,7 +236,7 @@ class RegistryApiTests {
 	void capabilitiesNeedReasonsWhereUsersSeeThemAndNotifyChannelsGetDefaultLimits() throws Exception {
 		UUID id = createApp(slug());
 		mvc.perform(get("/admin/api/v1/capabilities").header("X-Staff-Id", ADMIN_ID.toString()).header("X-Staff-Role", "VIEWER"))
-			.andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(10));
+			.andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(11));
 
 		// sensitive capability: a plain-language reason is mandatory
 		mvc.perform(as(put("/admin/api/v1/apps/{id}/capabilities/user.full_name", id), Role.ADMIN).contentType(MediaType.APPLICATION_JSON).content("{\"state\":\"GRANTED\"}"))
