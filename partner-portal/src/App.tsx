@@ -7,6 +7,9 @@ import { AppDetailPage } from "./pages/app/AppDetail";
 import { AppListPage } from "./pages/app/AppList";
 import { HomePage } from "./pages/Home";
 import { LoginPage } from "./pages/Login";
+import { NewRequestPage } from "./pages/requests/NewRequest";
+import { RequestDetailPage } from "./pages/requests/RequestDetail";
+import { RequestsPage } from "./pages/requests/RequestsPage";
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: false } } });
 
@@ -18,6 +21,9 @@ function Protected() {
           <Route index element={<HomePage />} />
           <Route path="apps" element={<AppListPage />} />
           <Route path="apps/:appId" element={<AppDetailPage />} />
+          <Route path="requests" element={<RequestsPage />} />
+          <Route path="requests/new" element={<NewRequestPage />} />
+          <Route path="requests/:id" element={<RequestDetailPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </PortalLayout>
