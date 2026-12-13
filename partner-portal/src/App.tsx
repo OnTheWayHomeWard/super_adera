@@ -8,6 +8,7 @@ import { AppListPage } from "./pages/app/AppList";
 import { HomePage } from "./pages/Home";
 import { CompanyPage } from "./pages/Company";
 import { LoginPage } from "./pages/Login";
+import { SecurityPage } from "./pages/Security";
 import { TeamPage } from "./pages/Team";
 import { MoneyPage } from "./pages/money/MoneyPage";
 import { TransactionDetailPage } from "./pages/money/TransactionDetail";
@@ -32,6 +33,7 @@ function Protected() {
           <Route path="money/*" element={<MoneyPage />} />
           <Route path="team" element={<TeamPage />} />
           <Route path="company" element={<CompanyPage />} />
+          <Route path="security" element={<SecurityPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </PortalLayout>

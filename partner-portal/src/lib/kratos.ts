@@ -103,7 +103,7 @@ export interface Kratos {
   startLogin(): Promise<string>;
   sendCode(flowId: string, email: string): Promise<void>;
   submitCode(flowId: string, email: string, code: string): Promise<string>;
-  whoami(token: string): Promise<{ state: "aal1_no_totp" | "aal2_required" | "aal2" | "invalid"; email?: string }>;
+  whoami(token: string): Promise<{ state: "aal1_no_totp" | "aal2_required" | "aal2" | "invalid"; email?: string; sessionId?: string }>;
   startEnrolment(token: string): Promise<{ flowId: string; secret: string }>;
   confirmEnrolment(token: string, flowId: string, code: string): Promise<void>;
   startSecondFactor(token: string): Promise<string>;
@@ -141,7 +141,7 @@ export function createKratos(fetcher: Fetcher = (...args) => fetch(...args)): Kr
       if (r.status !== 200) throw rejected(r, "Could not check the session.");
       const session = r.json as Flow & { authenticator_assurance_level?: string; identity?: { traits?: { email?: string } } };
       const email = session.identity?.traits?.email;
-      return { state: session.authenticator_assurance_level === "aal2" ? "aal2" : "aal1_no_totp", email };
+      return { state: session.authenticator_assurance_level === "aal2" ? "aal2" : "aal1_no_totp", email, ...(session.id ? { sessionId: session.id } : {}) };
     },
 
     async startEnrolment(token) {
