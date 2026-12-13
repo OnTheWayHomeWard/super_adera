@@ -220,7 +220,9 @@ Cache-Control: private, max-age=0, must-revalidate
   "removed": ["3b9e1a77-..."]
 }</code></pre>
 <ul>
-<li>A source is listed only if: the app is LIVE, activities are enabled and not killed, the user has an alias for it, and the user granted <code>activity.post</code>. <code>removed</code> lists apps whose cached cards the phone must delete now (killed, consent withdrawn).</li>
+<li>A source is listed only if: the app is LIVE, activities are enabled and not killed, the user has an alias for it, the user granted <code>activity.post</code>, and <b>the user opened the app in the last 90 days</b> (<code>ACTIVITY_SOURCE_INACTIVE_DAYS</code>; forgotten apps drop out by themselves). So with 100 apps allowed to post and a user who uses 10, the phone gets at most those 10.</li>
+<li><b>At most 20 sources</b> (<code>ACTIVITY_MAX_SOURCES</code>), Adera first, then the apps the user opened most recently. A heavy user with 50 apps does not cause 50 fetches.</li>
+<li> <code>removed</code> lists apps whose cached cards the phone must delete now (killed, consent withdrawn).</li>
 <li>The ETag covers the list and the settings, not the tickets: on <code>304</code> the phone keeps using its tickets until 1 minute before they expire, then calls without <code>If-None-Match</code> to get new ones.</li>
 <li>Rate limit: 60 per minute per user at the gateway.</li>
 </ul>
@@ -398,10 +400,10 @@ PUT  /admin/api/v1/activity-settings/global          { "killAll": true, "reason"
 <tr><td><code>yes_no</code></td><td>2 options</td><td><code>{"value"}</code></td><td><span class="badge notyet">phase 1</span></td></tr>
 <tr><td><code>choice</code></td><td>2–6 buttons</td><td><code>{"value"}</code></td><td><span class="badge notyet">phase 1</span></td></tr>
 <tr><td><code>dropdown</code></td><td>2–20 options, placeholder, submit label</td><td><code>{"value"}</code></td><td><span class="badge notyet">phase 1</span></td></tr>
-<tr><td><code>multi_choice</code></td><td>2–10 options, min, max</td><td><code>{"values"}</code></td><td><span class="badge partial">phase 2</span></td></tr>
-<tr><td><code>rating</code></td><td>3–5 stars, optional comment</td><td><code>{"stars","comment"}</code></td><td><span class="badge partial">phase 2</span></td></tr>
-<tr><td><code>text</code></td><td>placeholder, max length (≤ 500)</td><td><code>{"text"}</code></td><td><span class="badge partial">phase 2</span></td></tr>
-<tr><td><code>status</code></td><td>2–8 steps and the current step (the partner moves it; the phone re-fetches)</td><td>none</td><td><span class="badge ours">later</span></td></tr>
+<tr><td><code>multi_choice</code></td><td>2–10 options, min, max</td><td><code>{"values"}</code></td><td><span class="badge notyet">phase 1</span></td></tr>
+<tr><td><code>rating</code></td><td>3–5 stars, optional comment</td><td><code>{"stars","comment"}</code></td><td><span class="badge notyet">phase 1</span></td></tr>
+<tr><td><code>text</code></td><td>placeholder, max length (≤ 500)</td><td><code>{"text"}</code></td><td><span class="badge notyet">phase 1</span></td></tr>
+<tr><td><code>status</code></td><td>2–8 steps and the current step (the partner moves it; the phone re-fetches), optional button</td><td>none</td><td><span class="badge notyet">phase 1</span></td></tr>
 <tr><td><code>date_time</code>, <code>quantity</code>, <code>approve</code>, <code>countdown</code>, <code>pay</code></td><td>see the earlier draft; <code>pay</code> needs the payment service</td><td></td><td><span class="badge ours">later</span></td></tr>
 </tbody></table></div>
 </section>
@@ -493,9 +495,9 @@ PUT  /admin/api/v1/activity-settings/global          { "killAll": true, "reason"
 <div class="table-wrap"><table>
 <thead><tr><th>Phase</th><th>Work</th></tr></thead>
 <tbody>
-<tr><td><span class="badge notyet">phase 1</span></td><td>Settings and kill switch (registry, backoffice); <code>activity.post</code> capability; signing keys and <code>jwks.json</code>; <code>activity-sources</code>; partner spec and Node reference; Bridge Lab feed and answer endpoints with test cards for each rule (wrong type, too long, too big, killed); types info, yes_no, choice, dropdown; reports</td></tr>
+<tr><td><span class="badge notyet">phase 1</span></td><td>Settings and kill switch (registry, backoffice); <code>activity.post</code> capability; activity tickets signed with the existing Adera key behind <code>jwks.json</code>; <code>activity-sources</code> (90-day and 20-source rules); partner guide and Node reference; Bridge Lab feed and answer endpoints with a composer and test cards for each rule (wrong type, too long, too big, killed); <b>all eight types</b>: info, yes_no, choice, dropdown, multi_choice, rating, text, status; reports and dropped-card counts</td></tr>
 <tr><td><span class="badge notyet">phase 1</span> (Flutter)</td><td>Activity tab, renderer and checker, ticket and ETag cache, parallel fetch, offline answers, badge, ⋯ menu (hide, report)</td></tr>
-<tr><td><span class="badge partial">phase 2</span></td><td>multi_choice, rating, text, status; dropped-card reports for partners; Adera's own source with campaigns and counts</td></tr>
+<tr><td><span class="badge partial">phase 2</span></td><td>Adera's own source with campaigns and counts; change hints</td></tr>
 <tr><td><span class="badge ours">later</span></td><td>In-app inbox moved to partner feeds; notification retention; pay cards after the payment service</td></tr>
 </tbody></table></div>
 </section>
