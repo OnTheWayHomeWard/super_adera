@@ -115,7 +115,7 @@ export function PaymentShowPage() {
           <Descriptions.Item label="Net to the app">{formatMinor(p.net, p.currency)}</Descriptions.Item>
           <Descriptions.Item label="Paid with">{cardText(p)}</Descriptions.Item>
           <Descriptions.Item label="Provider">
-            {p.provider ?? "-"} {p.providerRef ? <Mono>{p.providerRef}</Mono> : null}
+            {p.provider ?? "Stripe"} {(p.providerRef ?? p.providerIntentId) ? <Mono>{p.providerRef ?? p.providerIntentId}</Mono> : null}
           </Descriptions.Item>
           <Descriptions.Item label="User (app's alias)">{p.userAlias ? <Mono>{p.userAlias}</Mono> : "-"}</Descriptions.Item>
           <Descriptions.Item label="Created">
@@ -128,7 +128,9 @@ export function PaymentShowPage() {
             <Time value={p.availableAt} />
           </Descriptions.Item>
           <Descriptions.Item label="Withdrawal">{p.withdrawalId ? <Mono>{p.withdrawalId}</Mono> : "-"}</Descriptions.Item>
-          {p.failureReason && <Descriptions.Item label="Why it failed">{p.failureReason}</Descriptions.Item>}
+          {(p.failureReason || p.failureMessage || p.failureCode) && (
+            <Descriptions.Item label="Why it failed">{[p.failureMessage ?? p.failureReason, p.failureCode].filter(Boolean).join(" · ")}</Descriptions.Item>
+          )}
         </Descriptions>
       </Card>
       {p.timeline && p.timeline.length > 0 && (
@@ -137,7 +139,7 @@ export function PaymentShowPage() {
             items={p.timeline.map((t) => ({
               children: (
                 <span>
-                  <StatusTag value={t.status} /> <Time value={t.at} />
+                  <StatusTag value={t.status ?? t.type} /> <Time value={t.at} />
                   {t.note ? <Typography.Text type="secondary"> · {t.note}</Typography.Text> : null}
                 </span>
               ),

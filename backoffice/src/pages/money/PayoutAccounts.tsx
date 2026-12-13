@@ -70,7 +70,7 @@ export function PayoutAccountsPage() {
           },
           { title: "Status", render: (_, a) => <StatusTag value={a.status} /> },
           { title: "Usable", render: (_, a) => (a.status === "APPROVED" || a.usableFrom ? usableFromText(a) : <Typography.Text type="secondary">-</Typography.Text>) },
-          { title: "Note", render: (_, a) => a.rejectReason ?? "" },
+          { title: "Note", render: (_, a) => a.statusNote ?? a.rejectReason ?? "" },
           {
             title: "",
             render: (_, a) => (

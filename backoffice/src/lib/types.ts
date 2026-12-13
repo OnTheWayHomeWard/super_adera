@@ -538,11 +538,16 @@ export interface Payment {
   provider?: string | null;
   providerRef?: string | null;
   failureReason?: string | null;
+  failureCode?: string | null;
+  failureMessage?: string | null;
+  providerIntentId?: string | null;
   createdAt: string;
   paidAt: string | null;
   availableAt: string | null;
+  releasedAt?: string | null;
   withdrawalId: string | null;
-  timeline?: { status: string; at: string; note?: string | null }[];
+  /** payment-service sends {type, at}; {status, at, note} is read too. */
+  timeline?: { type?: string; status?: string; at: string; note?: string | null }[];
 }
 
 export type PayoutAccountStatus = "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "NEEDS_STRIPE_ONBOARDING" | "DISABLED";
@@ -561,6 +566,9 @@ export interface PayoutAccount {
   usableFrom: string | null;
   isDefault: boolean;
   rejectReason?: string | null;
+  /** Why it has this status (rejection reason, Stripe onboarding state, ...). */
+  statusNote?: string | null;
+  usableNow?: boolean;
   createdAt?: string;
 }
 
@@ -577,6 +585,9 @@ export interface Withdrawal {
   status: WithdrawalStatus;
   note: string | null;
   rejectReason: string | null;
+  decisionNote?: string | null;
+  failureReason?: string | null;
+  transferId?: string | null;
   reference: string | null;
   requestedBy: { memberId: string; name: string } | null;
   requestedAt: string;

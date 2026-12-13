@@ -74,6 +74,13 @@ export function WithdrawalsPage() {
                 {w.requestedBy?.name && <div>By {w.requestedBy.name}</div>}
                 {w.note && <div>Partner: {w.note}</div>}
                 {w.rejectReason && <div>Rejected: {w.rejectReason}</div>}
+                {w.decisionNote && <div>Staff: {w.decisionNote}</div>}
+                {w.failureReason && <div>Failed: {w.failureReason}</div>}
+                {w.transferId && (
+                  <div>
+                    Stripe transfer <Mono>{w.transferId}</Mono>
+                  </div>
+                )}
                 {w.reference && (
                   <div>
                     Reference <Mono>{w.reference}</Mono>
