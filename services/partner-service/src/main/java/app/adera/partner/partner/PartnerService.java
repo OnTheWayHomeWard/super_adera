@@ -106,8 +106,27 @@ public class PartnerService {
 			errors.put("owner", "required: {name, email, phone?, title?}");
 		}
 		Fields.throwIfAny(errors);
-		Partner.Company company = prefixed("company.", () -> CompanyRules.merge(null, (Map<String, Object>) body.get("company"), CompanyRules.FIELDS));
-		PersonRules owner = prefixed("owner.", () -> PersonRules.parse((Map<String, Object>) body.get("owner"), Set.of()));
+		// both parts are checked before answering, so every problem comes back at once
+		Map<String, Object> all = new LinkedHashMap<>();
+		Partner.Company parsedCompany = null;
+		PersonRules parsedOwner = null;
+		try {
+			parsedCompany = prefixed("company.", () -> CompanyRules.merge(null, (Map<String, Object>) body.get("company"), CompanyRules.FIELDS));
+		}
+		catch (ApiException e) {
+			all.putAll(e.fields());
+		}
+		try {
+			parsedOwner = prefixed("owner.", () -> PersonRules.parse((Map<String, Object>) body.get("owner"), Set.of()));
+		}
+		catch (ApiException e) {
+			all.putAll(e.fields());
+		}
+		if (!all.isEmpty()) {
+			throw new ApiException(400, "validation_failed", all);
+		}
+		Partner.Company company = parsedCompany;
+		PersonRules owner = parsedOwner;
 		Instant now = clock.instant();
 		Partner partner = new Partner(UUID.randomUUID(), "ACTIVE", null, "PENDING", null, null, null, company, actor.id(), now, now);
 		UUID identity = kratos.createIdentity(owner.email(), owner.name(), owner.phone());
