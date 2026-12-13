@@ -105,7 +105,7 @@
 <p class="lead">Interactive cards (a yes/no question, choices, a dropdown, a rating, a status) that a mini app shows its users in the super app's <b>Activity</b> tab. <b>The mini app hosts its activities and their answers on its own server, at its own cost.</b> The super app asks each mini app for the current user's cards, draws them with Adera's own components, and sends the user's answer straight back to the mini app. Adera stores no activity and no answer; it only decides <b>who may show what</b>, and can switch any app off instantly.</p>
 <div class="callout ok"><span class="label">Status</span><p><span class="badge built">phase 1 built 2026-12-13</span> Built: all eight card types (<code>info</code>, <code>yes_no</code>, <code>choice</code>, <code>dropdown</code>, <code>multi_choice</code>, <code>rating</code>, <code>text</code>, <code>status</code>); per-app settings (approved types, limits, feed and answer URLs) and the capability <code>activity.post</code> in registry-service and the backoffice; the kill switch per app and globally; <code>GET /api/v1/activity-sources</code> (90-day and 20-source rules, ETag without tickets) in user-service; activity tickets signed by notification-service with the launch-token key; user reports with a staff queue; dropped-card counts; the Bridge Lab reference feed and answer endpoints with a composer, rule breakers and the AC test group (AC01 to AC29). <b>Phase 2, not built:</b> Adera's own questions (section 15) and change hints (section 17.4). The super app's Activity tab is specified but lives in the Flutter project.</p>
 <p><b>Guides:</b> <a href="../guides/partner-activities/index.html">Activities for mini apps</a> (partners: ticket check, feed, answers, card reference), <a href="../guides/super-app-activities/index.html">Activities in the super app</a> (the Flutter specification: sources, fetching, checker, rendering, answers, menu) and <a href="../guides/admin-activities/index.html">Activities for staff</a> (settings, kill switches, reports, drops, runbooks). Endpoints: <a href="08a-user-api.html#activities">8a</a>, <a href="08b-staff-api.html#activities">8b</a>, <a href="08d-internal-api.html#activities">8d</a>.</p>
-<p><b>Where the build differs from the text below, the build and the guides win:</b> tickets are signed with <b>RS256</b> (the launch-token key, not ES256) and their <code>iss</code> is <code>"adera"</code>; the answer body is <code>{"cardId", "version", "answer": {...}, "answerId", "answeredAt"}</code> (the value inside <code>answer</code>); a source carries <code>logoUrl</code> and <code>ticketExpiresAt</code>, and its <code>limits</code> include <code>minRefreshSeconds</code>; the sources answer has <code>Cache-Control: private, no-cache</code>; tickets are signed by notification-service (it holds the key) at the request of user-service; the gateway limit on activity-sources is 120 per minute per client address (not per user); there is no per-type kill: staff untick the type.</p></div>
+<p><b>Where the build differs from the design text below, the build and the guides win.</b> Sections 6, 7 and 9 are updated to the build (RS256 tickets with <code>iss</code> <code>"adera"</code>, signed by notification-service; <code>{"answer": {...}}</code> in the answer body). Also: there is no per-type kill switch (staff untick the type); feed and answer URLs may use <code>http</code> only for the hosts <code>localhost</code> and <code>127.0.0.1</code>; killing an app that was never configured creates its settings row with activities off.</p></div>
 
 <section><h2 id="summary">1. Summary</h2>
 <div class="table-wrap"><table>
@@ -139,7 +139,7 @@
 <tr><td>Activity settings per app (enabled, approved types, limits, <code>feedUrl</code>, <code>answerUrl</code>)</td><td>registry-service, backoffice tab "Activities"</td><td>New settings</td></tr>
 <tr><td>Capability <code>activity.post</code> ("Can show you questions and updates in Activity")</td><td>Existing consent system (user-service), existing consent sheet</td><td>New capability value</td></tr>
 <tr><td><code>GET /api/v1/activity-sources</code></td><td>user-service (it already knows aliases and consent) behind the gateway</td><td>New endpoint</td></tr>
-<tr><td>Activity ticket: a signed JWT, and Adera's public keys at <code>/.well-known/jwks.json</code></td><td>user-service signs; the gateway serves the key page</td><td>New</td></tr>
+<tr><td>Activity ticket: a signed JWT, and Adera's public keys at <code>/.well-known/jwks.json</code></td><td>notification-service signs (the launch-token key) when user-service asks; the gateway serves the key page</td><td>New</td></tr>
 <tr><td>Kill switch (per app, per type, global) and reports</td><td>registry-service + backoffice</td><td>New</td></tr>
 <tr><td>Activity tab, card renderer, ticket and ETag cache</td><td>Super app (Flutter)</td><td>New</td></tr>
 <tr><td>Feed and answer endpoints</td><td>Each mini app's backend</td><td>Built by partners (spec, Node reference, Bridge Lab tests from us)</td></tr>
@@ -199,63 +199,61 @@
 </section>
 
 <section><h2 id="sources-api">6. Adera: <code>GET /api/v1/activity-sources</code></h2>
-<p>Called by the super app with the user's session. Cheap: it reads the user's aliases, their <code>activity.post</code> consents and the apps' activity settings (all indexed, cacheable). It writes nothing.</p>
+<p>Called by the super app with the user's session. Cheap: it reads the user's aliases, their <code>activity.post</code> consents and the apps' activity settings (registry-service's list, cached 15 s in user-service, <code>ACTIVITY_SETTINGS_CACHE_SECONDS</code>). It writes nothing. Full entry: <a href="08a-user-api.html#ep-user-activity-sources">8a</a>.</p>
 <pre><code>GET /api/v1/activity-sources
 Authorization: Bearer &lt;user session&gt;
-If-None-Match: "src-4f1c"
+If-None-Match: "src-4f1c..."
 
 HTTP/1.1 200 OK
-ETag: "src-77aa"
-Cache-Control: private, max-age=0, must-revalidate
+ETag: "src-77aa..."
+Cache-Control: private, no-cache
 {
   "killAll": false,
   "sources": [
-    { "appId": "adera", "name": {"en": "Adera"}, "priority": 0,
-      "feedUrl": "https://api.adera.et/activity/v1/feed", "answerUrl": "https://api.adera.et/activity/v1/answer",
-      "ticket": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImFjdC0yMDI3LTAxIn0...",
-      "limits": {"types": ["yes_no", "choice", "rating"], "maxCards": 3, "maxHours": 168, "maxCardBytes": 4096} },
-    { "appId": "8c1d0f5e-...", "name": {"en": "Habesha Rides", "am": "ሐበሻ ራይድስ"}, "logo": "https://.../logo-96.png", "priority": 10,
+    { "appId": "8c1d0f5e-...", "name": {"en": "Habesha Rides", "am": "ሐበሻ ራይድስ"}, "logoUrl": "https://.../logo.png?X-Amz-...", "priority": 10,
       "feedUrl": "https://rides.example.et/adera/activities", "answerUrl": "https://rides.example.et/adera/answers",
-      "ticket": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImFjdC0yMDI3LTAxIn0...",
-      "limits": {"types": ["yes_no", "dropdown"], "maxCards": 3, "maxHours": 24, "maxCardBytes": 4096} }
+      "ticket": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Ii4uLiJ9...",
+      "ticketExpiresAt": "2027-01-18T10:20:00Z",
+      "limits": {"types": ["yes_no", "dropdown"], "maxCards": 3, "maxHours": 24, "maxCardBytes": 4096, "minRefreshSeconds": 120} }
   ],
   "removed": ["3b9e1a77-..."]
 }</code></pre>
 <ul>
-<li>A source is listed only if: the app is LIVE, activities are enabled and not killed, the user has an alias for it, the user granted <code>activity.post</code>, and <b>the user opened the app in the last 90 days</b> (<code>ACTIVITY_SOURCE_INACTIVE_DAYS</code>; forgotten apps drop out by themselves). So with 100 apps allowed to post and a user who uses 10, the phone gets at most those 10.</li>
-<li><b>At most 20 sources</b> (<code>ACTIVITY_MAX_SOURCES</code>), Adera first, then the apps the user opened most recently. A heavy user with 50 apps does not cause 50 fetches.</li>
-<li> <code>removed</code> lists apps whose cached cards the phone must delete now (killed, consent withdrawn).</li>
-<li>The ETag covers the list and the settings, not the tickets: on <code>304</code> the phone keeps using its tickets until 1 minute before they expire, then calls without <code>If-None-Match</code> to get new ones.</li>
-<li>Rate limit: 60 per minute per user at the gateway.</li>
+<li>A source is listed only if: the app is LIVE, staff granted it <code>activity.post</code>, activities are enabled and not killed (and the global kill is off), <b>both</b> <code>feedUrl</code> and <code>answerUrl</code> are set, the user has an alias for it, the user granted <code>activity.post</code>, and <b>the user opened the app in the last 90 days</b> (<code>ACTIVITY_SOURCE_INACTIVE_DAYS</code>, from <code>app_user_alias.last_opened_at</code>, which the launch endpoint updates at most once an hour). So with 100 apps allowed to post and a user who uses 10, the phone gets at most those 10.</li>
+<li><b>At most 20 sources</b> (<code>ACTIVITY_MAX_SOURCES</code>), the apps the user opened most recently first. A heavy user with 50 apps does not cause 50 fetches. All partner apps have <code>priority</code> 10; Adera's own source (phase 2, section 15) will have 0.</li>
+<li><code>removed</code> lists every other app the user has an alias for that has activity settings: killed, disabled, without URLs, consent withdrawn, not opened for 90 days, not live, or beyond the 20-source cap. The phone deletes their cached cards now. With <code>killAll: true</code>, <code>sources</code> is empty and every such app is in <code>removed</code>.</li>
+<li>The ETag covers the answer without the tickets (and with the logo's image id instead of its signed link) plus the user's language: on <code>304</code> nothing is signed and the phone keeps using its tickets until 1 minute before they expire, then calls without <code>If-None-Match</code> to get new ones.</li>
+<li>If registry-service cannot answer, activity-sources answers <code>503</code>: it never uses settings older than the cache time, so a kill is never hidden. A suspended or deleted account gets <code>403 account_suspended</code> / <code>account_deleted</code>.</li>
+<li>Rate limit: 120 per minute per client address at the gateway (route <code>activity-sources</code>; several phones can share one address).</li>
 </ul>
 </section>
 
 <section><h2 id="ticket">7. The activity ticket</h2>
-<p>A JSON Web Token signed by Adera with ES256, valid 10 minutes, one per user and app. The partner checks it <b>offline</b> with Adera's public keys, so a million users opening the tab do not call Adera's verify endpoint.</p>
+<p>A JSON Web Token signed by Adera with <b>RS256</b>, using the same key, <code>kid</code> and issuer as the launch tokens, valid 10 minutes, one per user and app. user-service asks notification-service (which holds the key behind <code>/.well-known/jwks.json</code>) to sign all of a user's tickets in one call (<a href="08d-internal-api.html#ep-int-activity-tickets"><code>POST /internal/activity-tickets</code></a>). The partner checks it <b>offline</b> with Adera's public keys, so a million users opening the tab do not call Adera's verify endpoint.</p>
 <pre><code>// header
-{ "alg": "ES256", "kid": "act-2027-01", "typ": "JWT" }
-// claims
+{ "alg": "RS256", "typ": "JWT", "kid": "&lt;the launch-token key id&gt;" }
+// claims (nothing else)
 {
-  "iss": "https://api.adera.et",
+  "iss": "adera",
   "aud": "8c1d0f5e-...",            // the mini app's id: a ticket for another app is useless here
   "sub": "u_p_a77cb65c9b1b3057f9b66260f9142a30",   // the per-app alias, never the Adera user id
-  "scope": "activity",
-  "iat": 1799830800, "exp": 1799831400,            // 10 minutes
-  "jti": "tkt_01JF...",
+  "scope": "activity",                             // a launch token has no scope: it can never open a feed
   "lang": "am",
-  "lim": { "types": ["yes_no", "dropdown"], "maxCards": 3, "maxHours": 24 }
+  "lim": { "types": ["yes_no", "dropdown"], "maxCards": 3, "maxHours": 24, "maxCardBytes": 4096 },
+  "iat": 1799830800, "exp": 1799831400,            // 10 minutes
+  "jti": "5b0f8a52-6a0e-4d3c-9d6e-1f2a3b4c5d6e"
 }</code></pre>
-<p><b>The partner must check</b>: the signature with the key named by <code>kid</code> from <code>GET /.well-known/jwks.json</code> (cache it 1 hour, refresh on an unknown <code>kid</code>); <code>iss</code>; <code>aud</code> equals its own app id; <code>scope</code> is <code>activity</code>; <code>exp</code> not passed (allow 60 s clock skew). Then <code>sub</code> is the user. Reference check in Node:</p>
+<p><b>The partner must check</b>: <code>alg</code> is RS256; the signature with the key named by <code>kid</code> from <code>GET /.well-known/jwks.json</code> (cache it 1 hour, refresh on an unknown <code>kid</code>); <code>iss</code> is <code>"adera"</code>; <code>aud</code> equals its own app id; <code>scope</code> is <code>activity</code>; <code>exp</code> not passed (allow 60 s clock skew). Then <code>sub</code> is the user. Reference check in Node (Java, Python and a no-dependency Node version are in the partner guide <code>docs/guides/partner-activities/</code>):</p>
 <pre><code>import { createRemoteJWKSet, jwtVerify } from "jose";
-const jwks = createRemoteJWKSet(new URL("https://api.adera.et/.well-known/jwks.json"));
+const jwks = createRemoteJWKSet(new URL(process.env.ADERA_BASE + "/.well-known/jwks.json"));
 export async function aderaUser(req) {
   const token = (req.headers.authorization || "").replace(/^Bearer /, "");
   const { payload } = await jwtVerify(token, jwks, {
-    issuer: "https://api.adera.et", audience: process.env.ADERA_APP_ID, clockTolerance: 60 });
+    algorithms: ["RS256"], issuer: "adera", audience: process.env.ADERA_APP_ID, clockTolerance: 60 });
   if (payload.scope !== "activity") throw new Error("wrong scope");
   return { alias: payload.sub, lang: payload.lang, limits: payload.lim };
 }</code></pre>
-<p>Keys rotate: a new <code>kid</code> is published a week before use, and old keys stay in the key page until every ticket signed with them has expired.</p>
+<p>Keys rotate: a new <code>kid</code> is published before use, and old keys stay in the key page until every ticket signed with them has expired.</p>
 </section>
 
 <section><h2 id="feed-api">8. Mini app: the feed endpoint</h2>
@@ -305,7 +303,7 @@ Cache-Control: private, max-age=300          (the phone will not ask again withi
 <pre><code>POST {answerUrl}
 Authorization: Bearer &lt;activity ticket&gt;
 Content-Type: application/json
-{ "cardId": "pickup-881", "version": 3, "value": "11", "answerId": "ans_9f2c1e7a", "answeredAt": "2027-01-18T10:14:03Z" }
+{ "cardId": "pickup-881", "version": 3, "answer": {"value": "11"}, "answerId": "6f1c2e7a-4b1d-4e55-a0f3-2c9d8e7b6a10", "answeredAt": "2027-01-18T10:14:03Z" }
 
 HTTP/1.1 200 OK
 { "card": { "id": "pickup-881", "type": "dropdown", ..., "answer": {"value": "11"},
