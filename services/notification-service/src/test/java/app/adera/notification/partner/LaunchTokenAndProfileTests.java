@@ -281,4 +281,25 @@ class LaunchTokenAndProfileTests {
 		assertThat(rows.toString()).doesNotContain("Hana");
 	}
 
+	// ---------- activity tickets (docs section 17): same key and issuer as the launch token ----------
+
+	@Test
+	void activityTicketsNeedTheInternalSecretAndShareTheLaunchTokenKeyAndIssuer() throws Exception {
+		String body = "{\"tickets\":[{\"appId\":\"" + appId + "\",\"alias\":\"" + alias + "\",\"lang\":\"en\","
+				+ "\"lim\":{\"types\":[\"yes_no\"],\"maxCards\":3,\"maxHours\":24,\"maxCardBytes\":4096}}]}";
+		mvc.perform(post("/internal/activity-tickets").contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isUnauthorized());
+		mvc.perform(post("/internal/activity-tickets").header("X-Internal-Secret", "nope").contentType(MediaType.APPLICATION_JSON).content(body))
+			.andExpect(status().isUnauthorized());
+		String res = mvc.perform(post("/internal/activity-tickets").header("X-Internal-Secret", "int-secret").contentType(MediaType.APPLICATION_JSON).content(body))
+			.andExpect(status().isOk()).andExpect(jsonPath("$.tickets[0].appId").value(appId.toString()))
+			.andExpect(jsonPath("$.tickets[0].expiresAt").exists()).andReturn().getResponse().getContentAsString();
+		String ticket = json.readTree(res).get("tickets").get(0).get("token").asString();
+		String launch = json.readTree(signToken("{\"appId\":\"" + appId + "\",\"alias\":\"" + alias + "\",\"scopes\":[]}")).get("token").asString();
+		assertThat(decodePart(ticket, 0).get("kid").asString()).isEqualTo(decodePart(launch, 0).get("kid").asString());
+		assertThat(decodePart(ticket, 1).get("iss").asString()).isEqualTo(decodePart(launch, 1).get("iss").asString());
+		assertThat(decodePart(ticket, 1).get("scope").asString()).isEqualTo("activity");
+		mvc.perform(post("/internal/activity-tickets").header("X-Internal-Secret", "int-secret").contentType(MediaType.APPLICATION_JSON).content("{\"tickets\":\"x\"}"))
+			.andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("validation_failed")).andExpect(jsonPath("$.fields.tickets").exists());
+	}
+
 }

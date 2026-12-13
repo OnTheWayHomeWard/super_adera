@@ -14,12 +14,11 @@ import app.adera.notification.partner.PartnerProperties;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Signs the launch token of a mini app (docs section 14, section 4) with the SAME Adera key that signs responses and callbacks, so a
- * partner verifies it with the public key at /.well-known/jwks.json. The key lives only here; user-service decides who may get a
- * token and what the scopes are, then asks this endpoint to sign. Internal only (X-Internal-Secret), never routed by the gateway.
+ * partner verifies it with the public key at /.well-known/jwks.json (built by {@link AderaJwt}, like the activity tickets). The key
+ * lives only here; user-service decides who may get a token and what the scopes are, then asks this endpoint to sign. Internal only (X-Internal-Secret), never routed by the gateway.
  *
  * <p>Token: RS256 JWT, header {@code {"alg":"RS256","typ":"JWT","kid":<key id>}}, claims {@code iss} "adera", {@code aud} the app id,
  * {@code sub} the user's pseudonymous id for that app (never the real user id), {@code env} "dev" or "prod", {@code scopes} the
@@ -32,14 +31,12 @@ public class LaunchTokenController {
 	private static final Pattern ALIAS = Pattern.compile("^u_p_[A-Za-z0-9_]{1,60}$");
 	private static final Pattern CAPABILITY = Pattern.compile("^[a-z][a-z0-9_.]{1,38}$");
 
-	private final SigningKeyHolder keys;
+	private final AderaJwt jwt;
 	private final PartnerProperties props;
-	private final JsonMapper mapper;
 
-	public LaunchTokenController(SigningKeyHolder keys, PartnerProperties props, JsonMapper mapper) {
-		this.keys = keys;
+	public LaunchTokenController(AderaJwt jwt, PartnerProperties props) {
+		this.jwt = jwt;
 		this.props = props;
-		this.mapper = mapper;
 	}
 
 	@PostMapping("/internal/launch-tokens")
@@ -81,12 +78,8 @@ public class LaunchTokenController {
 		}
 
 		Instant now = Instant.now();
-		Map<String, Object> header = new LinkedHashMap<>();
-		header.put("alg", "RS256");
-		header.put("typ", "JWT");
-		header.put("kid", keys.keyId());
 		Map<String, Object> claims = new LinkedHashMap<>();
-		claims.put("iss", "adera");
+		claims.put("iss", AderaJwt.ISSUER);
 		claims.put("aud", appId.toString());
 		claims.put("sub", alias);
 		claims.put("env", props.environment().toLowerCase(java.util.Locale.ROOT));
@@ -94,18 +87,11 @@ public class LaunchTokenController {
 		claims.put("iat", now.getEpochSecond());
 		claims.put("exp", now.plusSeconds(LIFETIME_SECONDS).getEpochSecond());
 		claims.put("jti", UUID.randomUUID().toString());
-		String signingInput = b64(mapper.writeValueAsBytes(header)) + "." + b64(mapper.writeValueAsBytes(claims));
-		// SigningKeyHolder.sign is RSASSA-PKCS1-v1_5 SHA-256 (RS256) in standard base64; a JWT wants URL-safe base64 without padding
-		String signature = keys.sign(signingInput).replace('+', '-').replace('/', '_').replace("=", "");
 		Map<String, Object> out = new LinkedHashMap<>();
-		out.put("token", signingInput + "." + signature);
+		out.put("token", jwt.sign(claims));
 		out.put("expiresInSeconds", LIFETIME_SECONDS);
-		out.put("keyId", keys.keyId());
+		out.put("keyId", jwt.keyId());
 		return out;
-	}
-
-	private static String b64(byte[] bytes) {
-		return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
 	}
 
 }

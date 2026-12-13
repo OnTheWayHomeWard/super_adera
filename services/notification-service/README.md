@@ -58,6 +58,7 @@ Expected keys: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_MESSAGING_SERV
 | `POST /public/v1/login-codes/check` | Public (through the gateway, 10/min per IP). `{identifier}`: may a code be sent to this phone/email now? Counts requests per address the same way for registered and unknown ones. Call it before registration, a resend and email recovery. |
 | `POST /public/v1/password-reset/start` | Public (gateway: 5/min per IP + 5 per 15 min per phone). `{identifier: phone}`: sends an SMS code if the phone belongs to an active app-user account (same `202` for any phone; staff and suspended accounts get nothing). Kratos' recovery flow cannot take a phone, hence this. |
 | `POST /public/v1/password-reset/finish` | Public (10/min per IP + 10 per 15 min per phone). `{identifier, code, password}`: code valid 10 minutes, 5 tries, once (stored as a salted hash in `password_reset`); sets the new password through Kratos' admin API (`KRATOS_ADMIN_URL`) and signs the account out everywhere. Wrong/expired/used/unknown: `400 invalid_code`. |
+| `POST /internal/activity-tickets` | Internal only (`X-Internal-Secret`). `{tickets: [{appId, alias, lang, lim}]}` (max 50) -> `{tickets: [{appId, token, expiresAt}]}`: activity tickets for the super app (docs section 17), RS256 JWTs signed with the same key, kid and issuer as the launch tokens, valid 10 minutes. |
 | `GET/DELETE /dev/messages[?to=]` | Dev only (see above). |
 | `GET /actuator/health`, `/actuator/prometheus` | Health (mail check disabled on purpose) and metrics. |
 
