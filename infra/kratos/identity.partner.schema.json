@@ -1,0 +1,36 @@
+{
+  "$id": "https://adera.app/schemas/partner.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Adera partner (partner portal: emailed code + authenticator app)",
+  "type": "object",
+  "properties": {
+    "traits": {
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "title": "Email",
+          "minLength": 3,
+          "maxLength": 320,
+          "ory.sh/kratos": {
+            "credentials": { "code": { "identifier": true, "via": "email" } }
+          }
+        },
+        "name": {
+          "type": "string",
+          "title": "Name",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "phone": {
+          "type": "string",
+          "title": "Phone number",
+          "maxLength": 30
+        }
+      },
+      "required": ["email", "name"],
+      "additionalProperties": false
+    }
+  }
+}

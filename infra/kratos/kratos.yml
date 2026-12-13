@@ -6,17 +6,22 @@ serve:
     base_url: http://kratos:4434/
 
 identity:
-  # Two schemas, because the two kinds of people sign in differently:
+  # Three schemas, because the kinds of people sign in differently:
   #   user    = app users (super app): phone and/or email + PASSWORD, address verified by a code. This is what a native
   #             registration gets unless it asks for another schema.
   #   default = dashboard staff: email + emailed one-time code (+ authenticator app). Staff are created through the admin API
   #             with schema_id "default" (registry-service StaffService), so the id stays; do not rename it.
+  #   partner = partner portal (the companies behind mini apps): email + emailed one-time code + authenticator app, like staff.
+  #             Created ONLY by partner-service through the admin API (the owner by staff, team members by the owner); never by
+  #             self-service registration (the gateway's registration-schema guard keeps self-service sign-ups on "user").
   default_schema_id: user
   schemas:
     - id: user
       url: file:///etc/config/kratos/identity.user.schema.json
     - id: default
       url: file:///etc/config/kratos/identity.schema.json
+    - id: partner
+      url: file:///etc/config/kratos/identity.partner.schema.json
 
 selfservice:
   default_browser_return_url: http://localhost:3000/
@@ -34,7 +39,7 @@ selfservice:
         haveibeenpwned_enabled: false
         identifier_similarity_check_enabled: false
         max_breaches: 0
-    # The code method serves two things: staff sign-in (passwordless, schema "default") and the verification / recovery
+    # The code method serves two things: staff and partner sign-in (passwordless, schemas "default" and "partner") and the verification / recovery
     # flows below (codes sent to the phone or email of app users). App users have NO code credential, so they cannot sign in
     # with a code even though passwordless_enabled is on for the staff.
     code:
@@ -47,7 +52,7 @@ selfservice:
     # our own APIs, so it is off. The settings flow stays available for the staff authenticator (totp) below.
     profile:
       enabled: false
-    # Authenticator-app codes: the second step for dashboard staff (customers never enrol one).
+    # Authenticator-app codes: the second step for dashboard staff and partner-portal users (customers never enrol one).
     totp:
       enabled: true
       config:
