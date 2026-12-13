@@ -9,6 +9,8 @@ const { Logbook, SHARED } = require("./logbook");
 const { createJwks } = require("./jwks");
 const { verifyLaunchToken, tamperedVariants } = require("./launch");
 const { createPartner, mask } = require("./partner");
+const { ActivityStore } = require("./activity-store");
+const { createActivities } = require("./activities");
 
 // ------------------------------------------------------------------------------------------------ configuration
 const ROOT = path.resolve(__dirname, "..");
@@ -43,6 +45,12 @@ const CFG = {
   storagePrefixes: (env.ADERA_STORAGE_PREFIX || "http://127.0.0.1:9000/adera-media/").split(",").map((x) => x.trim()).filter(Boolean),
   storageInternal: (env.ADERA_STORAGE_INTERNAL === undefined ? "http://rustfs:9000" : env.ADERA_STORAGE_INTERNAL).replace(/\/$/, ""),
   publicDir: path.join(ROOT, "public"),
+  // activities (docs/src/17-activities.html): the feed and answer endpoints the super app calls with an activity ticket
+  issuer: env.ADERA_ISSUER || "adera", // the iss of launch tokens and activity tickets
+  feedPath: env.ACTIVITY_FEED_PATH || "/adera/activities",
+  answerPath: env.ACTIVITY_ANSWER_PATH || "/adera/activity-answers",
+  feedMaxAge: Number(env.ACTIVITY_FEED_MAX_AGE ?? 60), // Cache-Control max-age of the feed, seconds (the composer can change it)
+  dataFile: env.BRIDGE_LAB_DATA_FILE || path.join(ROOT, ".local", "data", "activities.json"),
 };
 let privateKeyPem = null;
 if (CFG.privateKeyFile) {
@@ -52,6 +60,8 @@ if (CFG.privateKeyFile) {
 const log = new Logbook();
 const jwks = createJwks(CFG.base);
 const partner = createPartner({ base: CFG.base, keyId: CFG.keyId, privateKeyPem, jwks });
+const activityStore = new ActivityStore(CFG.dataFile);
+const activities = createActivities({ store: activityStore, jwks, cfg: CFG, log, SHARED, readBody });
 const seenJti = new Map();
 const sessions = new Map(); // labSession -> { key, alias, claims, at }
 const callbacks = []; // { seq, key, event, alias, verified, idempotencyKey, duplicate, body, headers, at }
@@ -265,6 +275,7 @@ async function api(req, res, url) {
       s.claims = result.claims;
       s.key = result.claims.sub;
       log.merge(old, s.key);
+      activityStore.seeAlias(s.alias, "launch token");
     }
     log.add(result.valid && !probe && s ? s.key : key, "launch", `${probe ? "probe" : "launch token"}${b.label ? " (" + b.label + ")" : ""} -> ${result.valid ? "VALID" : "REJECTED: " + result.reason}`, {
       verdict: result.valid ? "valid" : "rejected", reason: result.reason, header: result.header, claims: result.claims, checks: result.checks, replay: result.replay,
@@ -412,6 +423,7 @@ async function handle(req, res) {
   const url = new URL(req.url, "http://lab.local");
   try {
     if (url.pathname === CFG.callbackPath && req.method === "POST") return await receiveCallback(req, res, url);
+    if (await activities.route(req, res, url)) return;
     if (url.pathname === "/lab/img" && req.method === "GET") return proxyImage(req, res, url);
     if (url.pathname === "/healthz") return send(res, 200, { ok: true, appId: CFG.appId, key: partner.hasKey });
     if (url.pathname.startsWith("/api/")) return await api(req, res, url);
@@ -431,3 +443,5 @@ for (const port of new Set([CFG.port, CFG.altPort])) {
   http.createServer(handle).listen(port, "0.0.0.0", () => console.log(`Bridge Lab listening on :${port} (app ${CFG.appId || "NOT SEEDED"}, gateway ${CFG.base}, env ${CFG.env})`));
 }
 jwks.load().catch((e) => console.warn("JWKS not loaded yet: " + e.message));
+console.log(`activities: feed ${CFG.feedPath}, answers ${CFG.answerPath}, stored in ${CFG.dataFile} (${activityStore.list().length} activities, ${activityStore.data.answers.length} answers)${activityStore.lastError ? " - " + activityStore.lastError : ""}`);
+for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, () => { activityStore.saveNow(); process.exit(0); });
