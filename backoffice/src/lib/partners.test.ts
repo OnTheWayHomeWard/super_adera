@@ -94,3 +94,14 @@ describe("change requests in readable form", () => {
     expect(describeRequest(req).changes[0].before).toBe("?");
   });
 });
+
+describe("document files", () => {
+  it("accepts pdf, png and jpg up to 10 MB", async () => {
+    const { documentFileProblem } = await import("./partners");
+    expect(documentFileProblem({ name: "a.pdf", size: 1000, type: "application/pdf" })).toBeNull();
+    expect(documentFileProblem({ name: "a.JPG", size: 1000 })).toBeNull();
+    expect(documentFileProblem({ name: "a.docx", size: 1000, type: "application/msword" })).toBe("Only PDF, PNG or JPG files.");
+    expect(documentFileProblem({ name: "a.png", size: 11 * 1024 * 1024, type: "image/png" })).toBe("The file is larger than 10 MB.");
+    expect(documentFileProblem({ name: "a.png", size: 0, type: "image/png" })).toBe("The file is empty.");
+  });
+});

@@ -49,6 +49,13 @@ export const ERROR_TEXT: Record<string, string> = {
   audit_unavailable: "The audit log could not be written, so nothing was changed. Try again shortly.",
   user_deleted: "This user is marked deleted. A deleted user cannot be changed.",
   template_code_taken: "A template with this code already exists for this app.",
+  apply_failed: "The change could not be applied, so the request stays pending.",
+  already_decided: "This request was already decided (or cancelled by the partner). Reload to see its state.",
+  invalid_state: "This is not possible in its current state. Reload to see the latest state.",
+  app_already_linked: "This app already belongs to another partner. Unlink it there first.",
+  kyc_not_verified: "The partner's KYC is not verified yet.",
+  insufficient_balance: "The available balance is too low for this.",
+  stripe_error: "Stripe refused or could not be reached. Nothing was paid; try again or check the Stripe dashboard.",
   rate_limited: "Too many requests from this address. Wait a minute and try again.",
   network_error: "The server could not be reached. Check your connection and the gateway.",
   server_error: "The server answered with an unexpected error.",
@@ -60,6 +67,10 @@ function messageFor(code: string, fields: Record<string, string>, details: Recor
     if (missing.length) {
       return `Not ready for LIVE: missing ${missing.map(missingLabel).join(" and ")}.`;
     }
+  }
+  if (code === "apply_failed") {
+    const detail = details.detail ?? details.message ?? fields.detail;
+    if (detail) return `The change could not be applied: ${typeof detail === "string" ? detail : JSON.stringify(detail)}. The request stays pending.`;
   }
   return ERROR_TEXT[code] ?? code;
 }

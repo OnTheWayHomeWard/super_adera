@@ -1,5 +1,6 @@
-import { useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { apiRequest, type Query, type RequestOptions } from "./client";
+import { cursorPage } from "./partners";
 import type { Environment, SystemInfo } from "./types";
 
 /** Reads one admin API path. The key should name what is read so later writes can refresh it. */
@@ -49,4 +50,16 @@ export function useRefreshKeys() {
 export function useDeploymentEnvironment(): Environment | undefined {
   const q = useApiQuery<SystemInfo>(["system"], "system");
   return q.data?.environment;
+}
+
+/** A `{items, nextCursor}` list read page by page ("Load more"). `rows` are all pages loaded so far. */
+export function useCursorList<T>(key: QueryKey, path: string, query?: Query, options: { enabled?: boolean } = {}) {
+  const q = useInfiniteQuery({
+    queryKey: ["bo", ...key, query ?? {}],
+    initialPageParam: null as string | null,
+    queryFn: async ({ pageParam, signal }) => cursorPage<T>((await apiRequest<unknown>(path, { query: { ...query, cursor: pageParam ?? undefined }, signal })).data),
+    getNextPageParam: (last) => last.nextCursor,
+    enabled: options.enabled ?? true,
+  });
+  return { ...q, rows: q.data?.pages.flatMap((p) => p.items) ?? [] };
 }

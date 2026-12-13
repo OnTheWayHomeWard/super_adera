@@ -1,6 +1,7 @@
 import {
   AuditOutlined,
   BellOutlined,
+  ShopOutlined,
   DashboardOutlined,
   AppstoreOutlined,
   FlagOutlined,
@@ -21,6 +22,7 @@ import { accessControlProvider } from "./auth/accessControl";
 import { authProvider } from "./auth/authProvider";
 import { setLoginNotice } from "./auth/notice";
 import { AppHeader } from "./components/AppHeader";
+import { RequestsMenuIcon } from "./components/RequestsMenuIcon";
 import { dataProvider } from "./dataProvider";
 import { onAuthEvent } from "./lib/client";
 import { setIdentity } from "./lib/identity";
@@ -35,6 +37,12 @@ import { BannerListPage } from "./pages/banners/BannerList";
 import { DashboardPage } from "./pages/Dashboard";
 import { LoginPage } from "./pages/Login";
 import { ModerationPage } from "./pages/Moderation";
+import { PartnerRequestListPage } from "./pages/partnerRequests/RequestList";
+import { PartnerRequestShowPage } from "./pages/partnerRequests/RequestShow";
+import { DocumentTypesPage } from "./pages/partners/DocumentTypes";
+import { PartnerCreatePage } from "./pages/partners/PartnerCreate";
+import { PartnerListPage } from "./pages/partners/PartnerList";
+import { PartnerShowPage } from "./pages/partners/PartnerShow";
 import { NotificationShowPage } from "./pages/notifications/NotificationShow";
 import { NotificationsPage } from "./pages/notifications/Notifications";
 import { StaffPage } from "./pages/Staff";
@@ -85,6 +93,8 @@ export function App() {
             resources={[
               { name: "dashboard", list: "/", meta: { label: "Dashboard", icon: icon(<DashboardOutlined />) } },
               { name: "apps", list: "/apps", create: "/apps/create", show: "/apps/:id", meta: { label: "Mini apps", icon: icon(<AppstoreOutlined />) } },
+              { name: "partners", list: "/partners", create: "/partners/create", show: "/partners/:id", meta: { label: "Partners", icon: icon(<ShopOutlined />) } },
+              { name: "partner-requests", list: "/partner-requests", show: "/partner-requests/:id", meta: { label: "Partner requests", icon: icon(<RequestsMenuIcon />) } },
               { name: "banners", list: "/banners", create: "/banners/create", edit: "/banners/:id", meta: { label: "Banners", icon: icon(<PictureOutlined />) } },
               { name: "activities", list: "/activities", meta: { label: "Activities", icon: icon(<ThunderboltOutlined />) } },
               { name: "moderation", list: "/moderation", meta: { label: "Moderation", icon: icon(<FlagOutlined />) } },
@@ -114,6 +124,16 @@ export function App() {
                   <Route index element={<AppListPage />} />
                   <Route path="create" element={<AppCreatePage />} />
                   <Route path=":id" element={<AppShowPage />} />
+                </Route>
+                <Route path="/partners">
+                  <Route index element={<PartnerListPage />} />
+                  <Route path="create" element={<PartnerCreatePage />} />
+                  <Route path="document-types" element={<DocumentTypesPage />} />
+                  <Route path=":id" element={<PartnerShowPage />} />
+                </Route>
+                <Route path="/partner-requests">
+                  <Route index element={<PartnerRequestListPage />} />
+                  <Route path=":id" element={<PartnerRequestShowPage />} />
                 </Route>
                 <Route path="/banners">
                   <Route index element={<BannerListPage />} />

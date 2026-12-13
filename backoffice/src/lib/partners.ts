@@ -282,3 +282,16 @@ export function appsTakenByOthers(partners: Pick<Partner, "id" | "apps">[], part
   for (const p of partners) if (p.id !== partnerId) for (const a of p.apps ?? []) taken.add(a.appId);
   return taken;
 }
+
+/** KYC files staff or the owner may upload: PDF, PNG or JPG, at most 10 MB. */
+export const DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
+const DOCUMENT_TYPES_OK = ["application/pdf", "image/png", "image/jpeg"];
+
+export function documentFileProblem(file: { name: string; size: number; type?: string }): string | null {
+  const ext = file.name.toLowerCase().split(".").pop() ?? "";
+  const typeOk = file.type ? DOCUMENT_TYPES_OK.includes(file.type) : ["pdf", "png", "jpg", "jpeg"].includes(ext);
+  if (!typeOk) return "Only PDF, PNG or JPG files.";
+  if (file.size > DOCUMENT_MAX_BYTES) return "The file is larger than 10 MB.";
+  if (file.size === 0) return "The file is empty.";
+  return null;
+}

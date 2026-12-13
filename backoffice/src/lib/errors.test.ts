@@ -27,6 +27,11 @@ describe("toApiError", () => {
     expect(e.code).toBe("mfa_required");
   });
 
+  it("shows why approving a partner request could not apply the change", () => {
+    const e = toApiError(409, JSON.stringify({ error: "apply_failed", detail: "capability pay.request needs a purpose in English" }));
+    expect(describeError(e)).toBe("The change could not be applied: capability pay.request needs a purpose in English. The request stays pending.");
+    expect(describeError(toApiError(409, JSON.stringify({ error: "apply_failed" })))).toBe("The change could not be applied, so the request stays pending.");
+  });
   it("explains not_ready_for_live with what is missing", () => {
     const e = toApiError(409, JSON.stringify({ error: "not_ready_for_live", fields: { missing: "logo,supportEmail" } }));
     expect(describeError(e)).toBe("Not ready for LIVE: missing a logo and a support email.");

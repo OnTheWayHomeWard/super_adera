@@ -102,3 +102,44 @@ export async function apiRequest<T = unknown>(path: string, options: RequestOpti
 export async function api<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
   return (await apiRequest<T>(path, options)).data;
 }
+
+/**
+ * Downloads a private file the API hands out as a short-lived link (302, or {url} when asked for JSON). The session is a
+ * Bearer token, so a plain link would not be signed in: fetch it, then open the link or save the bytes.
+ */
+export async function apiDownload(path: string, fallbackName = "download"): Promise<void> {
+  const headers: Record<string, string> = { Accept: "application/json, */*" };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(path), { headers });
+  } catch {
+    throw new ApiError(0, "network_error");
+  }
+  if (!response.ok) {
+    const error = toApiError(response.status, await response.text());
+    reactToAuthFailure(error);
+    throw error;
+  }
+  const type = response.headers.get("Content-Type") ?? "";
+  if (type.includes("application/json")) {
+    const body = (await response.json()) as { url?: string; fileName?: string };
+    if (body?.url) {
+      window.open(body.url, "_blank", "noopener");
+      return;
+    }
+    throw new ApiError(response.status, "server_error");
+  }
+  const blob = await response.blob();
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const name = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition)?.[1];
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name ? decodeURIComponent(name) : fallbackName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}

@@ -256,3 +256,27 @@ export function PageHeading({ title, extra, subtitle }: { title: ReactNode; extr
     </div>
   );
 }
+
+/** "Load more" under a list read page by page. */
+export function LoadMore({ hasNextPage, isFetchingNextPage, fetchNextPage }: { hasNextPage: boolean; isFetchingNextPage: boolean; fetchNextPage: () => unknown }) {
+  if (!hasNextPage) return null;
+  return (
+    <div style={{ marginTop: 12, textAlign: "center" }}>
+      <Button onClick={() => fetchNextPage()} loading={isFetchingNextPage}>
+        Load more
+      </Button>
+    </div>
+  );
+}
+
+/** A label and its value on one line (detail panels). */
+export function FieldRow({ label, children, width = 140 }: { label: ReactNode; children: ReactNode; width?: number }) {
+  return (
+    <div style={{ display: "flex", gap: 8, marginBottom: 4, minWidth: 0 }}>
+      <Typography.Text type="secondary" style={{ flex: "none", width }}>
+        {label}
+      </Typography.Text>
+      <div style={{ minWidth: 0, flex: 1, overflowWrap: "anywhere" }}>{children}</div>
+    </div>
+  );
+}
