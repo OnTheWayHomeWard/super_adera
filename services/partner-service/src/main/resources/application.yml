@@ -1,0 +1,60 @@
+spring:
+  application:
+    name: partner-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/partners}
+    username: ${DB_USER:partners_svc}
+    password: ${DB_PASSWORD:}
+  servlet:
+    multipart:
+      max-file-size: 11MB      # a little above adera.partner.document-max-bytes so our own clear error message wins
+      max-request-size: 12MB
+
+server:
+  port: 8080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLE_RATE:1.0}
+  otlp:
+    metrics:
+      export:
+        enabled: false   # metrics are scraped by Prometheus (/actuator/prometheus); only traces go to the OTel collector
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTEL_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+
+adera:
+  partner:
+    # Shared secret the gateway adds to every request it forwards (staff and partners alike).
+    gateway-secret: ${GATEWAY_SECRET:}
+    # Shared secret for service-to-service calls to and from /internal/** (registry, user-service, payment-service).
+    internal-secret: ${INTERNAL_API_SECRET:}
+    # Partners must have done the authenticator-app step (aal2) to use the portal API.
+    require-aal2: ${PARTNER_REQUIRE_AAL2:true}
+    # The one environment this deployment is (dev | prod): the portal shows that environment's allowed IPs and callback URL first.
+    environment: ${ADERA_ENV:dev}
+    # Where partners sign in (the invitation email links here).
+    portal-url: ${PARTNER_PORTAL_URL:http://127.0.0.1:9080/partners/}
+    registry-url: ${REGISTRY_URL:http://localhost:8087}
+    user-service-url: ${USER_SERVICE_URL:http://localhost:8086}
+    notification-url: ${NOTIFICATION_SERVICE_URL:http://localhost:8085}   # invitation emails go out the way every Adera email does
+    document-max-bytes: ${PARTNER_DOCUMENT_MAX_BYTES:10485760}
+    kratos:
+      public-url: ${KRATOS_PUBLIC_URL:http://localhost:4433}
+      admin-url: ${KRATOS_ADMIN_URL:http://localhost:4434}
+    storage:
+      endpoint: ${STORAGE_ENDPOINT:http://localhost:9000}
+      public-endpoint: ${STORAGE_PUBLIC_ENDPOINT:http://localhost:9000}
+      bucket: ${PARTNER_DOCUMENTS_BUCKET:adera-partner-documents}   # private: files only leave as 5-minute presigned links
+      access-key: ${STORAGE_ACCESS_KEY:}
+      secret-key: ${STORAGE_SECRET_KEY:}
+      region: ${STORAGE_REGION:us-east-1}
+      presign-minutes: ${PARTNER_DOCUMENT_LINK_MINUTES:5}
