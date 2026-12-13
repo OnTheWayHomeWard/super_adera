@@ -1,0 +1,54 @@
+spring:
+  application:
+    name: payment-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/payments}
+    username: ${DB_USER:payments_svc}
+    password: ${DB_PASSWORD:}
+
+server:
+  port: ${SERVER_PORT:8080}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLE_RATE:1.0}   # dev: trace everything; lower in production
+  otlp:
+    metrics:
+      export:
+        enabled: false   # metrics are scraped by Prometheus (/actuator/prometheus); only traces go to the OTel collector
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTEL_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+
+adera:
+  payment:
+    # The one environment this deployment is: dev | prod (the same ADERA_ENV as every service).
+    environment: ${ADERA_ENV:dev}
+    workers-enabled: ${PAYMENT_WORKERS_ENABLED:true}
+    gateway-secret: ${GATEWAY_SECRET:}           # the gateway adds it to what it forwards (users, staff, partners)
+    internal-secret: ${INTERNAL_API_SECRET:}     # we send it to registry, user, notification and partner services
+    registry-url: ${REGISTRY_URL:http://localhost:8087}
+    user-service-url: ${USER_SERVICE_URL:http://localhost:8086}
+    notification-url: ${NOTIFICATION_URL:http://localhost:8085}
+    partner-service-url: ${PARTNER_SERVICE_URL:http://localhost:8084}
+    # Stripe. Empty secret key = the FAKE provider (in memory, nothing leaves the machine; DEV only). Only TEST keys (sk_test_) are
+    # accepted unless PAYMENT_ALLOW_LIVE_KEYS=true. Never put a key in this file or in the repo: pass it through the environment.
+    stripe-secret-key: ${STRIPE_SECRET_KEY:}
+    stripe-webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+    stripe-publishable-key: ${STRIPE_PUBLISHABLE_KEY:}
+    allow-live-keys: ${PAYMENT_ALLOW_LIVE_KEYS:false}
+    stripe-connect-country: ${STRIPE_CONNECT_COUNTRY:US}
+    # /dev/fake-stripe/** (enter a test card into the fake provider). Only with the fake provider in DEV.
+    dev-endpoints: ${PAYMENT_DEV_ENDPOINTS:false}
+    payment-ttl-minutes: ${PAYMENT_TTL_MINUTES:30}
+    changed-account-wait-hours: ${PAYMENT_CHANGED_ACCOUNT_WAIT_HOURS:48}
+    # The partner portal's public address (Stripe Connect onboarding returns there).
+    portal-url: ${PAYMENT_PORTAL_URL:http://127.0.0.1:9080/partners}
+    release-cron: ${PAYMENT_RELEASE_CRON:0 15 0 * * *}
