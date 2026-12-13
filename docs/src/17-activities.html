@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>17. Activities (design) | Adera docs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="../index.html">Adera docs</a>
+<span class="spacer"></span>
+<a href="../index.html">Contents</a>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Sections">
+<ul><li><a href="../index.html" class="">Home / contents</a></li></ul>
+<h4>Sections</h4><ul>
+<li><a href="01-overview.html">1. Overview</a>
+</li>
+<li><a href="02-setup.html">2. Setup and running</a>
+</li>
+<li><a href="03-tools.html">3. Tools</a>
+</li>
+<li><a href="04-services.html">4. Services</a>
+</li>
+<li><a href="05-communication.html">5. How it communicates</a>
+</li>
+<li><a href="06-security.html">6. Security model</a>
+</li>
+<li><a href="07-data.html">7. Data</a>
+</li>
+<li><a href="08-endpoints.html">8. Endpoint reference</a>
+</li>
+<li><a href="09-guides.html">9. Guides</a>
+</li>
+<li><a href="10-reference.html">10. Reference</a>
+</li>
+<li><a href="11-backoffice.html">11. Backoffice (staff dashboard)</a>
+</li>
+<li><a href="12-backoffice-guide.html">12. Backoffice guide (staff manual)</a>
+</li>
+<li><a href="13-sample-data.html">13. Sample data (test scenarios)</a>
+</li>
+<li><a href="14-bridge-consent.html">14. Mini app bridge and consent</a>
+</li>
+<li><a href="15-staging.html">15. Staging server</a>
+</li>
+<li><a href="16-banners.html">16. Banners</a>
+</li>
+<li><a href="17-activities.html" class=current>17. Activities (design)</a>
+<ul><li><a href="#summary">1. Summary</a></li><li><a href="#who-stores">2. Who does what</a></li><li><a href="#pieces">3. The pieces</a></li><li><a href="#steps">4. Step by step</a></li><li><a href="#sim">5. Try it: the whole flow</a></li><li><a href="#sources-api">6. Adera: GET /api/v1/activity-sources</a></li><li><a href="#ticket">7. The activity ticket</a></li><li><a href="#feed-api">8. Mini app: the feed endpoint</a></li><li><a href="#answer-api">9. Mini app: the answer endpoint</a></li><li><a href="#all-users">10. One activity for all of the app's users</a></li><li><a href="#variants">11. Different content per user, from the partner's data</a></li><li><a href="#enforce">12. Approved types and limits: where each rule is enforced</a></li><li><a href="#kill">13. The kill switch</a></li><li><a href="#types">14. Card types</a></li><li><a href="#adera-source">15. Adera's own questions (first-party source)</a></li><li><a href="#notifications">16. Notifications: track or delegate?</a></li><li><a href="#speed">17. Speed: the tab never waits, answered cards disappear, Adera never fans out</a></li><li><a href="#scale">18. Performance and storage</a></li><li><a href="#security">19. Security and privacy</a></li><li><a href="#build">20. Build order</a></li><li><a href="#open">21. Open questions</a></li></ul>
+</li>
+</ul>
+<h4>Endpoints</h4><ul>
+<li><a href="08a-user-api.html">8a. End-user API</a>
+</li>
+<li><a href="08b-staff-api.html">8b. Staff / dashboard API</a>
+</li>
+<li><a href="08c-partner-api.html">8c. Partner API</a>
+</li>
+<li><a href="08d-internal-api.html">8d. Internal API</a>
+</li>
+<li><a href="08e-kratos-flows.html">8e. Kratos flows</a>
+</li>
+<li><a href="08f-operational.html">8f. Operational endpoints</a>
+</li>
+</ul>
+</nav>
+<main>
+<style>
+.sim-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+@media (max-width: 1150px) { .sim-grid { grid-template-columns: 1fr; } }
+.sim-panel { border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-soft); padding: 12px 14px; margin-bottom: 12px; }
+.sim-panel h4 { margin: 0 0 6px; font-size: 14px; }
+.sim-row { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 14px; margin: 4px 0; }
+.sim-btn { font: inherit; font-size: 14px; background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.sim-btn.on, .sim-btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.sim-btn.danger { background: var(--bad); color: #fff; border-color: var(--bad); }
+.sim-log { font: 12px/1.5 var(--mono); background: var(--code-bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px; max-height: 420px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+.sim-log .h { color: var(--accent); font-weight: 700; } .sim-log .bad { color: var(--bad); font-weight: 700; } .sim-log .ok { color: var(--ok); font-weight: 700; } .sim-log .dim { color: var(--muted); }
+.ph { width: 300px; max-width: 100%; margin: 0 auto; border: 10px solid #1c2330; border-radius: 32px; background: #eef1f5; overflow: hidden; color: #1c2330; }
+.ph .bar { background: #fff; padding: 9px 12px; font-weight: 700; display: flex; justify-content: space-between; border-bottom: 1px solid #dde2ea; font-size: 14px; }
+.ph .bar small { font-weight: 400; color: #5b6577; }
+.ph .feed { padding: 8px; min-height: 380px; }
+.cd { background: #fff; border-radius: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.12); margin-bottom: 8px; font-size: 13.5px; overflow: hidden; }
+.cd .hd { display: flex; gap: 6px; align-items: center; padding: 8px 10px 2px; font-size: 11.5px; color: #5b6577; }
+.cd .lg { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 700; }
+.cd .tt { font-weight: 700; font-size: 14.5px; padding: 2px 10px; } .cd .bd { padding: 0 10px 4px; color: #3b4352; }
+.cd .ac { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 10px 10px; }
+.cd .ac button { flex: 1; font: inherit; font-size: 13px; border: 1px solid #1f6feb; color: #1f6feb; background: #fff; border-radius: 10px; padding: 6px; cursor: pointer; }
+.cd .ac button.p { background: #1f6feb; color: #fff; }
+.cd select { width: 100%; font: inherit; font-size: 13px; padding: 6px; border-radius: 10px; border: 1px solid #c9d0db; }
+.cd .dn { margin: 0 10px 10px; padding: 6px 8px; border-radius: 10px; background: #e4f5ea; color: #1a7f37; font-weight: 600; }
+.ph .empty { color: #5b6577; text-align: center; font-size: 13px; padding: 40px 10px; }
+.who { display: flex; gap: 6px; flex-wrap: wrap; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 13.5px; }
+.pill { font-size: 11px; padding: 1px 7px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); }
+.steps-ol > li { margin: 6px 0; }
+</style>
+
+<h1>17. Activities (design)</h1>
+<p class="lead">Interactive cards (a yes/no question, choices, a dropdown, a rating, a status) that a mini app shows its users in the super app's <b>Activity</b> tab. <b>The mini app hosts its activities and their answers on its own server, at its own cost.</b> The super app asks each mini app for the current user's cards, draws them with Adera's own components, and sends the user's answer straight back to the mini app. Adera stores no activity and no answer; it only decides <b>who may show what</b>, and can switch any app off instantly.</p>
+<div class="callout warn"><b>Status: design only, nothing is built.</b> Rewritten 2026-12-13 after the decision that mini apps keep their own activities (partner-hosted, pulled by the phone). It replaces the earlier draft where Adera stored activities. Names and limits may still change.</div>
+
+<section><h2 id="summary">1. Summary</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Question</th><th>Answer</th></tr></thead>
+<tbody>
+<tr><td>Who stores activities and answers?</td><td><b>The mini app</b>, in its own database. Adera adds no table for them.</td></tr>
+<tr><td>How do they reach the phone?</td><td>The phone <b>pulls</b> them: when the Activity tab or the app opens, it asks each allowed mini app for "this user's cards" with a short-lived ticket signed by Adera.</td></tr>
+<tr><td>Push notifications?</td><td><b>None.</b> Activities never buzz the phone. The Activity tab shows a number badge when the app is open.</td></tr>
+<tr><td>Who may show activities?</td><td>Only apps staff enabled, only the <b>approved types</b> for that app, only to users who said yes (<code>activity.post</code> consent), only to the app's <b>own users</b>.</td></tr>
+<tr><td>Instant stop?</td><td>The <b>kill switch</b> (one app, one type of one app, or everything): no new tickets, and every phone drops that app's cards at its next refresh, which happens every time the tab or the app opens.</td></tr>
+<tr><td>Same question for all users?</td><td>The mini app returns the same card to every user who asks. One row in its database.</td></tr>
+<tr><td>Different options per user?</td><td>The mini app builds the card from its own data for that user (for example their own free time slots). Its cost, its logic.</td></tr>
+<tr><td>Adera's own questions to users?</td><td>A small first-party source using the same protocol, shown first, with audience filters and <b>counts only</b> (never who chose what).</td></tr>
+</tbody></table></div>
+</section>
+
+<section><h2 id="who-stores">2. Who does what</h2>
+<div class="table-wrap"><table>
+<thead><tr><th></th><th>Adera backend</th><th>Super app (phone)</th><th>Mini app backend</th></tr></thead>
+<tbody>
+<tr><td>Stores</td><td>App settings (enabled, approved types, limits, feed and answer URLs), user consent, aliases. All exist or are small settings.</td><td>The last cards per source, with their ETag, so the tab opens instantly and works offline</td><td><b>Activities, audiences, variants, answers</b></td></tr>
+<tr><td>Decides</td><td>Which apps a user may see cards from; issues tickets; the kill switch</td><td>Enforces types, limits and the card format while drawing</td><td>Which cards each of its users gets, and their content</td></tr>
+<tr><td>Cost per activity</td><td><b>Zero writes</b>, one small cached read per user per refresh</td><td>One request per allowed app per refresh (often a cheap "not modified")</td><td>One request per user refresh, one write per answer</td></tr>
+</tbody></table></div>
+</section>
+
+<section><h2 id="pieces">3. The pieces</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Piece</th><th>Where</th><th>New?</th></tr></thead>
+<tbody>
+<tr><td>Activity settings per app (enabled, approved types, limits, <code>feedUrl</code>, <code>answerUrl</code>)</td><td>registry-service, backoffice tab "Activities"</td><td>New settings</td></tr>
+<tr><td>Capability <code>activity.post</code> ("Can show you questions and updates in Activity")</td><td>Existing consent system (user-service), existing consent sheet</td><td>New capability value</td></tr>
+<tr><td><code>GET /api/v1/activity-sources</code></td><td>user-service (it already knows aliases and consent) behind the gateway</td><td>New endpoint</td></tr>
+<tr><td>Activity ticket: a signed JWT, and Adera's public keys at <code>/.well-known/jwks.json</code></td><td>user-service signs; the gateway serves the key page</td><td>New</td></tr>
+<tr><td>Kill switch (per app, per type, global) and reports</td><td>registry-service + backoffice</td><td>New</td></tr>
+<tr><td>Activity tab, card renderer, ticket and ETag cache</td><td>Super app (Flutter)</td><td>New</td></tr>
+<tr><td>Feed and answer endpoints</td><td>Each mini app's backend</td><td>Built by partners (spec, Node reference, Bridge Lab tests from us)</td></tr>
+<tr><td>Adera's own questions (campaigns, counts)</td><td>A small first-party source (section 14)</td><td>New</td></tr>
+</tbody></table></div>
+</section>
+
+<section><h2 id="steps">4. Step by step</h2>
+<h3 id="steps-setup">4.1 Once, per mini app</h3>
+<ol class="steps-ol">
+<li><b>Staff enable activities</b> for the app in the backoffice and pick the <b>approved types</b> (for example <code>yes_no</code>, <code>dropdown</code>) and the limits (max 24 hours, max 3 cards). Audited as <code>activities.set</code>.</li>
+<li><b>The partner registers two URLs</b>: <code>feedUrl</code> (returns a user's cards) and <code>answerUrl</code> (receives an answer). Both https, on the app's allow-listed domains, checked like callback URLs today.</li>
+<li><b>The partner builds the two endpoints</b> following sections 7 and 8, and tests them with Bridge Lab and the reference implementation.</li>
+</ol>
+<h3 id="steps-user">4.2 Once, per user</h3>
+<ol class="steps-ol" start="4">
+<li>Inside the mini app, at a sensible moment (after a booking, after joining), the mini app calls <code>adera.requestPermission("activity.post")</code>. The super app shows the normal consent sheet. Yes or no is stored as today, and the user can change it in the mini app's ••• menu or in Me &rsaquo; App permissions.</li>
+</ol>
+<h3 id="steps-run">4.3 Every time the Activity tab or the app opens</h3>
+<ol class="steps-ol" start="5">
+<li><b>Phone → Adera</b>: <code>GET /api/v1/activity-sources</code> with <code>If-None-Match</code>. Usually <code>304</code>. Otherwise the list of allowed sources, each with a fresh ticket (valid 10 minutes) and its limits. A killed app is simply missing, and its cached cards are deleted on the phone.</li>
+<li><b>Phone → each source, in parallel</b>: <code>GET {feedUrl}</code> with the ticket and <code>If-None-Match</code>. Timeout 1.5 s per source; cards appear as each answers; a source that fails keeps its last cards for up to their expiry.</li>
+<li><b>Mini app</b>: checks the ticket with Adera's public key (no call to Adera), finds that alias's active activities in its own database, builds each card (the same for everyone, or from that user's data) and answers <code>200</code> with cards and an ETag, or <code>304</code>.</li>
+<li><b>Phone</b>: checks every card (format, approved type, expiry limit, size), drops what breaks a rule and anything already answered, shows Adera's own cards first, then the others newest first, at most <code>maxCards</code> per app. It never waits: cached cards were already on screen, and each source replaces its own cards when it answers (section 17).</li>
+</ol>
+<h3 id="steps-answer">4.4 When the user answers</h3>
+<ol class="steps-ol" start="9">
+<li><b>Phone → mini app</b>: <code>POST {answerUrl}</code> with the ticket, the card id, the value and an id for this answer (so a retry is not counted twice).</li>
+<li><b>Mini app</b>: checks the ticket and that the value is one it offered this user, saves it in its own database, and answers with the updated card ("Booked for 11:00 ✓"). If the phone was offline, it keeps the answer and sends it when back online.</li>
+</ol>
+</section>
+
+<section><h2 id="sim">5. Try it: the whole flow</h2>
+<p>Left: Adera's settings for the mini app "Habesha Rides", the partner's data, and who is using the phone. Press <b>Open Activity tab</b> to see the calls, then answer on the phone. Try killing the app, removing an approved type, lowering the max hours, or turning off the user's consent.</p>
+<div class="sim-grid">
+<div>
+<div class="sim-panel"><h4>Adera (backoffice settings for Habesha Rides)</h4>
+<div class="sim-row"><label><input type="checkbox" id="s-en" checked> Activities enabled</label><button class="sim-btn danger" id="s-kill">Kill switch</button><label><input type="checkbox" id="s-global"> Global kill (all apps)</label></div>
+<div class="sim-row">Approved types: <label><input type="checkbox" class="s-type" value="yes_no" checked> yes_no</label><label><input type="checkbox" class="s-type" value="dropdown" checked> dropdown</label><label><input type="checkbox" class="s-type" value="rating"> rating</label></div>
+<div class="sim-row"><label>Max hours <input type="number" id="s-hours" value="24" min="1" max="720" style="width:70px"></label><label>Max cards <input type="number" id="s-max" value="3" min="1" max="10" style="width:60px"></label></div>
+</div>
+<div class="sim-panel"><h4>Habesha Rides backend (its own database)</h4>
+<div class="sim-row"><label><input type="checkbox" id="p-all" checked> <b>A</b>: "Coming to Timket?" for <b>all</b> users (one row)</label><label>expires in <input type="number" id="p-allh" value="20" style="width:60px"> h</label></div>
+<div class="sim-row"><label><input type="checkbox" id="p-var" checked> <b>B</b>: "Pick your pickup time": dropdown built from each user's bookings</label></div>
+<div class="sim-row"><label><input type="checkbox" id="p-rate" checked> <b>C</b>: "Rate your last ride" (type <code>rating</code>)</label></div>
+<div class="kv" id="p-data"></div>
+</div>
+<div class="sim-panel"><h4>The phone</h4>
+<div class="sim-row who" id="u-who"></div>
+<div class="sim-row"><label><input type="checkbox" id="u-consent" checked> This user allowed <code>activity.post</code> for Habesha Rides</label></div>
+<div class="sim-row"><button class="sim-btn primary" id="go">Open Activity tab</button><button class="sim-btn" id="clr">Clear log</button></div>
+</div>
+<div class="sim-log" id="log"><span class="dim">Press “Open Activity tab”.</span></div>
+</div>
+<div><div class="ph"><div class="bar">Activity <small id="ph-user"></small></div><div class="feed" id="ph"></div></div></div>
+</div>
+</section>
+
+<section><h2 id="sources-api">6. Adera: <code>GET /api/v1/activity-sources</code></h2>
+<p>Called by the super app with the user's session. Cheap: it reads the user's aliases, their <code>activity.post</code> consents and the apps' activity settings (all indexed, cacheable). It writes nothing.</p>
+<pre><code>GET /api/v1/activity-sources
+Authorization: Bearer &lt;user session&gt;
+If-None-Match: "src-4f1c"
+
+HTTP/1.1 200 OK
+ETag: "src-77aa"
+Cache-Control: private, max-age=0, must-revalidate
+{
+  "killAll": false,
+  "sources": [
+    { "appId": "adera", "name": {"en": "Adera"}, "priority": 0,
+      "feedUrl": "https://api.adera.et/activity/v1/feed", "answerUrl": "https://api.adera.et/activity/v1/answer",
+      "ticket": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImFjdC0yMDI3LTAxIn0...",
+      "limits": {"types": ["yes_no", "choice", "rating"], "maxCards": 3, "maxHours": 168, "maxCardBytes": 4096} },
+    { "appId": "8c1d0f5e-...", "name": {"en": "Habesha Rides", "am": "ሐበሻ ራይድስ"}, "logo": "https://.../logo-96.png", "priority": 10,
+      "feedUrl": "https://rides.example.et/adera/activities", "answerUrl": "https://rides.example.et/adera/answers",
+      "ticket": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImFjdC0yMDI3LTAxIn0...",
+      "limits": {"types": ["yes_no", "dropdown"], "maxCards": 3, "maxHours": 24, "maxCardBytes": 4096} }
+  ],
+  "removed": ["3b9e1a77-..."]
+}</code></pre>
+<ul>
+<li>A source is listed only if: the app is LIVE, activities are enabled and not killed, the user has an alias for it, and the user granted <code>activity.post</code>. <code>removed</code> lists apps whose cached cards the phone must delete now (killed, consent withdrawn).</li>
+<li>The ETag covers the list and the settings, not the tickets: on <code>304</code> the phone keeps using its tickets until 1 minute before they expire, then calls without <code>If-None-Match</code> to get new ones.</li>
+<li>Rate limit: 60 per minute per user at the gateway.</li>
+</ul>
+</section>
+
+<section><h2 id="ticket">7. The activity ticket</h2>
+<p>A JSON Web Token signed by Adera with ES256, valid 10 minutes, one per user and app. The partner checks it <b>offline</b> with Adera's public keys, so a million users opening the tab do not call Adera's verify endpoint.</p>
+<pre><code>// header
+{ "alg": "ES256", "kid": "act-2027-01", "typ": "JWT" }
+// claims
+{
+  "iss": "https://api.adera.et",
+  "aud": "8c1d0f5e-...",            // the mini app's id: a ticket for another app is useless here
+  "sub": "u_p_a77cb65c9b1b3057f9b66260f9142a30",   // the per-app alias, never the Adera user id
+  "scope": "activity",
+  "iat": 1799830800, "exp": 1799831400,            // 10 minutes
+  "jti": "tkt_01JF...",
+  "lang": "am",
+  "lim": { "types": ["yes_no", "dropdown"], "maxCards": 3, "maxHours": 24 }
+}</code></pre>
+<p><b>The partner must check</b>: the signature with the key named by <code>kid</code> from <code>GET /.well-known/jwks.json</code> (cache it 1 hour, refresh on an unknown <code>kid</code>); <code>iss</code>; <code>aud</code> equals its own app id; <code>scope</code> is <code>activity</code>; <code>exp</code> not passed (allow 60 s clock skew). Then <code>sub</code> is the user. Reference check in Node:</p>
+<pre><code>import { createRemoteJWKSet, jwtVerify } from "jose";
+const jwks = createRemoteJWKSet(new URL("https://api.adera.et/.well-known/jwks.json"));
+export async function aderaUser(req) {
+  const token = (req.headers.authorization || "").replace(/^Bearer /, "");
+  const { payload } = await jwtVerify(token, jwks, {
+    issuer: "https://api.adera.et", audience: process.env.ADERA_APP_ID, clockTolerance: 60 });
+  if (payload.scope !== "activity") throw new Error("wrong scope");
+  return { alias: payload.sub, lang: payload.lang, limits: payload.lim };
+}</code></pre>
+<p>Keys rotate: a new <code>kid</code> is published a week before use, and old keys stay in the key page until every ticket signed with them has expired.</p>
+</section>
+
+<section><h2 id="feed-api">8. Mini app: the feed endpoint</h2>
+<pre><code>GET {feedUrl}
+Authorization: Bearer &lt;activity ticket&gt;
+Accept-Language: am
+If-None-Match: "u_p_a77c-v18"
+User-Agent: Adera/1.4 (Android)
+
+HTTP/1.1 200 OK
+ETag: "u_p_a77c-v19"
+Cache-Control: private, max-age=300          (the phone will not ask again within 5 minutes unless the user pulls to refresh)
+{
+  "cards": [
+    { "id": "timket-2027", "type": "yes_no", "version": 1,
+      "title": {"en": "Coming to Timket?", "am": "ለጥምቀት ይመጣሉ?"},
+      "body": {"en": "Free rides to Jan Meda on Jan 19"},
+      "image": "https://rides.example.et/img/timket.jpg",
+      "options": [{"value": "yes", "label": {"en": "Yes", "am": "አዎ"}}, {"value": "no", "label": {"en": "No", "am": "አይ"}}],
+      "expiresAt": "2027-01-19T06:00:00Z",
+      "answer": null },
+    { "id": "pickup-881", "type": "dropdown", "version": 3,
+      "title": {"en": "Pick your pickup time"},
+      "options": [{"value": "09", "label": "9:00"}, {"value": "11", "label": "11:00"}, {"value": "14", "label": "14:00"}],
+      "submitLabel": {"en": "Book"},
+      "expiresAt": "2027-01-18T20:00:00Z",
+      "answer": null }
+  ]
+}</code></pre>
+<div class="table-wrap"><table>
+<thead><tr><th>Field</th><th>Rules (checked by the phone; a card that fails is dropped and counted in the app's error report)</th></tr></thead>
+<tbody>
+<tr><td><code>id</code></td><td>1 to 64 characters <code>[A-Za-z0-9_.:-]</code>, unique within this feed answer. The partner's own id.</td></tr>
+<tr><td><code>type</code></td><td>Must be in the ticket's <code>lim.types</code> (the approved types)</td></tr>
+<tr><td><code>version</code></td><td>Optional number; when it grows the phone redraws the card (for example after the partner changes the options)</td></tr>
+<tr><td><code>title</code>, <code>body</code>, <code>options[].label</code></td><td>Text or a language map. Title up to 80 characters, body up to 500, label up to 60. Plain text only.</td></tr>
+<tr><td><code>image</code></td><td>Optional https URL on the app's allow-listed domains. Loaded by the phone (the partner may see that the user's phone loaded it; the same is true when the mini app itself is opened).</td></tr>
+<tr><td><code>options</code></td><td>yes_no: 2; choice: 2–6; dropdown: 2–20; multi_choice: 2–10. Values unique.</td></tr>
+<tr><td><code>expiresAt</code></td><td>Required. Must be in the future and <b>no later than now + <code>lim.maxHours</code></b>. A card asking for longer is <b>not shown</b> (reported as <code>expiry_too_long</code>). After it passes the phone hides the card even without a new fetch.</td></tr>
+<tr><td><code>answer</code></td><td>null, or the user's answer the partner already has (then the phone shows it as answered)</td></tr>
+<tr><td>whole card</td><td>At most <code>maxCardBytes</code> (4 KB) of JSON; at most <code>maxCards</code> cards are shown (first ones in the answer)</td></tr>
+</tbody></table></div>
+<p>Answers: <code>200</code> with cards (possibly <code>[]</code>), <code>304</code> when the ETag matches, <code>401</code> for a bad ticket. Anything else or no answer within 1.5 s: the phone keeps its cached cards and tries again at the next refresh.</p>
+</section>
+
+<section><h2 id="answer-api">9. Mini app: the answer endpoint</h2>
+<pre><code>POST {answerUrl}
+Authorization: Bearer &lt;activity ticket&gt;
+Content-Type: application/json
+{ "cardId": "pickup-881", "version": 3, "value": "11", "answerId": "ans_9f2c1e7a", "answeredAt": "2027-01-18T10:14:03Z" }
+
+HTTP/1.1 200 OK
+{ "card": { "id": "pickup-881", "type": "dropdown", ..., "answer": {"value": "11"},
+            "answeredText": {"en": "Booked for 11:00 ✓"} } }</code></pre>
+<div class="table-wrap"><table>
+<thead><tr><th>Partner answers</th><th>Phone does</th></tr></thead>
+<tbody>
+<tr><td><code>200</code> with <code>card</code></td><td>Shows the returned card (answered state, or a follow-up like "11:00 is taken, pick another")</td></tr>
+<tr><td><code>409</code> already answered / <code>410</code> expired / <code>422</code> value not offered</td><td>Refreshes that source and shows its current card</td></tr>
+<tr><td>Network error, <code>5xx</code></td><td>Keeps the answer and retries with the same <code>answerId</code> (the partner must treat a repeated <code>answerId</code> as the same answer) until the card expires</td></tr>
+</tbody></table></div>
+<p>Values: <code>{"value"}</code> for yes_no, choice, dropdown; <code>{"values": [...]}</code> for multi_choice; <code>{"stars", "comment"}</code> for rating; <code>{"text"}</code> for text. Adera never sees the answer.</p>
+</section>
+
+<section><h2 id="all-users">10. One activity for all of the app's users</h2>
+<p>The partner stores the activity <b>once</b> with an audience of "all", and its feed returns the same card to every user who asks. Nothing is sent to anyone: each phone picks it up at its next refresh (the badge appears when the user opens Adera). Suggested partner tables (their database, their choice):</p>
+<pre><code>activity(id, type, content_json, audience 'ALL' | 'LIST' | 'RULE', starts_at, expires_at, version)
+activity_target(activity_id, alias, variant_json NULL)     -- only for 'LIST' (or skip it and compute, see 11)
+answer(activity_id, alias, value_json, answer_id UNIQUE, answered_at)
+
+-- feed for one alias
+SELECT * FROM activity a
+WHERE now() BETWEEN a.starts_at AND a.expires_at
+  AND (a.audience = 'ALL'
+       OR EXISTS (SELECT 1 FROM activity_target t WHERE t.activity_id = a.id AND t.alias = :alias))
+ORDER BY a.starts_at DESC LIMIT :maxCards;</code></pre>
+<p><b>Reaching "all users" is limited by Adera, not by a send</b>: only users with an alias for the app and <code>activity.post</code> consent get a ticket for it, so the partner can never reach anyone else even if its feed would answer.</p>
+</section>
+
+<section><h2 id="variants">11. Different content per user, from the partner's data</h2>
+<p>Because the card is built when the phone asks, the partner can fill it from that user's own data at that moment: their free time slots, their branch, their order. Adera does not need to know or store any of it, and there is no "1,000,000 variants" problem on Adera's side.</p>
+<pre><code>// feed handler (Node, reference)
+app.get("/adera/activities", async (req, res) => {
+  const { alias, lang, limits } = await aderaUser(req);              // section 7
+  const cards = [];
+  for (const a of await db.activeActivitiesFor(alias)) {             // section 10 query
+    if (a.id === "pickup") {
+      const booking = await db.openBookingFor(alias);                // the partner's own data
+      if (!booking) continue;                                        // no booking: no card for this user
+      const slots = await db.freeSlots(booking.day, booking.area);   // e.g. 3 slots for one user, 2 for another
+      cards.push({ id: "pickup-" + booking.id, type: "dropdown", version: booking.version,
+        title: { en: "Pick your pickup time", am: "የመውሰጃ ሰዓት ይምረጡ" },
+        options: slots.map(s => ({ value: s.code, label: s.label })),
+        expiresAt: minIso(booking.day + "T06:00:00Z", hoursFromNow(limits.maxHours)),
+        answer: booking.slot ? { value: booking.slot } : null });
+    } else cards.push(a.card);
+  }
+  const etag = '"' + hash(cards) + '"';
+  if (req.headers["if-none-match"] === etag) return res.status(304).end();
+  res.set("ETag", etag).set("Cache-Control", "private, max-age=300").json({ cards });
+});</code></pre>
+<ul>
+<li>The answer endpoint must check the value against what <em>this</em> user was offered (the slot is still free, belongs to their booking), not against a global list.</li>
+<li>Keep it fast: the phone waits at most 1.5 s. Precompute heavy parts, cache per alias, answer <code>304</code> when nothing changed.</li>
+<li>Adera still limits the <b>shape</b> (approved type, option counts, sizes, expiry) on the phone, whatever the partner computes.</li>
+</ul>
+</section>
+
+<section><h2 id="enforce">12. Approved types and limits: where each rule is enforced</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Rule</th><th>Set by</th><th>Enforced by</th><th>If broken</th></tr></thead>
+<tbody>
+<tr><td>App may use activities</td><td>Staff</td><td>Adera does not list the source, no ticket</td><td>The phone never asks that app</td></tr>
+<tr><td>Only approved types</td><td>Staff (<code>allowedTypes</code>)</td><td>Ticket <code>lim.types</code>; the phone drops other types</td><td>Card not shown, reported <code>type_not_allowed</code></td></tr>
+<tr><td>Max life (for example 24 h)</td><td>Staff (<code>maxHours</code>)</td><td>The phone: <code>expiresAt</code> ≤ now + maxHours</td><td>Card not shown, reported <code>expiry_too_long</code></td></tr>
+<tr><td>Max cards per app</td><td>Staff (<code>maxCards</code>)</td><td>The phone shows the first N</td><td>Extra cards ignored</td></tr>
+<tr><td>Size, text lengths, option counts, plain text only</td><td>Adera (fixed)</td><td>The phone's card checker</td><td>Card not shown, reported with the field</td></tr>
+<tr><td>Own users only, consent</td><td>Users</td><td>Ticket only for users with an alias and <code>activity.post</code></td><td>The partner cannot reach other users</td></tr>
+<tr><td>No HTML, no scripts, no links outside the mini app</td><td>Adera (fixed)</td><td>The renderer draws Adera's blocks only; buttons can only open the mini app at a path</td><td>Not possible to express</td></tr>
+</tbody></table></div>
+<p><b>Error report for partners</b>: the phone sends a small anonymous count of dropped cards (<code>{appId, reason, count}</code>, batched daily, no user data) to Adera; the partner sees "37 cards dropped yesterday: expiry_too_long" in its developer view, and staff see it in the backoffice.</p>
+</section>
+
+<section><h2 id="kill">13. The kill switch</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Level</th><th>Staff action</th><th>Effect</th></tr></thead>
+<tbody>
+<tr><td><b>One app</b></td><td>App &rsaquo; Activities &rsaquo; <b>Kill</b> (with a reason)</td><td>Settings get <code>killed=true</code>. From that second Adera issues no ticket for it and lists it in <code>removed</code>. Every phone deletes its cached cards at its next sources call.</td></tr>
+<tr><td><b>One type of one app</b></td><td>Untick the type</td><td>New tickets no longer allow it; phones drop those cards at the next sources call.</td></tr>
+<tr><td><b>Everything</b></td><td>Settings &rsaquo; Activities &rsaquo; <b>Global kill</b> (SUPER_ADMIN)</td><td><code>killAll: true</code> in every sources answer: the phone hides the whole Activity tab content, including Adera's own cards if chosen.</td></tr>
+</tbody></table></div>
+<p><b>How fast</b>: the phone calls <code>activity-sources</code> every time the app comes to the foreground and every time the Activity tab opens (usually a <code>304</code> of a few bytes), so a kill reaches every <em>active</em> user within seconds, and a phone that was closed applies it before it shows anything. Tickets already handed out expire within 10 minutes, after which a well-behaved partner refuses them too; but the phone no longer asks that app anyway.</p>
+<pre><code>POST /admin/api/v1/apps/{appId}/activities/kill      { "reason": "misleading payment request" }   → 200, audit activities.kill
+POST /admin/api/v1/apps/{appId}/activities/unkill    { "reason": "fixed, reviewed" }              → 200, audit activities.unkill
+PUT  /admin/api/v1/activity-settings/global          { "killAll": true, "reason": "..." }         → 200, audit activities.global_kill</code></pre>
+<p>Reports: the card's ⋯ menu has <b>Report</b>, which sends Adera a copy of the card JSON as shown plus the reason (<code>POST /api/v1/activity-reports</code>). Reports are the only activity content Adera stores, for 90 days, and they appear in a staff queue with a one-click kill.</p>
+</section>
+
+<section><h2 id="types">14. Card types</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Type</th><th>The card has</th><th>The answer</th><th>Phase</th></tr></thead>
+<tbody>
+<tr><td><code>info</code></td><td>title, body, image, optional button that opens the mini app at a path</td><td>none (a tap opens the mini app)</td><td><span class="badge notyet">phase 1</span></td></tr>
+<tr><td><code>yes_no</code></td><td>2 options</td><td><code>{"value"}</code></td><td><span class="badge notyet">phase 1</span></td></tr>
+<tr><td><code>choice</code></td><td>2–6 buttons</td><td><code>{"value"}</code></td><td><span class="badge notyet">phase 1</span></td></tr>
+<tr><td><code>dropdown</code></td><td>2–20 options, placeholder, submit label</td><td><code>{"value"}</code></td><td><span class="badge notyet">phase 1</span></td></tr>
+<tr><td><code>multi_choice</code></td><td>2–10 options, min, max</td><td><code>{"values"}</code></td><td><span class="badge partial">phase 2</span></td></tr>
+<tr><td><code>rating</code></td><td>3–5 stars, optional comment</td><td><code>{"stars","comment"}</code></td><td><span class="badge partial">phase 2</span></td></tr>
+<tr><td><code>text</code></td><td>placeholder, max length (≤ 500)</td><td><code>{"text"}</code></td><td><span class="badge partial">phase 2</span></td></tr>
+<tr><td><code>status</code></td><td>2–8 steps and the current step (the partner moves it; the phone re-fetches)</td><td>none</td><td><span class="badge ours">later</span></td></tr>
+<tr><td><code>date_time</code>, <code>quantity</code>, <code>approve</code>, <code>countdown</code>, <code>pay</code></td><td>see the earlier draft; <code>pay</code> needs the payment service</td><td></td><td><span class="badge ours">later</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section><h2 id="adera-source">15. Adera's own questions (first-party source)</h2>
+<p>When Adera wants to ask its users something, it uses the <b>same protocol</b> as a mini app, from a small separate service, so the core services stay unchanged. Its source is listed first (<code>priority: 0</code>) and its cards are shown at the top. Consent: users can switch off "Questions from Adera" in Me.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Part</th><th>Design</th></tr></thead>
+<tbody>
+<tr><td>Campaign</td><td>Type, text (en/am/om), start, end (up to 30 days), audience rules, created and approved by two staff for "everyone"</td></tr>
+<tr><td>Audience rules</td><td>Everyone, or any of: users of mini app X, gender, age band (from date of birth), language, country and city, platform, joined after, active in the last N days. Checked <b>when the phone fetches</b>, from the user's profile (cached), so no row per user is written. A live "≈ reach" count while editing comes from one count query.</td></tr>
+<tr><td>Results</td><td>Counters only: per option × gender × age band (about 100 rows per campaign), added up in memory and saved every few seconds. Breakdown cells under 10 people are hidden.</td></tr>
+<tr><td>One answer per user</td><td>A marker <code>(campaign, hash of user)</code> without the choice, deleted when the campaign ends</td></tr>
+<tr><td>Size</td><td>A question to 1,000,000 users with 300,000 answers: ~25 MB of markers while open, then about <b>20 KB</b> kept (the counters)</td></tr>
+<tr><td>Free text</td><td>Not in phase 1 (people write names and numbers in free text)</td></tr>
+</tbody></table></div>
+</section>
+
+<section><h2 id="notifications">16. Notifications: track or delegate?</h2>
+<p><b>Recommendation: split by channel.</b></p>
+<div class="table-wrap"><table>
+<thead><tr><th>Channel</th><th>Who keeps it</th><th>Why</th><th>What Adera stores</th></tr></thead>
+<tbody>
+<tr><td><b>In-app messages</b> (the inbox / bell)</td><td><b>Delegate to the mini app</b>: an <code>info</code> card in its feed (this design), or a later "inbox" feed with the same ticket</td><td>The message is the partner's content and history; it is the biggest table today (<code>notification</code> + <code>inbox_item</code> + attempts, about 2 KB per message, never deleted)</td><td>Nothing</td></tr>
+<tr><td><b>Push</b> (to the phone's lock screen)</td><td>Adera</td><td>Only Adera has the Firebase keys and the device tokens; abuse limits must be ours</td><td>Delivery status for a short time, daily counts</td></tr>
+<tr><td><b>SMS, email</b></td><td>Adera</td><td>Only Adera has the providers, the phone numbers and emails, and pays for each message</td><td>Delivery status for a short time, daily counts and cost</td></tr>
+</tbody></table></div>
+<p>For what Adera keeps (push, SMS, email), <b>keep the status, not the message</b>, and not for long: the row with the status and error until delivered plus 30 days (duplicate protection and the partner's status questions), attempts 14 days, callbacks deleted 7 days after delivery, per-user usage 2 days, and a daily total per app, channel and status kept forever. Monthly partitions make removing a month instant. A slim archive (ids, status, times; no text) can be added later if disputes need it. This is the separate retention task to plan next.</p>
+</section>
+
+<section><h2 id="speed">17. Speed: the tab never waits, answered cards disappear, Adera never fans out</h2>
+<h3 id="speed-nowait">17.1 The Activity tab never waits for the mini apps</h3>
+<ol class="steps-ol">
+<li><b>Draw from the phone's cache at once</b> (0 ms): the last cards of every source, minus expired and answered ones. Only the very first visit ever shows grey placeholders.</li>
+<li><b>Refresh in the background</b>, each source on its own, in parallel (at most 6 at a time): when a source answers, only its cards are replaced; a slow source never delays the others; after 1.5 s the phone gives up on that source until the next refresh and keeps its cached cards.</li>
+<li><b>Respect each source's freshness</b>: a source fetched less than its <code>Cache-Control: max-age</code> ago (for example 5 minutes) is not asked again; pull-to-refresh forces it.</li>
+<li><b>The badge</b> on the tab is counted from the cache when the app opens and corrected as fresh answers arrive.</li>
+</ol>
+<h3 id="speed-answered">17.2 Answered cards</h3>
+<ul>
+<li>When the user answers, the phone hides the card from "Needs you" <b>at once</b> (it does not wait for the partner) and remembers the card id as answered until the card's <code>expiresAt</code>, so a stale cache or a slow partner can never show it again.</li>
+<li>The partner then returns the card with <code>answer</code> filled (or leaves it out of the feed). Cards with an <code>answer</code> are never shown in "Needs you"; the "Done" filter lists them until they expire, then they are gone.</li>
+<li>If the partner refuses the answer (<code>409</code>, <code>410</code>, <code>422</code>), the phone refreshes that source and shows what the partner says now (for example "that slot is taken, pick another").</li>
+</ul>
+<h3 id="speed-load">17.3 Load: 1,000 users open the tab at once, each with 10 mini apps</h3>
+<p><b>Adera's backend does not call any mini app.</b> Each phone talks to the partners directly; Adera only answers the small sources call.</p>
+<div class="table-wrap"><table>
+<thead><tr><th></th><th>Adera backend</th><th>Each of the 10 partners</th></tr></thead>
+<tbody>
+<tr><td>Requests</td><td>1,000 sources calls (mostly <code>304</code>, a few bytes; indexed reads of aliases, consent and settings, cached in memory)</td><td>Up to 1,000 feed calls, only from its own consented users, and fewer: phones that fetched it within its <code>max-age</code> skip it, and most others get a <code>304</code></td></tr>
+<tr><td>Work per request</td><td>~1–2 ms; a ticket signature (~0.1 ms) only when a ticket is due (every 10 minutes per source)</td><td>Its own: check the ticket offline, read its own data</td></tr>
+<tr><td>A partner is slow or down</td><td>Not affected</td><td>Only its own cards are stale on the phones</td></tr>
+</tbody></table></div>
+<p>The rejected alternative: Adera calling the 10 partners for each user (a proxy) would turn 1,000 tab opens into 10,000 outgoing calls from Adera, hold 1,000 connections open while waiting for the slowest partner, and make Adera pay for partners' slowness. The phone-direct design keeps Adera's cost the same whether a user has 1 mini app or 50.</p>
+<p><b>Limits that protect everyone</b>:</p>
+<ul>
+<li><code>minRefreshSeconds</code> per source (in the sources answer, set by Adera, for example 60–300): the phone never asks a partner more often, even if the user keeps opening the tab.</li>
+<li>The phone skips the sources call if it made one less than 30 seconds ago (so a kill reaches active users within about 30 seconds instead of instantly; adjustable).</li>
+<li>At 1,000,000 daily users opening Adera about 5 times a day: about 5 million sources calls a day, roughly 60 per second on average and a few hundred at peak, nearly all <code>304</code>. One small service instance with an in-memory cache handles that; a second one for safety.</li>
+</ul>
+<h3 id="speed-hints">17.4 Later: change hints, so phones ask partners even less</h3>
+<p>A partner may tell Adera "my feed changed" for everyone with one call (<code>POST /v1/activity-feed/changed</code>, a version number per app, one row). The sources answer carries that version per source, and the phone fetches a partner only when its version changed or its <code>max-age</code> passed. Personal changes (one user's slots) still rely on <code>max-age</code> and pull-to-refresh. Phase 2, only if partners ask for it.</p>
+</section>
+
+<section><h2 id="scale">18. Performance and storage</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Situation</th><th>Adera's cost</th></tr></thead>
+<tbody>
+<tr><td>A partner shows one question to all 1,000,000 of its users</td><td>No writes. Each user who opens Adera costs one sources call (mostly <code>304</code>) and one ticket signature (about 0.1 ms) when the ticket is due.</td></tr>
+<tr><td>A partner shows a different dropdown to each user</td><td>The same: the partner computes it.</td></tr>
+<tr><td>300,000 users answer</td><td>Nothing: answers go to the partner.</td></tr>
+<tr><td>1,000,000 daily active users</td><td>About 2–5 million sources calls a day (a few hundred per second at peak), indexed reads and cache, mostly tiny <code>304</code>s; tickets signed only when due.</td></tr>
+<tr><td>Adera's own question to 1,000,000</td><td>1 campaign row, ~100 counter rows, markers deleted at the end.</td></tr>
+</tbody></table></div>
+<p>The phone's work: one parallel request per allowed source when the tab or app opens (the number of apps a user has allowed, usually a handful), each 1.5 s at most, cached with ETags, cards shown as they arrive.</p>
+</section>
+
+<section><h2 id="security">19. Security and privacy</h2>
+<ul>
+<li>The partner only learns the per-app alias and the language, as when the mini app opens. The ticket works only for that app (<code>aud</code>) and expires in 10 minutes.</li>
+<li>The partner learns when a user opens the Activity tab (the fetch). Acceptable: the user agreed with <code>activity.post</code>.</li>
+<li>No partner HTML, CSS or script runs; buttons can only open the mini app itself at a path, never an outside link or a payment.</li>
+<li>Tickets travel only over https to the registered URLs on the app's allow-listed domains. A partner that leaks tickets only exposes its own users' aliases for 10 minutes.</li>
+<li>Adera keeps no answers. Reports (with the card shown) are kept 90 days.</li>
+</ul>
+</section>
+
+<section><h2 id="build">20. Build order</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Phase</th><th>Work</th></tr></thead>
+<tbody>
+<tr><td><span class="badge notyet">phase 1</span></td><td>Settings and kill switch (registry, backoffice); <code>activity.post</code> capability; signing keys and <code>jwks.json</code>; <code>activity-sources</code>; partner spec and Node reference; Bridge Lab feed and answer endpoints with test cards for each rule (wrong type, too long, too big, killed); types info, yes_no, choice, dropdown; reports</td></tr>
+<tr><td><span class="badge notyet">phase 1</span> (Flutter)</td><td>Activity tab, renderer and checker, ticket and ETag cache, parallel fetch, offline answers, badge, ⋯ menu (hide, report)</td></tr>
+<tr><td><span class="badge partial">phase 2</span></td><td>multi_choice, rating, text, status; dropped-card reports for partners; Adera's own source with campaigns and counts</td></tr>
+<tr><td><span class="badge ours">later</span></td><td>In-app inbox moved to partner feeds; notification retention; pay cards after the payment service</td></tr>
+</tbody></table></div>
+</section>
+
+<section><h2 id="open">21. Open questions</h2>
+<ul>
+<li>Ticket life: 10 minutes proposed. Shorter means faster refusal after a kill by partners, more signing.</li>
+<li>Should the phone refresh feeds in the background (no push, just when the app is opened) or only when the Activity tab opens? Proposed: when the app opens, so the badge is right.</li>
+<li>Small partners without a backend: offer an Adera-hosted "lite" source later with a small quota, or not at all?</li>
+<li>Does Adera's own source also need consent to be switched off per topic (surveys vs announcements)?</li>
+</ul>
+</section>
+
+<div class="pager"><a class="prev" href="16-banners.html"><small>Previous</small>16. Banners</a><a class="next" href="../index.html"><small>Back to</small>Home / contents</a></div>
+<p class="footer">Adera backend documentation &middot; activities design (partner-hosted) 2026-12-13 &middot; <a href="../index.html">contents</a></p>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]; }); };
+  var USERS = {
+    abebe: { name: "Abebe", alias: "u_p_a77cb65c", booking: { id: 881, slots: [["09", "9:00"], ["11", "11:00"], ["14", "14:00"]] }, rode: true },
+    meron: { name: "Meron", alias: "u_p_dcf38796", booking: { id: 882, slots: [["10", "10:00"], ["16", "16:00"]] }, rode: false },
+    dawit: { name: "Dawit", alias: "u_p_5be014c2", booking: null, rode: true }
+  };
+  var cur = "abebe", answers = {}, cache = null, etag = 0;
+  function types() { return Array.prototype.filter.call(document.querySelectorAll(".s-type"), function (x) { return x.checked; }).map(function (x) { return x.value; }); }
+  function log(html) { var l = $("log"); if (l.querySelector(".dim") && l.children.length === 1) l.innerHTML = ""; l.insertAdjacentHTML("beforeend", html + "\n"); l.scrollTop = l.scrollHeight; }
+  function iso(h) { return new Date(Date.now() + h * 3600e3).toISOString().replace(/\.\d+Z$/, "Z"); }
+  function renderWho() {
+    $("u-who").innerHTML = "User: " + Object.keys(USERS).map(function (k) { return '<button class="sim-btn' + (k === cur ? " on" : "") + '" data-u="' + k + '">' + USERS[k].name + '</button>'; }).join("");
+    var u = USERS[cur];
+    $("p-data").innerHTML = "<span>Partner data for " + u.name + "</span><b>" + (u.booking ? "booking #" + u.booking.id + ", free slots " + u.booking.slots.map(function (s) { return s[1]; }).join(", ") : "no open booking") + (u.rode ? ", has a finished ride" : "") + "</b>";
+    $("ph-user").textContent = u.name;
+  }
+  // what the partner's feed returns for this alias
+  function partnerFeed(u) {
+    var cards = [];
+    if ($("p-all").checked) cards.push({ id: "timket-2027", type: "yes_no", title: "Coming to Timket?", body: "Free rides to Jan Meda on Jan 19", options: [["yes", "Yes"], ["no", "No"]], expiresAt: iso(+$("p-allh").value), hours: +$("p-allh").value });
+    if ($("p-var").checked && u.booking) cards.push({ id: "pickup-" + u.booking.id, type: "dropdown", title: "Pick your pickup time", options: u.booking.slots, expiresAt: iso(10), hours: 10 });
+    if ($("p-rate").checked && u.rode) cards.push({ id: "rate-last", type: "rating", title: "Rate your last ride", options: [], expiresAt: iso(12), hours: 12 });
+    return cards;
+  }
+  function open() {
+    var u = USERS[cur], killed = !$("s-en").checked, global = $("s-global").checked, consent = $("u-consent").checked;
+    var lim = { types: types(), maxCards: +$("s-max").value, maxHours: +$("s-hours").value };
+    log('<span class="h">① Phone → Adera</span>  GET /api/v1/activity-sources   (user ' + u.name + ')');
+    if (global) {
+      log('   200 {"killAll": true, "sources": []}  <span class="bad">global kill: the phone clears the Activity tab</span>');
+      cache = null; return draw([], "Activities are paused by Adera.");
+    }
+    if (killed || !consent) {
+      log('   200 {"sources": [ adera ], "removed": ["habesha-rides"]}  <span class="bad">' + (killed ? "app killed / disabled by staff" : "user has not allowed activity.post") + ': no ticket, cached cards deleted</span>');
+      cache = null; return draw([], killed ? "No cards from Habesha Rides (killed by Adera)." : "No cards: you have not allowed Habesha Rides to post activities.");
+    }
+    log('   200 {"sources": [{"appId": "habesha-rides", "feedUrl": "https://rides.example.et/adera/activities", "ticket": "eyJ…", "limits": ' + JSON.stringify(lim) + '}]}');
+    log('   <span class="dim">ticket claims: {"aud": "habesha-rides", "sub": "' + u.alias + '…", "exp": +10 min, "lim": ' + JSON.stringify(lim) + '}</span>');
+    var cards = partnerFeed(u);
+    var tag = '"' + u.alias + '-' + JSON.stringify(cards.map(function (c) { return [c.id, c.hours, c.options]; })).length + '-' + JSON.stringify(answers).length + '"';
+    log('<span class="h">② Phone → Habesha Rides</span>  GET /adera/activities   Authorization: Bearer eyJ…' + (cache && cache.tag && cache.user === cur ? '   If-None-Match: ' + cache.tag : ''));
+    log('   <span class="dim">partner: verifies the ticket offline with Adera\'s public key → alias ' + u.alias + '… → builds cards from its own data</span>');
+    if (cache && cache.tag === tag && cache.user === cur) { log('   <span class="ok">304 Not Modified</span>  (nothing changed: almost free for both sides)'); }
+    else { log('   200 ETag: ' + tag + '  {"cards": [' + cards.map(function (c) { return c.type + ' "' + c.id + '"'; }).join(", ") + ']}'); cache = { tag: tag, user: cur }; }
+    log('<span class="h">③ Phone checks every card</span>');
+    var shown = [];
+    cards.forEach(function (c) {
+      if (lim.types.indexOf(c.type) < 0) return log('   <span class="bad">✗ ' + c.id + ': type_not_allowed</span> (' + c.type + ' is not approved for this app)');
+      if (c.hours > lim.maxHours) return log('   <span class="bad">✗ ' + c.id + ': expiry_too_long</span> (asks ' + c.hours + ' h, max ' + lim.maxHours + ' h)');
+      if (shown.length >= lim.maxCards) return log('   <span class="bad">✗ ' + c.id + ': over maxCards</span> (' + lim.maxCards + ')');
+      log('   <span class="ok">✓ ' + c.id + '</span> (' + c.type + ', ' + c.options.length + ' options' + (c.type === "dropdown" ? ', built for ' + u.name : '') + ')');
+      shown.push(c);
+    });
+    draw(shown, cards.length ? "Nothing to show (all cards were dropped)." : "No activities for " + u.name + " right now.");
+  }
+  function draw(cards, empty) {
+    if (!cards.length) { $("ph").innerHTML = '<div class="empty">' + esc(empty) + '</div>'; return; }
+    $("ph").innerHTML = cards.map(function (c) {
+      var key = cur + ":" + c.id, a = answers[key];
+      var h = '<div class="cd" data-id="' + c.id + '"><div class="hd"><span class="lg" style="background:#1559c7">ሐ</span>Habesha Rides · until ' + c.expiresAt.slice(11, 16) + ' UTC</div><div class="tt">' + esc(c.title) + '</div>' + (c.body ? '<div class="bd">' + esc(c.body) + '</div>' : '');
+      if (a) return h + '<div class="dn">✓ ' + esc(a.text) + '</div></div>';
+      if (c.type === "yes_no") h += '<div class="ac">' + c.options.map(function (o, i) { return '<button class="' + (i ? "" : "p") + '" data-v="' + o[0] + '" data-l="' + o[1] + '">' + o[1] + '</button>'; }).join("") + '</div>';
+      if (c.type === "dropdown") h += '<div class="ac"><select><option value="">Choose a time</option>' + c.options.map(function (o) { return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join("") + '</select><button class="p" data-dd="1">Book</button></div>';
+      if (c.type === "rating") h += '<div class="ac">' + [1, 2, 3, 4, 5].map(function (n) { return '<button data-v="' + n + '" data-l="' + "★".repeat(n) + '">' + n + '★</button>'; }).join("") + '</div>';
+      return h + '</div>';
+    }).join("");
+  }
+  $("ph").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    var card = b.closest(".cd"), id = card.getAttribute("data-id"), v, label;
+    if (b.getAttribute("data-dd")) { var s = card.querySelector("select"); v = s.value; if (!v) return alert("Pick a time first."); label = s.options[s.selectedIndex].text; }
+    else { v = b.getAttribute("data-v"); label = b.getAttribute("data-l"); }
+    var u = USERS[cur];
+    log('<span class="h">④ Phone → Habesha Rides</span>  POST /adera/answers   Authorization: Bearer eyJ…\n   {"cardId": "' + id + '", "value": "' + v + '", "answerId": "ans_' + Math.random().toString(16).slice(2, 10) + '"}');
+    log('   <span class="dim">partner: checks the ticket and that "' + v + '" was offered to ' + u.alias + '…, saves it in ITS database</span>');
+    var txt = id.indexOf("pickup") === 0 ? "Booked for " + label : id === "rate-last" ? "Thanks for rating " + label : "Answer saved: " + label;
+    log('   <span class="ok">200</span> {"card": {..., "answer": {"value": "' + v + '"}, "answeredText": "' + txt + '"}}   <span class="dim">Adera stored nothing.</span>');
+    answers[cur + ":" + id] = { text: txt }; cache = null;
+    open.redrawOnly = true; drawFromLast();
+  });
+  function drawFromLast() { // redraw current cards without logging a new fetch
+    var u = USERS[cur], lim = { types: types(), maxCards: +$("s-max").value, maxHours: +$("s-hours").value }, shown = [];
+    if ($("s-global").checked || !$("s-en").checked || !$("u-consent").checked) return;
+    partnerFeed(u).forEach(function (c) { if (lim.types.indexOf(c.type) >= 0 && c.hours <= lim.maxHours && shown.length < lim.maxCards) shown.push(c); });
+    draw(shown, "No activities.");
+  }
+  $("u-who").addEventListener("click", function (e) { var k = e.target.getAttribute("data-u"); if (k) { cur = k; renderWho(); $("ph").innerHTML = '<div class="empty">Press “Open Activity tab”.</div>'; } });
+  $("go").addEventListener("click", open);
+  $("clr").addEventListener("click", function () { $("log").innerHTML = '<span class="dim">Log cleared.</span>'; });
+  $("s-kill").addEventListener("click", function () { $("s-en").checked = false; log('<span class="bad">■ Staff pressed KILL for Habesha Rides</span>  POST /admin/api/v1/apps/habesha-rides/activities/kill {"reason": "test"} → 200, audit activities.kill'); open(); });
+  renderWho(); $("ph").innerHTML = '<div class="empty">Press “Open Activity tab”.</div>';
+})();
+</script>
+</main>
+
+</div>
+<script src="app.js"></script>
+</body>
+</html>
