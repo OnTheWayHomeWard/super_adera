@@ -38,6 +38,16 @@ public class RegistryAppClient {
 
 	}
 
+	/** One app's activity settings with what Activities needs to know about the app itself (GET /internal/activity-settings). */
+	public record ActivityApp(UUID appId, String slug, Map<String, String> name, String logoUrl, UUID logoImageId, String status, boolean enabled,
+			boolean killed, List<String> allowedTypes, int maxCards, int maxHours, int minRefreshSeconds, int maxCardBytes, String feedUrl,
+			String answerUrl, boolean activityPostGranted) {
+	}
+
+	/** Every app with activity settings, and the global kill switch. */
+	public record ActivitySettings(boolean killAll, List<ActivityApp> apps) {
+	}
+
 	private static final Duration TTL = Duration.ofSeconds(60);
 
 	private record Cached(String status, Instant until) {
@@ -110,6 +120,20 @@ public class RegistryAppClient {
 			String joined = ids.stream().map(UUID::toString).collect(java.util.stream.Collectors.joining(","));
 			AppInfo[] body = registry.get().uri(u -> u.path("/internal/apps").queryParam("ids", joined).build()).headers(this::secret).retrieve().body(AppInfo[].class);
 			return body == null ? List.of() : List.of(body);
+		}
+		catch (RestClientException e) {
+			throw new ApiException(503, "service_unavailable");
+		}
+	}
+
+	/** The activity settings of every configured app (not cached here: the caller decides how long to reuse them). */
+	public ActivitySettings activitySettings() {
+		try {
+			ActivitySettings body = registry.get().uri("/internal/activity-settings").headers(this::secret).retrieve().body(ActivitySettings.class);
+			if (body == null) {
+				throw new ApiException(503, "service_unavailable");
+			}
+			return body.apps() == null ? new ActivitySettings(body.killAll(), List.of()) : body;
 		}
 		catch (RestClientException e) {
 			throw new ApiException(503, "service_unavailable");

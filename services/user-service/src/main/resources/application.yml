@@ -50,7 +50,7 @@ adera:
     registry:
       url: ${REGISTRY_URL:http://localhost:8087}   # audit log for staff actions (POST /internal/audit)
     notification:
-      url: ${NOTIFICATION_SERVICE_URL:http://localhost:8085}   # signs the launch tokens with the Adera key (POST /internal/launch-tokens)
+      url: ${NOTIFICATION_SERVICE_URL:http://localhost:8085}   # signs the launch tokens and activity tickets with the Adera key (POST /internal/launch-tokens, /internal/activity-tickets)
     storage:
       endpoint: ${STORAGE_ENDPOINT:http://localhost:9000}                 # how this service reaches RustFS
       public-endpoint: ${STORAGE_PUBLIC_ENDPOINT:http://localhost:9000}   # what phones/browsers use (signed URLs)
@@ -63,3 +63,7 @@ adera:
       max-bytes: ${AVATAR_MAX_BYTES:5242880}
       size-px: ${AVATAR_SIZE_PX:512}
     extra-max-bytes: ${EXTRA_MAX_BYTES:16384}
+    activity:
+      source-inactive-days: ${ACTIVITY_SOURCE_INACTIVE_DAYS:90}   # an app not opened for this long is no longer an activity source
+      max-sources: ${ACTIVITY_MAX_SOURCES:20}                     # most recently opened apps first
+      settings-cache-seconds: ${ACTIVITY_SETTINGS_CACHE_SECONDS:15}   # registry's activity settings (kill switch) reused this long

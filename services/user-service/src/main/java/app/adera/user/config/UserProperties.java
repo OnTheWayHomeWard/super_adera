@@ -13,6 +13,7 @@ public record UserProperties(
 		@DefaultValue Notification notification,
 		@DefaultValue Storage storage,
 		@DefaultValue Avatar avatar,
+		@DefaultValue Activity activity,
 		@DefaultValue("16384") int extraMaxBytes) {
 
 	public record Kratos(
@@ -38,6 +39,17 @@ public record UserProperties(
 			@DefaultValue("") String secretKey,
 			@DefaultValue("us-east-1") String region,
 			@DefaultValue("60") int presignMinutes) {
+	}
+
+	/**
+	 * Activities (docs section 17). {@code sourceInactiveDays}: an app the user has not opened for this long stops being an activity
+	 * source. {@code maxSources}: at most this many sources per user (most recently opened first). {@code settingsCacheSeconds}: how long
+	 * registry-service's activity settings are reused, so a kill switch bites within this time.
+	 */
+	public record Activity(
+			@DefaultValue("90") int sourceInactiveDays,
+			@DefaultValue("20") int maxSources,
+			@DefaultValue("15") int settingsCacheSeconds) {
 	}
 
 	public record Avatar(

@@ -21,6 +21,12 @@ profile ─► Postgres "users" (app_user, device)        avatar files ─► Ru
 - **Devices / FCM tokens:** register after login and on rotation; token unique and re-assigned if another account signs in on the
   same phone; with an `installationId` a rotated token replaces the old one; `POST /api/v1/me/logout` removes the token and
   revokes the Kratos session in one call.
+- **Activities (docs section 17):** `GET /api/v1/activity-sources` lists the mini apps the phone may fetch this user's activity cards
+  from, each with a ticket signed by notification-service (one call for all), and the apps whose cached cards must go (`removed`). ETag
+  without the tickets: `If-None-Match` gives 304 and signs nothing. Rules: activities enabled and not killed, app LIVE, `activity.post`
+  granted by staff and allowed by the user, app opened within `ACTIVITY_SOURCE_INACTIVE_DAYS` (90; the launch endpoint records
+  `last_opened_at`, at most once an hour), at most `ACTIVITY_MAX_SOURCES` (20). registry-service's settings are reused
+  `ACTIVITY_SETTINGS_CACHE_SECONDS` (15).
 
 ## Security model
 - Only the gateway can call `/api/**` and `/internal/auth/verify`: it sends `X-Gateway-Secret` (`USER_GATEWAY_SECRET`);
@@ -31,7 +37,7 @@ profile ─► Postgres "users" (app_user, device)        avatar files ─► Ru
 ## Configuration (environment)
 `DB_URL`, `DB_USER`, `DB_PASSWORD` · `KRATOS_PUBLIC_URL`, `KRATOS_ADMIN_URL` · `STORAGE_ENDPOINT` (internal),
 `STORAGE_PUBLIC_ENDPOINT` (what phones use in signed URLs), `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY` ·
-`USER_GATEWAY_SECRET` · `AVATAR_MAX_BYTES`, `AVATAR_SIZE_PX`, `EXTRA_MAX_BYTES` · `OTEL_TRACES_ENDPOINT`.
+`USER_GATEWAY_SECRET` · `ACTIVITY_SOURCE_INACTIVE_DAYS`, `ACTIVITY_MAX_SOURCES`, `ACTIVITY_SETTINGS_CACHE_SECONDS` · `AVATAR_MAX_BYTES`, `AVATAR_SIZE_PX`, `EXTRA_MAX_BYTES` · `OTEL_TRACES_ENDPOINT`.
 Tests use `adera.user.storage.type=memory` (an in-memory fake) instead of RustFS.
 
 ## Build, test, run
