@@ -27,7 +27,8 @@ public final class AppViews {
 
 	public record AppDetail(AppView app, List<AppConfigRepository.CapabilityRow> capabilities,
 			AppConfigRepository.PaymentRow payment, List<AppConfigRepository.LimitRow> notificationLimits,
-			List<AppConfigRepository.EnvironmentRow> environments, List<KeyView> keys) {
+			List<AppConfigRepository.EnvironmentRow> environments, List<KeyView> keys,
+			app.adera.registry.activity.ActivitySettingsRepository.Settings activitySettings) {
 	}
 
 	/** What a signed-in user may see about a LIVE app: no internals, only what it is and what it may access. */

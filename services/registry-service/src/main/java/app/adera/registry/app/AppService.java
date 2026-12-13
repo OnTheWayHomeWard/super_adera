@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
+import app.adera.registry.activity.ActivitySettingsRepository;
 import app.adera.registry.audit.Actor;
 import app.adera.registry.audit.AuditService;
 import app.adera.registry.auth.Role;
@@ -32,6 +33,7 @@ public class AppService {
 	private final AppConfigRepository config;
 	private final AppConfigService configService;
 	private final PartnerKeyRepository keys;
+	private final ActivitySettingsRepository activities;
 	private final ObjectStorage storage;
 	private final AuditService audit;
 	private final RegistryProperties props;
@@ -39,12 +41,13 @@ public class AppService {
 	private final Clock clock;
 
 	public AppService(MiniAppRepository apps, AppConfigRepository config, AppConfigService configService,
-			PartnerKeyRepository keys, ObjectStorage storage, AuditService audit, RegistryProperties props,
+			PartnerKeyRepository keys, ActivitySettingsRepository activities, ObjectStorage storage, AuditService audit, RegistryProperties props,
 			JsonMapper mapper, Clock clock) {
 		this.apps = apps;
 		this.config = config;
 		this.configService = configService;
 		this.keys = keys;
+		this.activities = activities;
 		this.storage = storage;
 		this.audit = audit;
 		this.props = props;
@@ -185,7 +188,7 @@ public class AppService {
 					k.getStatus(), k.getExpiresAt(), k.getCreatedAt(), k.getRevokedAt()))
 			.toList();
 		return new AppViews.AppDetail(view(app), config.capabilities(id), config.payment(id).orElse(null), config.limits(id),
-				config.environments(id), keyViews);
+				config.environments(id), keyViews, activities.find(id).orElse(null));
 	}
 
 	public AppViews.AppView view(MiniApp a) {
