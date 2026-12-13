@@ -9,7 +9,9 @@ Idempotent: every step reads first and only changes what differs.
   5. an RSA key pair in bridge-lab/.local/ (the private half stays there) and the public half registered for DEV
   6. two approved notification templates (IN_APP and DIRECT)
   7. status LIVE (a KILLED app comes back only with --revive, which uses a temporary SUPER_ADMIN)
-  8. bridge-lab/.local/config.json for the container
+  8. activities: `activity.post` granted (step 3) and the activity settings (enabled, all 8 types, feed and answer URLs on
+     the entry origin, maxHours 24, maxCards 5); bridge-lab/.local/data/ for the stored activities and answers
+  9. bridge-lab/.local/config.json for the container
 
 Run from anywhere:  python3 -I bridge-lab/seed.py [--gateway URL] [--entry-url URL] [--alt-origin ORIGIN] [--callback-url URL] [--revive]
 Every option can also come from the environment (ADERA_GATEWAY, BRIDGE_LAB_ENTRY_URL, BRIDGE_LAB_ALT_ORIGIN, BRIDGE_LAB_CALLBACK_URL,
@@ -48,7 +50,11 @@ PURPOSES = {  # one plain sentence each (10 to 160 characters, no links): what t
     "notify.inapp": "Bridge Lab sends you test messages inside Adera.",
     "notify.sms": "Bridge Lab sends you test text messages (console only on the dev stack).",
     "notify.email": "Bridge Lab sends you test emails (to the local mail catcher on the dev stack).",
+    "activity.post": "Bridge Lab shows you test questions and updates in your Activity tab.",
 }
+ACTIVITY_TYPES = ["info", "yes_no", "choice", "dropdown", "multi_choice", "rating", "text", "status"]
+ACTIVITY_FEED_PATH = "/adera/activities"
+ACTIVITY_ANSWER_PATH = "/adera/activity-answers"
 GENERIC_PURPOSE = "Bridge Lab tests how the Adera app asks for this permission."
 
 TEMPLATES = [
@@ -79,6 +85,9 @@ class Admin:
         if expect and st not in expect:
             raise SystemExit(f"{method} {path} -> {st} {json.dumps(r)[:400]}")
         return r
+
+    def status_call(self, method, path, body=None, role="ADMIN"):
+        return staff.call(method, G + "/admin/api/v1" + path, body, {"Authorization": "Bearer " + self.token(role)})
 
     def close(self):
         for h in self.handles.values():
@@ -128,6 +137,7 @@ def main():
     ap.add_argument("--alt-origin", default=e("BRIDGE_LAB_ALT_ORIGIN", "http://localhost:8096"), help="the second allowed origin (empty: none)")
     ap.add_argument("--callback-url", default=e("BRIDGE_LAB_CALLBACK_URL", "http://bridge-lab:8095/adera/events"), help="DEV callback URL (http is accepted on a DEV deployment)")
     ap.add_argument("--gateway-internal", default=e("BRIDGE_LAB_GATEWAY_INTERNAL", "http://apisix:9080"), help="the gateway as the container reaches it")
+    ap.add_argument("--activity-base", default=e("BRIDGE_LAB_ACTIVITY_BASE", ""), help="origin of the activity feed and answer URLs as the PHONE reaches them (default: the entry URL's origin)")
     ap.add_argument("--revive", action="store_true", help="bring a KILLED Bridge Lab back to LIVE (temporary SUPER_ADMIN)")
     a = ap.parse_args()
     global G
@@ -218,10 +228,32 @@ def main():
         elif status != "LIVE":
             adm.call("POST", f"/apps/{app_id}/status", {"status": "LIVE"})
             out(f"status {status} -> LIVE")
-        # 8. the container's config
+        # 8. activities: activity.post was granted with every capability above; now the settings
+        act_base = (a.activity_base or entry_origin).rstrip("/")
+        feed_url, answer_url = act_base + ACTIVITY_FEED_PATH, act_base + ACTIVITY_ANSWER_PATH
+        if "activity.post" not in have and not any(c["key"] == "activity.post" for c in catalog):
+            out("WARNING: the capability activity.post is not in the catalog (registry too old?): activities cannot be granted")
+        want = {"enabled": True, "allowedTypes": ACTIVITY_TYPES, "feedUrl": feed_url, "answerUrl": answer_url, "maxHours": 24, "maxCards": 5}
+        st, cur_act = adm.status_call("GET", f"/apps/{app_id}/activity-settings")
+        if st == 404 and not (isinstance(cur_act, dict) and cur_act.get("appId")):
+            out(f"WARNING: GET activity-settings -> 404: the registry has no activity settings yet; skipped ({json.dumps(cur_act)[:200]})")
+        elif st != 200:
+            raise SystemExit(f"GET /apps/{app_id}/activity-settings -> {st} {json.dumps(cur_act)[:300]}")
+        else:
+            diff = {k: v for k, v in want.items() if (sorted(cur_act.get(k) or []) != sorted(v) if k == "allowedTypes" else cur_act.get(k) != v)}
+            if diff:
+                adm.call("PUT", f"/apps/{app_id}/activity-settings", want)
+                out("activity settings: " + ", ".join(sorted(diff)) + f" (feed {feed_url})")
+            if cur_act.get("killed"):
+                out("note: Bridge Lab's activities are KILLED (test AC23?): unkill them in the backoffice")
+        data_dir = os.path.join(LOCAL, "data")  # the container keeps its activities and answers here (mounted read-write)
+        os.makedirs(data_dir, exist_ok=True)
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            os.chown(data_dir, 1000, 1000)  # the container runs as the user "node" (uid 1000)
+        # 9. the container's config
         cfg = {"appId": app_id, "slug": SLUG, "env": "dev", "keyId": key["keyId"], "privateKeyFile": "partner-dev.pem",
                "gatewayInternal": a.gateway_internal, "entryUrl": a.entry_url, "allowedOrigins": origins, "callbackUrl": a.callback_url,
-               "templates": tpls, "capabilities": caps}
+               "templates": tpls, "capabilities": caps, "activityFeedUrl": feed_url, "activityAnswerUrl": answer_url}
         path = os.path.join(LOCAL, "config.json")
         with open(path, "w") as fh:
             json.dump(cfg, fh, indent=2)
