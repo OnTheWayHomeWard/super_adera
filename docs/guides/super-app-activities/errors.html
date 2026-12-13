@@ -34,6 +34,37 @@
 <tr><td><code>POST /api/v1/activity-drops</code></td><td>400</td><td><code>validation_failed</code></td><td>Bad items (over 50, an unknown reason, a count outside 1 to 1000).</td><td>Discard those counts; log <code>fields</code>.</td></tr>
 </tbody></table></div>
 
+<p>Real example of a 400 from Adera (a report with an unknown reason):</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>POST $GATEWAY/api/v1/activity-reports
+Authorization: Bearer &lt;user session token&gt;
+Content-Type: application/json
+
+{
+  "appId": "b120d1a9-8eca-42a8-9386-49d6a8eed58a",
+  "cardId": "lab-yes_no-mxltwiht6fc4",
+  "reason": "BORING",
+  "card": {
+    "id": "lab-yes_no-mxltwiht6fc4",
+    "type": "yes_no",
+    "title": {"en": "Coming to the test meetup?", "am": "ወደ ሙከራ ስብሰባው ይመጣሉ?"},
+    "body": {"en": "Friday 10:00 at the lab."},
+    "options": [
+      {"value": "yes", "label": {"en": "Yes", "am": "አዎ"}},
+      {"value": "no", "label": {"en": "No", "am": "አይ"}}
+    ],
+    "expiresAt": "2026-12-13T18:37:22.721Z",
+    "version": 1,
+    "answer": null
+  }
+}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 400 Bad Request
+Content-Type: application/json
+X-RateLimit-Limit: 60
+X-RateLimit-Remaining: 58
+
+{"error": "validation_failed", "fields": {"reason": "must be SPAM, MISLEADING, OFFENSIVE, SCAM or OTHER"}}</code></pre>
+
 <h2 id="partner">Mini app calls</h2>
 <div class="table-wrap"><table><thead><tr><th>Call</th><th>Answer</th><th>Do</th></tr></thead><tbody>
 <tr><td>Feed</td><td>200, 304</td><td>See <a href="fetching.html#ep-feed">Fetching feeds</a>.</td></tr>
@@ -42,6 +73,8 @@
 <tr><td>Feed</td><td>anything else</td><td>Keep cache, count <code>feed_error</code>.</td></tr>
 <tr><td>Answer</td><td>200, 400, 401, 409, 410, 422, other</td><td>See <a href="answering.html#results">Answering</a>.</td></tr>
 </tbody></table></div>
+
+<p>Real examples of the mini app errors: <a href="examples.html#step-feed-401">401 from a feed</a>, <a href="examples.html#step-409">409 already answered</a>, <a href="examples.html#step-422">422 invalid answer</a>, and <a href="examples.html#step-retry">a retry with the same answerId</a>.</p>
 
 <h2 id="known-issues">Known issues and not built yet</h2>
 <ul>

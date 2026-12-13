@@ -34,45 +34,53 @@
 </tbody></table></div>
 <p>No query parameters.</p>
 <pre><code>curl -sS -i "$GATEWAY/api/v1/activity-sources" \
-  -H "Authorization: Bearer $TOKEN" \
-  -H 'If-None-Match: "src-8d0c3f1a9e2b4c5d6e7f"'</code></pre>
-
-<h4>Answer 200</h4>
-<pre class="out"><code>HTTP/1.1 200 OK
+  -H "Authorization: Bearer $TOKEN"</code></pre>
+<h4>First call: 200</h4>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>GET $GATEWAY/api/v1/activity-sources
+Authorization: Bearer &lt;user session token&gt;</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
 Content-Type: application/json
+X-RateLimit-Limit: 120
+X-RateLimit-Remaining: 119
 Cache-Control: private, no-cache
-ETag: "src-8d0c3f1a9e2b4c5d6e7f"
+ETag: "src-eac53a82ad862d2d1c54"
 
 {
   "killAll": false,
   "sources": [
     {
-      "appId": "8c1d0f5e-2b7a-4f0e-9c1d-0b6c3a7e9f12",
-      "name": { "en": "Habesha Rides", "am": "ሐበሻ ራይድስ" },
-      "logoUrl": "https://.../logo.png?X-Amz-...",
+      "appId": "b120d1a9-8eca-42a8-9386-49d6a8eed58a",
+      "name": {"am": "ብሪጅ ላብ", "en": "Bridge Lab"},
+      "logoUrl": "http://157.245.133.250:9000/adera-media/apps/b120d1a9-8eca-42a8-9386-49d6a8eed58a/logo/9859c7bf-ae63-42c5-b2de-c0bdfa81fa47.png?…(signed link, valid 1 hour)",
       "priority": 10,
-      "feedUrl": "https://rides.example.et/adera/activities",
-      "answerUrl": "https://rides.example.et/adera/answers",
-      "ticket": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Ii4uLiJ9.eyJpc3MiOiJhZGVyYSIs...",
-      "ticketExpiresAt": "2027-01-18T10:20:00Z",
+      "feedUrl": "https://bridge-lab.157-245-133-250.sslip.io/adera/activities",
+      "answerUrl": "https://bridge-lab.157-245-133-250.sslip.io/adera/activity-answers",
+      "ticket": "eyJhbGciOiJSUzI1NiIsInR5…(shortened)",
+      "ticketExpiresAt": "2026-12-13T12:47:22.956480451Z",
       "limits": {
-        "types": ["yes_no", "dropdown"],
-        "maxCards": 3,
+        "types": ["info", "yes_no", "choice", "dropdown", "multi_choice", "rating", "text", "status"],
+        "maxCards": 5,
         "maxHours": 24,
         "maxCardBytes": 4096,
         "minRefreshSeconds": 120
       }
     }
   ],
-  "removed": ["3b9e1a77-5c2d-4e8f-9a1b-7c6d5e4f3a2b"]
+  "removed": ["24daadb5-f356-416d-8b91-43f5e6be386b"]
 }</code></pre>
-<p>Example only (written from the agreed format, not captured).</p>
-
-<h4>Answer 304</h4>
-<pre class="out"><code>HTTP/1.1 304 Not Modified
-ETag: "src-8d0c3f1a9e2b4c5d6e7f"</code></pre>
+<h4>Next call with the ETag: 304</h4>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>GET $GATEWAY/api/v1/activity-sources
+Authorization: Bearer &lt;user session token&gt;
+If-None-Match: "src-eac53a82ad862d2d1c54"</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 304 Not Modified
+X-RateLimit-Limit: 120
+X-RateLimit-Remaining: 118
+ETag: "src-eac53a82ad862d2d1c54"
+Cache-Control: private, no-cache</code></pre>
 <p>Nothing changed in the list or the settings. Keep using the sources and tickets you have. Adera signs nothing for a <code>304</code>.</p>
-
+<p>All steps in order: <a href="examples.html#step-sources">Examples, steps 2 and 3</a>.</p>
 <h4>Fields</h4>
 <div class="table-wrap"><table><thead><tr><th>Field</th><th>Type</th><th>Use</th></tr></thead><tbody>
 <tr><td><code>killAll</code></td><td>boolean</td><td><code>true</code>: staff stopped all activities. <code>sources</code> is empty. Delete every cached card and show the stopped state (see <a href="tab.html#states">tab states</a>).</td></tr>
@@ -128,6 +136,23 @@ ETag: "src-8d0c3f1a9e2b4c5d6e7f"</code></pre>
 <li>Run the card checker again on every cached card with the new limits (a type may have been unticked).</li>
 <li>Start fetching (see <a href="fetching.html">Fetching feeds</a>).</li>
 </ol>
+<h4>Example: the app was hidden, so it is in <code>removed</code></h4>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>GET $GATEWAY/api/v1/activity-sources
+Authorization: Bearer &lt;user session token&gt;</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+Content-Type: application/json
+X-RateLimit-Limit: 120
+X-RateLimit-Remaining: 117
+Cache-Control: private, no-cache
+ETag: "src-6241b35a58112af61a80"
+
+{
+  "killAll": false,
+  "sources": [],
+  "removed": ["24daadb5-f356-416d-8b91-43f5e6be386b", "b120d1a9-8eca-42a8-9386-49d6a8eed58a"]
+}</code></pre>
+<p>Bridge Lab moved from <code>sources</code> to <code>removed</code> after the user hid its activities: delete everything cached for it. See <a href="examples.html#step-removed">Examples, step 22</a>.</p>
 
 <h2 id="language">Language</h2>
 <p>The ticket carries the user's preferred language (the <code>language</code> of their profile, else English). The ETag covers the language, so after the user changes it (and the profile is saved) the next sources call answers <code>200</code> with tickets in the new language. Then refetch every source once, ignoring freshness.</p>

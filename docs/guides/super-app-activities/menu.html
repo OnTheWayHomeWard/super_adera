@@ -36,16 +36,28 @@
 <ol>
 <li>Ask: "Hide activities from Habesha Rides? You can turn them back on in Me › App permissions." Buttons: Hide, Cancel.</li>
 <li>Call the existing menu switch with <code>DENIED</code>:
-<pre><code>curl -sS -X PUT "$GATEWAY/api/v1/me/apps/8c1d0f5e-2b7a-4f0e-9c1d-0b6c3a7e9f12/permissions/activity.post" \
-  -H "Authorization: Bearer $TOKEN" \
-  -H 'Content-Type: application/json' \
-  -d '{"state": "DENIED"}'</code></pre>
-<pre class="out"><code>HTTP/1.1 200 OK
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>PUT $GATEWAY/api/v1/me/apps/bridge-lab/permissions/activity.post
+Authorization: Bearer &lt;user session token&gt;
+Content-Type: application/json
 
-{ "capability": "activity.post", "state": "DENIED", "denialCount": 0, "decidedAt": "..." }</code></pre></li>
+{"state": "DENIED"}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+Content-Type: application/json
+X-RateLimit-Limit: 300
+X-RateLimit-Remaining: 298
+
+{
+  "capability": "activity.post",
+  "state": "DENIED",
+  "denialCount": 0,
+  "decidedAt": "2026-12-13T12:37:23.526972698Z"
+}</code></pre>
+</li>
 <li>On <code>200</code>: delete that app's cards, answered list and queued answers; call <code>activity-sources</code> at once (the app now appears in <code>removed</code>). Show a snackbar "Activities from Habesha Rides hidden" with <strong>Undo</strong> (which calls the same endpoint with <code>GRANTED</code>).</li>
 <li>On an error: "Could not hide. Try again." Nothing changes.</li>
 </ol>
+<p>See <a href="examples.html#step-hide">Examples, steps 21 and 22</a>.</p>
 <p>The same switch appears in the mini app's own permission sheet and in Me › App permissions, labelled "Post to your Activity". Turning it on there makes the app a source again at the next sources call.</p>
 
 <h2 id="report">Report a card</h2>
@@ -68,16 +80,36 @@
 <tr><td><code>note</code></td><td>string</td><td>no</td><td>At most 500 characters.</td></tr>
 <tr><td><code>card</code></td><td>object</td><td>yes</td><td>The card's JSON exactly as cached (as the user saw it), at most 8192 bytes when serialised.</td></tr>
 </tbody></table></div>
-<pre><code>curl -sS -i -X POST "$GATEWAY/api/v1/activity-reports" \
-  -H "Authorization: Bearer $TOKEN" \
-  -H 'Content-Type: application/json' \
-  -d '{"appId": "8c1d0f5e-2b7a-4f0e-9c1d-0b6c3a7e9f12", "cardId": "promo-77", "reason": "SCAM",
-       "note": "Asks me to send money to a phone number",
-       "card": {"id": "promo-77", "type": "info", "title": "You won 5000 birr!", "expiresAt": "2027-01-18T20:00:00Z"}}'</code></pre>
-<pre class="out"><code>HTTP/1.1 201 Created
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>POST $GATEWAY/api/v1/activity-reports
+Authorization: Bearer &lt;user session token&gt;
 Content-Type: application/json
 
-{ "id": "1f7d3c2a-9b8e-4d6f-a5c4-3b2a1f0e9d8c" }</code></pre>
+{
+  "appId": "b120d1a9-8eca-42a8-9386-49d6a8eed58a",
+  "cardId": "lab-yes_no-mxltwiht6fc4",
+  "reason": "MISLEADING",
+  "note": "Docs example",
+  "card": {
+    "id": "lab-yes_no-mxltwiht6fc4",
+    "type": "yes_no",
+    "title": {"en": "Coming to the test meetup?", "am": "ወደ ሙከራ ስብሰባው ይመጣሉ?"},
+    "body": {"en": "Friday 10:00 at the lab."},
+    "options": [
+      {"value": "yes", "label": {"en": "Yes", "am": "አዎ"}},
+      {"value": "no", "label": {"en": "No", "am": "አይ"}}
+    ],
+    "expiresAt": "2026-12-13T18:37:22.721Z",
+    "version": 1,
+    "answer": null
+  }
+}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 201 Created
+Content-Type: application/json
+X-RateLimit-Limit: 60
+X-RateLimit-Remaining: 59
+
+{"id": "04df9fce-bc85-4022-a9f6-576fda36e617"}</code></pre>
 <h4>Errors</h4>
 <div class="table-wrap"><table><thead><tr><th>Status</th><th><code>error</code></th><th>When</th><th>Do</th></tr></thead><tbody>
 <tr><td>400</td><td><code>validation_failed</code></td><td>A field breaks a rule (<code>fields</code> says which). Also <code>fields.appId</code> = "not an app you have opened" when the user has no id for the app.</td><td>A bug in the app; log it, tell the user "Could not send the report".</td></tr>
@@ -86,6 +118,15 @@ Content-Type: application/json
 <tr><td>403</td><td><code>account_suspended</code>, <code>account_deleted</code></td><td>The account is not active.</td><td>The usual account handling.</td></tr>
 <tr><td>429</td><td>(gateway, not JSON)</td><td>More than 60 report or drop calls a minute from one address.</td><td>Try later.</td></tr>
 </tbody></table></div>
+<h4>Example: a wrong reason, 400</h4>
+<p><em>Real answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Answer</h4><pre class="out"><code>HTTP 400 Bad Request
+Content-Type: application/json
+X-RateLimit-Limit: 60
+X-RateLimit-Remaining: 58
+
+{"error": "validation_failed", "fields": {"reason": "must be SPAM, MISLEADING, OFFENSIVE, SCAM or OTHER"}}</code></pre>
+<p>See <a href="examples.html#step-report">Examples, steps 18 and 19</a>.</p>
 </div></details>
 <p>After <code>201</code>: hide the card on this phone until its <code>expiresAt</code> (the hidden list), say "Thanks. Adera will review this card.", and offer "Also hide activities from {app}". The partner is not told. Adera keeps the report and the card copy for 90 days.</p>
 
@@ -93,6 +134,20 @@ Content-Type: application/json
 <p>A mini app asks from its page with the existing bridge:</p>
 <pre><code>const state = await window.adera.requestPermission("activity.post");   // "granted" | "denied" | "blocked" | "not_available"</code></pre>
 <p>Nothing new to build in the bridge: <code>activity.post</code> is a normal capability. The super app does what it does for every permission: <code>POST /api/v1/me/apps/{app}/permissions/activity.post/request</code>; if the answer has a <code>prompt</code>, show the standard sheet with the server's <code>prompt.label</code> ("Post to your Activity") and <code>prompt.purpose</code> verbatim, Allow and Deny; then <code>PUT .../answer</code>. The server's text for this capability is "Show you questions and updates in Activity."</p>
+<p>When the user allows it (or switches "Post to your Activity" on in the menu), the state is <code>GRANTED</code>:</p>
+<p><em>Real answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+Content-Type: application/json
+X-RateLimit-Limit: 300
+X-RateLimit-Remaining: 299
+
+{
+  "capability": "activity.post",
+  "state": "GRANTED",
+  "denialCount": 0,
+  "decidedAt": "2026-12-13T12:37:22.671129993Z"
+}</code></pre>
+<p>See <a href="examples.html#step-allow">Examples, step 1</a>.</p>
 <p>Specific to activities:</p>
 <ul>
 <li>After the user allows it (or the state changes in any menu), call <code>activity-sources</code> at once, ignoring the 30-second rule, so the app's cards can appear the next time the user opens the tab.</li>

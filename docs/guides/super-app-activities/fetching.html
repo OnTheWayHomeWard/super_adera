@@ -36,6 +36,209 @@
 <tr><td><code>User-Agent</code></td><td><code>Adera/&lt;version&gt; (Android|iOS)</code></td></tr>
 </tbody></table></div>
 <p>No cookies, no session, no other headers. No redirects: treat a <code>3xx</code> as <code>feed_error</code>.</p>
+<h4>Example: first fetch, 200</h4>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>GET https://bridge-lab.157-245-133-250.sslip.io/adera/activities
+Authorization: Bearer &lt;activity ticket for this app&gt;
+Accept-Language: en</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: private, max-age=60
+Content-Type: application/json
+ETag: "4KnDU_3ArnGv2HZyeen5rN"
+
+{
+  "cards": [
+    {
+      "id": "lab-dropdown-mxltwim397bb",
+      "type": "dropdown",
+      "title": {"en": "Your free slots (2)"},
+      "submitLabel": {"en": "Book"},
+      "options": [{"value": "s08", "label": {"en": "08:00"}}, {"value": "s09", "label": {"en": "09:00"}}],
+      "expiresAt": "2026-12-13T18:37:22.875Z",
+      "version": 1,
+      "answer": null
+    },
+    {
+      "id": "lab-status-mxltwilj9165",
+      "type": "status",
+      "title": {"en": "Your test order", "am": "የሙከራ ትዕዛዝዎ"},
+      "steps": [
+        {"label": {"en": "Received", "am": "ደርሷል"}},
+        {"label": {"en": "Packed", "am": "ታሽጓል"}},
+        {"label": {"en": "On the way", "am": "በመንገድ ላይ"}},
+        {"label": {"en": "Delivered", "am": "ደርሷል"}}
+      ],
+      "current": 0,
+      "button": {"label": {"en": "Track"}, "path": "/deeplink/activity?order=1"},
+      "expiresAt": "2026-12-14T00:37:22.855Z",
+      "version": 1,
+      "answer": null
+    },
+    … 7 more cards (full answer below)
+  ]
+}</code></pre>
+<details><summary>The full answer (9 cards)</summary><pre class="out"><code>HTTP 200 OK
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: private, max-age=60
+Content-Type: application/json
+ETag: "4KnDU_3ArnGv2HZyeen5rN"
+
+{
+  "cards": [
+    {
+      "id": "lab-dropdown-mxltwim397bb",
+      "type": "dropdown",
+      "title": {"en": "Your free slots (2)"},
+      "submitLabel": {"en": "Book"},
+      "options": [{"value": "s08", "label": {"en": "08:00"}}, {"value": "s09", "label": {"en": "09:00"}}],
+      "expiresAt": "2026-12-13T18:37:22.875Z",
+      "version": 1,
+      "answer": null
+    },
+    {
+      "id": "lab-status-mxltwilj9165",
+      "type": "status",
+      "title": {"en": "Your test order", "am": "የሙከራ ትዕዛዝዎ"},
+      "steps": [
+        {"label": {"en": "Received", "am": "ደርሷል"}},
+        {"label": {"en": "Packed", "am": "ታሽጓል"}},
+        {"label": {"en": "On the way", "am": "በመንገድ ላይ"}},
+        {"label": {"en": "Delivered", "am": "ደርሷል"}}
+      ],
+      "current": 0,
+      "button": {"label": {"en": "Track"}, "path": "/deeplink/activity?order=1"},
+      "expiresAt": "2026-12-14T00:37:22.855Z",
+      "version": 1,
+      "answer": null
+    },
+    {
+      "id": "lab-text-mxltwikx5c41",
+      "type": "text",
+      "title": {"en": "Any wish for Bridge Lab?", "am": "ለብሪጅ ላብ ምኞት አለዎት?"},
+      "placeholder": {"en": "Type here"},
+      "maxLength": 140,
+      "expiresAt": "2026-12-13T18:37:22.832Z",
+      "version": 1,
+      "answer": null
+    },
+    {
+      "id": "lab-rating-mxltwik87511",
+      "type": "rating",
+      "title": {"en": "How was your last test run?", "am": "የመጨረሻው ሙከራ እንዴት ነበር?"},
+      "stars": 5,
+      "comment": {"enabled": true, "placeholder": {"en": "Tell us more (optional)"}, "maxLength": 200},
+      "expiresAt": "2026-12-13T18:37:22.807Z",
+      "version": 1,
+      "answer": null
+    },
+    {
+      "id": "lab-multi_choice-mxltwijmd414",
+      "type": "multi_choice",
+      "title": {"en": "Which topics interest you?", "am": "የትኞቹ ርዕሶች ይስቡዎታል?"},
+      "min": 1,
+      "max": 3,
+      "options": [
+        {"value": "pay", "label": {"en": "Payments", "am": "ክፍያ"}},
+        {"value": "ride", "label": {"en": "Rides", "am": "ጉዞ"}},
+        {"value": "food", "label": {"en": "Food", "am": "ምግብ"}},
+        {"value": "news", "label": {"en": "News", "am": "ዜና"}},
+        {"value": "jobs", "label": {"en": "Jobs", "am": "ሥራ"}}
+      ],
+      "expiresAt": "2026-12-13T18:37:22.786Z",
+      "version": 1,
+      "answer": null
+    },
+    {
+      "id": "lab-dropdown-mxltwij2ef23",
+      "type": "dropdown",
+      "title": {"en": "Pick your pickup time", "am": "የመውሰጃ ሰዓት ይምረጡ"},
+      "placeholder": {"en": "Choose a time", "am": "ሰዓት ይምረጡ"},
+      "submitLabel": {"en": "Book", "am": "ያዝ"},
+      "options": [
+        {"value": "t08", "label": {"en": "08:00"}},
+        {"value": "t09", "label": {"en": "09:00"}},
+        {"value": "t10", "label": {"en": "10:00"}},
+        {"value": "t11", "label": {"en": "11:00"}},
+        {"value": "t13", "label": {"en": "13:00"}},
+        {"value": "t14", "label": {"en": "14:00"}},
+        {"value": "t15", "label": {"en": "15:00"}},
+        {"value": "t16", "label": {"en": "16:00"}}
+      ],
+      "expiresAt": "2026-12-13T18:37:22.766Z",
+      "version": 1,
+      "answer": null
+    },
+    {
+      "id": "lab-choice-mxltwiib7863",
+      "type": "choice",
+      "title": {"en": "Which day suits you?", "am": "የትኛው ቀን ይመችዎታል?"},
+      "options": [
+        {"value": "mon", "label": {"en": "Monday", "am": "ሰኞ"}},
+        {"value": "wed", "label": {"en": "Wednesday", "am": "ረቡዕ"}},
+        {"value": "fri", "label": {"en": "Friday", "am": "ዓርብ"}},
+        {"value": "sat", "label": {"en": "Saturday", "am": "ቅዳሜ"}}
+      ],
+      "expiresAt": "2026-12-13T18:37:22.739Z",
+      "version": 1,
+      "answer": null
+    },
+    {
+      "id": "lab-yes_no-mxltwiht6fc4",
+      "type": "yes_no",
+      "title": {"en": "Coming to the test meetup?", "am": "ወደ ሙከራ ስብሰባው ይመጣሉ?"},
+      "body": {"en": "Friday 10:00 at the lab."},
+      "options": [
+        {"value": "yes", "label": {"en": "Yes", "am": "አዎ"}},
+        {"value": "no", "label": {"en": "No", "am": "አይ"}}
+      ],
+      "expiresAt": "2026-12-13T18:37:22.721Z",
+      "version": 1,
+      "answer": null
+    },
+    {
+      "id": "lab-info-mxltwihb8a3a",
+      "type": "info",
+      "title": {"en": "Bridge Lab news", "am": "የብሪጅ ላብ ዜና"},
+      "body": {
+        "en": "This is an info card. Tap the button to open Bridge Lab at /deeplink/activity.",
+        "am": "ይህ የመረጃ ካርድ ነው።"
+      },
+      "image": "https://picsum.photos/seed/adera-activity/800/400",
+      "button": {
+        "label": {"en": "Open Bridge Lab", "am": "ብሪጅ ላብን ክፈት"},
+        "path": "/deeplink/activity?from=card"
+      },
+      "expiresAt": "2026-12-13T18:37:22.702Z",
+      "version": 1,
+      "answer": null
+    }
+  ]
+}</code></pre></details>
+<h4>Example: fetch with the ETag, 304</h4>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>GET https://bridge-lab.157-245-133-250.sslip.io/adera/activities
+Authorization: Bearer &lt;activity ticket for this app&gt;
+Accept-Language: en
+If-None-Match: "4KnDU_3ArnGv2HZyeen5rN"</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 304 Not Modified
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: private, max-age=60
+ETag: "4KnDU_3ArnGv2HZyeen5rN"</code></pre>
+<h4>Example: no valid ticket, 401</h4>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>GET https://bridge-lab.157-245-133-250.sslip.io/adera/activities
+Authorization: Bearer &lt;launch token, not an activity ticket&gt;</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 401 Unauthorized
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "invalid_ticket",
+  "message": "scope: scope is undefined (want \"activity\": a launch token is not a ticket)"
+}</code></pre>
+<p>All steps in order: <a href="examples.html#step-feed">Examples, steps 4 to 6, 16 and 17</a>.</p>
 <h4>What to do with each answer</h4>
 <div class="table-wrap"><table><thead><tr><th>Answer</th><th>Do</th></tr></thead><tbody>
 <tr><td><code>200</code>, JSON object with a <code>cards</code> array</td><td>Run the <a href="checker.html">card checker</a>. Replace this source's cached cards with the cards that pass. Store <code>ETag</code>, fetch time and <code>max-age</code>. Count drops.</td></tr>
