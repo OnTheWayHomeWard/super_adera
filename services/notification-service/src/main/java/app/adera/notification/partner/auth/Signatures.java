@@ -28,8 +28,17 @@ public final class Signatures {
 		return "ADERA-SIG-1\n" + timestamp + "\n" + method.toUpperCase() + "\n" + pathAndQuery + "\n" + sha256B64(body);
 	}
 
+	/** The same canonical request when only the body's hash is at hand (another service verifying through us). */
+	public static String canonicalRequestWithHash(String timestamp, String method, String pathAndQuery, String bodySha256B64) {
+		return "ADERA-SIG-1\n" + timestamp + "\n" + method.toUpperCase() + "\n" + pathAndQuery + "\n" + bodySha256B64;
+	}
+
 	public static String canonicalResponse(String timestamp, int status, byte[] body, String requestSignature) {
-		return "ADERA-SIG-1-RESPONSE\n" + timestamp + "\n" + status + "\n" + sha256B64(body) + "\n"
+		return canonicalResponseWithHash(timestamp, status, sha256B64(body), requestSignature);
+	}
+
+	public static String canonicalResponseWithHash(String timestamp, int status, String bodySha256B64, String requestSignature) {
+		return "ADERA-SIG-1-RESPONSE\n" + timestamp + "\n" + status + "\n" + bodySha256B64 + "\n"
 				+ sha256B64(requestSignature == null ? new byte[0] : requestSignature.getBytes(StandardCharsets.UTF_8));
 	}
 

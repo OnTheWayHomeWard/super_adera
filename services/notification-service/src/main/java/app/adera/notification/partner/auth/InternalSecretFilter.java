@@ -14,7 +14,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * {@code /internal/launch-tokens}, {@code /internal/activity-tickets} and {@code /internal/consent-events}: only other services, with {@code X-Internal-Secret}. The gateway never routes it. An empty
+ * {@code /internal/launch-tokens}, {@code /internal/activity-tickets}, {@code /internal/consent-events}, {@code /internal/partner-signatures/**}
+ * and {@code /internal/partner-callbacks}: only other services, with {@code X-Internal-Secret}. The gateway never routes it. An empty
  * configured secret disables the check (local dev only), like everywhere else.
  */
 @Component
@@ -29,7 +30,8 @@ public class InternalSecretFilter extends OncePerRequestFilter {
 	@Override
 	protected boolean shouldNotFilter(HttpServletRequest request) {
 		String path = request.getRequestURI();
-		return !(path.startsWith("/internal/launch-tokens") || path.startsWith("/internal/activity-tickets") || path.startsWith("/internal/consent-events"));
+		return !(path.startsWith("/internal/launch-tokens") || path.startsWith("/internal/activity-tickets") || path.startsWith("/internal/consent-events")
+				|| path.startsWith("/internal/partner-signatures") || path.startsWith("/internal/partner-callbacks"));
 	}
 
 	@Override

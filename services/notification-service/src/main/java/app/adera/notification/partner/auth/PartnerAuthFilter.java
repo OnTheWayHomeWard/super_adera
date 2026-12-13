@@ -4,12 +4,8 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.time.Instant;
-import java.util.Optional;
-import java.util.Set;
 
 import app.adera.notification.partner.PartnerProperties;
-import app.adera.notification.partner.UpstreamUnavailableException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletException;
@@ -32,6 +28,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * <li>the key is active and belongs to the environment this deployment runs (ADERA_ENV; otherwise 403 wrong_environment) and to an app that may run in it,</li>
  * <li>and it comes from one of that app's registered server addresses.</li>
  * </ol>
+ * The checks themselves live in {@link PartnerRequestVerifier} (shared with other services through /internal/partner-signatures/verify).
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 100)
@@ -39,13 +36,11 @@ public class PartnerAuthFilter extends OncePerRequestFilter {
 
 	static final int MAX_BODY = 64 * 1024;
 
-	private final RegistryClient registry;
-	private final PartnerProperties props;
+	private final PartnerRequestVerifier verifier;
 	private final byte[] gatewaySecret;
 
-	public PartnerAuthFilter(RegistryClient registry, PartnerProperties props) {
-		this.registry = registry;
-		this.props = props;
+	public PartnerAuthFilter(PartnerRequestVerifier verifier, PartnerProperties props) {
+		this.verifier = verifier;
 		this.gatewaySecret = props.gatewaySecret().getBytes(StandardCharsets.UTF_8);
 	}
 
@@ -62,74 +57,14 @@ public class PartnerAuthFilter extends OncePerRequestFilter {
 			reject(response, 413, "request_too_large");
 			return;
 		}
-		String keyId = request.getHeader("X-Adera-Key-Id");
-		String timestamp = request.getHeader("X-Adera-Timestamp");
-		String signature = request.getHeader("X-Adera-Signature");
-		if (blank(keyId) || blank(timestamp) || blank(signature)) {
-			reject(response, 401, "missing_signature");
+		String path = request.getRequestURI() + (request.getQueryString() == null ? "" : "?" + request.getQueryString());
+		PartnerRequestVerifier.Verdict verdict = verifier.verify(request.getHeader("X-Adera-Key-Id"), request.getHeader("X-Adera-Timestamp"),
+				request.getHeader("X-Adera-Signature"), request.getMethod(), path, Signatures.sha256B64(body), clientIp(request));
+		if (!verdict.accepted()) {
+			reject(response, verdict.status(), verdict.error());
 			return;
 		}
-		long ts;
-		try {
-			ts = Long.parseLong(timestamp.trim());
-		}
-		catch (NumberFormatException e) {
-			reject(response, 401, "invalid_timestamp");
-			return;
-		}
-		if (Math.abs(Instant.now().getEpochSecond() - ts) > props.maxSkewMinutes() * 60L) {
-			reject(response, 401, "stale_timestamp");
-			return;
-		}
-		try {
-			Optional<RegistryClient.ParsedKey> key = registry.key(keyId.trim());
-			if (key.isEmpty()) {
-				reject(response, 401, "unknown_key");
-				return;
-			}
-			if (!key.get().info().usable()) {
-				reject(response, 401, "key_revoked_or_expired");
-				return;
-			}
-			String path = request.getRequestURI() + (request.getQueryString() == null ? "" : "?" + request.getQueryString());
-			String canonical = Signatures.canonicalRequest(timestamp.trim(), request.getMethod(), path, body);
-			if (!Signatures.verify(key.get().publicKey(), canonical, signature)) {
-				reject(response, 401, "invalid_signature");
-				return;
-			}
-			RegistryClient.KeyInfo info = key.get().info();
-			// one environment per deployment: a key of the other environment is valid somewhere else, not here
-			if (!registry.deployment().equals(info.environment())) {
-				reject(response, 403, "wrong_environment");
-				return;
-			}
-			if (info.deploymentEnvironment() != null && !registry.deployment().equals(info.deploymentEnvironment())) {
-				logger.error("partner auth: registry-service runs as " + info.deploymentEnvironment() + " but this service as " + registry.deployment()
-						+ " (ADERA_ENV differs between the two)");
-				reject(response, 503, "service_unavailable");
-				return;
-			}
-			Optional<RegistryClient.AppContext> app = registry.context(info.appId());
-			if (app.isEmpty()) {
-				reject(response, 401, "unknown_app");
-				return;
-			}
-			if (!app.get().usable()) {
-				reject(response, 403, app.get().denyReason() == null ? "app_not_active" : app.get().denyReason());
-				return;
-			}
-			if (!Cidrs.matchesAny(app.get().allowedCidrs(), clientIp(request))) {
-				reject(response, 403, "ip_not_allowed");
-				return;
-			}
-			request.setAttribute(PartnerContext.ATTR, new PartnerContext(info.appId(), registry.deployment(), info.keyId(), app.get().slug(),
-					Set.copyOf(app.get().grantedCapabilities()), app.get().notificationLimits(), signature.trim()));
-		}
-		catch (UpstreamUnavailableException e) {
-			logger.error("partner auth: " + e.getMessage());
-			reject(response, 503, "service_unavailable");
-			return;
-		}
+		request.setAttribute(PartnerContext.ATTR, verdict.context());
 		chain.doFilter(new CachedBodyRequest(request, body), response);
 	}
 
@@ -139,10 +74,6 @@ public class PartnerAuthFilter extends OncePerRequestFilter {
 		boolean fromGateway = gatewaySecret.length == 0 || (request.getHeader("X-Gateway-Secret") != null
 				&& MessageDigest.isEqual(gatewaySecret, request.getHeader("X-Gateway-Secret").getBytes(StandardCharsets.UTF_8)));
 		return fromGateway && forwarded != null && !forwarded.isBlank() ? forwarded.trim() : request.getRemoteAddr();
-	}
-
-	private static boolean blank(String s) {
-		return s == null || s.isBlank();
 	}
 
 	private static void reject(HttpServletResponse response, int status, String code) throws IOException {
