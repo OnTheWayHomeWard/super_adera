@@ -5,6 +5,7 @@ import { api } from "../../lib/client";
 import { i18nText } from "../../lib/format";
 import { useApiQuery, useRefreshKeys } from "../../lib/hooks";
 import type { AppDetail, AppStatus } from "../../lib/types";
+import { ActivitiesTab } from "./tabs/ActivitiesTab";
 import { AuditTab } from "./tabs/AuditTab";
 import { CapabilitiesTab } from "./tabs/CapabilitiesTab";
 import { EnvironmentsTab } from "./tabs/EnvironmentsTab";
@@ -130,6 +131,7 @@ export function AppShowPage() {
           { key: "environments", label: "Environments and IPs", children: <EnvironmentsTab detail={d} reload={reload} /> },
           { key: "keys", label: "Partner keys", children: <KeysTab detail={d} reload={reload} /> },
           { key: "payment", label: "Payment", children: <PaymentTab detail={d} reload={reload} /> },
+          { key: "activities", label: "Activities", children: <ActivitiesTab detail={d} reload={reload} /> },
           { key: "templates", label: "Templates", children: <TemplatesTab appId={id} /> },
           { key: "log", label: "Notification log", children: <NotificationLogTab appId={id} /> },
           { key: "usage", label: "Usage", children: <UsageTab detail={d} /> },
