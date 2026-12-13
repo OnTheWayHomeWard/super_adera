@@ -63,6 +63,7 @@ const STATUS_COLOR: Record<string, string> = {
   SENT: "green",
   VISIBLE: "green",
   REVIEWED: "green",
+  ACTIONED: "green",
   DRAFT: "default",
   PAUSED: "orange",
   SUSPENDED: "orange",

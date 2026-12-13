@@ -6,7 +6,19 @@ import { ConfirmButton, RoleGate } from "./common";
 const REASON = { label: "Reason (staff only, written to the audit log)", minLength: 3, required: true, maxLength: 300 };
 
 /** Emergency stop for one app's activities (ADMIN and up). Calls POST /apps/{appId}/activities/kill. */
-export function KillActivitiesButton({ appId, appName, label = "Kill activities", onDone }: { appId: string; appName: string; label?: string; onDone?: () => Promise<unknown> | void }) {
+export function KillActivitiesButton({
+  appId,
+  appName,
+  label = "Kill activities",
+  size = "middle",
+  onDone,
+}: {
+  appId: string;
+  appName: string;
+  label?: string;
+  size?: "small" | "middle";
+  onDone?: () => Promise<unknown> | void;
+}) {
   const refresh = useRefreshKeys();
   const kill = async (reason: string) => {
     await api(`apps/${appId}/activities/kill`, { method: "POST", body: { reason } });
@@ -18,7 +30,7 @@ export function KillActivitiesButton({ appId, appName, label = "Kill activities"
       <ConfirmButton
         label={label}
         danger
-        size="middle"
+        size={size}
         title={`Kill activities for ${appName}?`}
         okText="Kill activities"
         description={

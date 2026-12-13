@@ -9,6 +9,7 @@ import {
   TeamOutlined,
   ThunderboltOutlined,
   UserOutlined,
+  WarningOutlined,
 } from "@ant-design/icons";
 import { Authenticated, Refine } from "@refinedev/core";
 import { ThemedLayout, useNotificationProvider } from "@refinedev/antd";
@@ -28,6 +29,7 @@ import { clearSession, getSession, saveSession } from "./lib/session";
 import { AppCreatePage } from "./pages/apps/AppCreate";
 import { AppListPage } from "./pages/apps/AppList";
 import { AppShowPage } from "./pages/apps/AppShow";
+import { ActivityReportsPage } from "./pages/ActivityReports";
 import { ActivitySettingsPage } from "./pages/ActivitySettings";
 import { AuditPage } from "./pages/Audit";
 import { BannerCreatePage, BannerEditPage } from "./pages/banners/BannerEdit";
@@ -87,6 +89,7 @@ export function App() {
               { name: "apps", list: "/apps", create: "/apps/create", show: "/apps/:id", meta: { label: "Mini apps", icon: icon(<AppstoreOutlined />) } },
               { name: "banners", list: "/banners", create: "/banners/create", edit: "/banners/:id", meta: { label: "Banners", icon: icon(<PictureOutlined />) } },
               { name: "activities", list: "/activities", meta: { label: "Activities", icon: icon(<ThunderboltOutlined />) } },
+              { name: "activity-reports", list: "/activity-reports", meta: { label: "Activity reports", icon: icon(<WarningOutlined />) } },
               { name: "moderation", list: "/moderation", meta: { label: "Moderation", icon: icon(<FlagOutlined />) } },
               { name: "users", list: "/users", show: "/users/:id", meta: { label: "Users", icon: icon(<UserOutlined />) } },
               { name: "notifications", list: "/notifications", show: "/notifications/:id", meta: { label: "Notifications", icon: icon(<BellOutlined />) } },
@@ -121,6 +124,7 @@ export function App() {
                   <Route path=":id" element={<BannerEditPage />} />
                 </Route>
                 <Route path="/activities" element={<ActivitySettingsPage />} />
+                <Route path="/activity-reports" element={<ActivityReportsPage />} />
                 <Route path="/moderation" element={<ModerationPage />} />
                 <Route path="/users">
                   <Route index element={<UsersPage />} />
