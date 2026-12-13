@@ -83,7 +83,7 @@ public class AdminActivityController {
 		}
 		var query = jdbc.sql("""
 				SELECT id, app_id, card_id, reason, note, card::text AS card, status, resolution_note, resolved_by, resolved_at, created_at
-				FROM activity_report """ + where + " ORDER BY created_at DESC, id DESC LIMIT " + (PAGE + 1));
+				FROM activity_report""" + " " + where + " ORDER BY created_at DESC, id DESC LIMIT " + (PAGE + 1));
 		for (Map.Entry<String, Object> p : params.entrySet()) {
 			query = query.param(p.getKey(), p.getValue());
 		}
