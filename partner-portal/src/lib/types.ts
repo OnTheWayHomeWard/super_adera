@@ -194,8 +194,10 @@ export interface TeamMember {
 
 export interface DocumentSlot {
   id: string;
+  title?: string | null;
   documentType?: { id: string; name: I18n | string } | null;
   note?: string | null;
+  requestNote?: string | null;
   status?: string;
   requestedAt?: string | null;
 }
@@ -211,6 +213,10 @@ export interface PartnerDocument {
   uploadedBy?: string | { name?: string } | null;
   contentType?: string | null;
   size?: number | null;
+  sizeBytes?: number | null;
+  hasFile?: boolean;
+  fileName?: string | null;
+  requestNote?: string | null;
   requestId?: string | null;
 }
 

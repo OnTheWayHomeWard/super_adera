@@ -30,5 +30,10 @@ export function openSlots(docs: Documents): DocumentSlot[] {
 }
 
 export function slotName(slot: DocumentSlot): string {
-  return i18nText(slot.documentType?.name ?? "") || slot.note || "Document";
+  return i18nText(slot.documentType?.name ?? "") || slot.title || slot.requestNote || slot.note || "Document";
+}
+
+/** Staff's note on a requested slot ("the 2026 one, please"). */
+export function slotNote(slot: DocumentSlot): string | null {
+  return slot.requestNote ?? slot.note ?? null;
 }

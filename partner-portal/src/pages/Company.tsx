@@ -7,7 +7,7 @@ import { ErrorBox, Loadable, PageHeader, StatusTag } from "../components/common"
 import { s } from "../i18n";
 import { isOwner, isSuspended } from "../lib/abilities";
 import { api } from "../lib/client";
-import { normalizeDocuments, openSlots, slotName } from "../lib/documents";
+import { normalizeDocuments, openSlots, slotName, slotNote } from "../lib/documents";
 import { openDocument } from "../lib/download";
 import { ApiError, describeError } from "../lib/errors";
 import { ACCEPT_ATTR, sizeText, uploadProblem } from "../lib/files";
@@ -170,7 +170,7 @@ function Documents() {
   if (q.isError) return <Card title={c.documents}><ErrorBox error={q.error} retry={() => q.refetch()} compact /></Card>;
   const docs = normalizeDocuments(q.data);
   const open = openSlots(docs);
-  const download = (d: PartnerDocument) => openDocument(`documents/${d.id}/download`, d.title || "document").catch((e) => message.error(describeError(e)));
+  const download = (d: PartnerDocument) => openDocument(`documents/${d.id}/download`, d.fileName || d.title || "document").catch((e) => message.error(describeError(e)));
   return (
     <Space direction="vertical" size="large" style={{ width: "100%" }}>
       {!owner ? <Alert type="info" message={c.ownerOnly} /> : null}
@@ -204,7 +204,7 @@ function Documents() {
                       : []
                   }
                 >
-                  <List.Item.Meta title={slotName(slot)} description={[slot.note && slot.note !== slotName(slot) ? slot.note : null, slot.requestedAt ? formatDate(slot.requestedAt) : null].filter(Boolean).join(" · ") || undefined} />
+                  <List.Item.Meta title={slotName(slot)} description={[slotNote(slot) && slotNote(slot) !== slotName(slot) ? slotNote(slot) : null, slot.requestedAt ? formatDate(slot.requestedAt) : null].filter(Boolean).join(" · ") || undefined} />
                 </List.Item>
               )}
             />
@@ -224,14 +224,15 @@ function Documents() {
             { title: c.uploadedAt, render: (_, d) => formatTime(d.uploadedAt ?? d.createdAt) },
             { title: s.common.status, render: (_, d) => <StatusTag status={d.status} /> },
             { title: c.reviewNote, dataIndex: "reviewNote", render: (v: string | null) => v || "-", responsive: ["lg"] },
-            { title: "", render: (_, d) => <span className="muted">{sizeText(d.size)}</span>, responsive: ["lg"] },
+            { title: "", render: (_, d) => <span className="muted">{sizeText(d.sizeBytes ?? d.size)}</span>, responsive: ["lg"] },
             {
               title: "",
-              render: (_, d) => (
-                <Button size="small" icon={<DownloadOutlined />} onClick={() => download(d)}>
-                  {s.common.download}
-                </Button>
-              ),
+              render: (_, d) =>
+                d.hasFile === false ? null : (
+                  <Button size="small" icon={<DownloadOutlined />} onClick={() => download(d)}>
+                    {s.common.download}
+                  </Button>
+                ),
             },
           ]}
         />
