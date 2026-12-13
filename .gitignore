@@ -36,3 +36,4 @@ deploy/staging/htpasswd
 deploy/staging/CREDENTIALS.md
 # staging server: server-only secrets (Infisical Universal Auth client id/secret)
 deploy/staging/secrets.env
+deploy/staging/bridge-lab.env

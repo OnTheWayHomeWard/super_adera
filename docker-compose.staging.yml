@@ -80,9 +80,18 @@ services:
       ADERA_STORAGE_INTERNAL: http://rustfs:9000
       GRAFANA_URL: ""
       DOCS_DIR: /app/docs
+      DOCS_SRC_DIR: /app/docs-src
+      # activities and answers (Bridge Lab is a mini app: it keeps them, Adera does not)
+      BRIDGE_LAB_DATA_FILE: /app/data/activities.json
+    # BRIDGE_LAB_OPERATOR_TOKEN (the activity composer's token) lives only on the server, in this gitignored file
+    env_file:
+      - path: ./deploy/staging/bridge-lab.env
+        required: false
     volumes:
       - ./bridge-lab/.local:/app/.local:ro
+      - ./bridge-lab/.local/data:/app/data
       - ./docs/guides:/app/docs:ro
+      - ./docs/src:/app/docs-src:ro
 
   # HTTPS (Let's Encrypt) for Bridge Lab only, on free sslip.io names; see deploy/staging/Caddyfile.
   caddy:
