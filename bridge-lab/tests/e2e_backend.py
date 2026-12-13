@@ -203,9 +203,18 @@ def raw(method, url, headers=None, body=None):
     req = urllib.request.Request(url, data=data, method=method, headers={"Content-Type": "application/json", **(headers or {})})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
-            return r.status, dict(r.headers), r.read()
+            return r.status, Headers(r.headers.items()), r.read()
     except urllib.error.HTTPError as e:
-        return e.code, dict(e.headers), e.read()
+        return e.code, Headers(e.headers.items()), e.read()
+
+
+class Headers(dict):
+    """Header names are case-insensitive (a proxy may send "Etag" for "ETag"), so look them up that way."""
+    def __init__(self, items):
+        super().__init__((k.lower(), v) for k, v in items)
+
+    def get(self, key, default=None):
+        return super().get(key.lower(), default)
 
 
 def activities_check(token, alias, launch_token):
