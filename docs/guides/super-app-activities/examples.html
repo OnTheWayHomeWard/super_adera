@@ -1,0 +1,1049 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Examples: every call, step by step | Activities in the super app</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Activities in the super app</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="examples.html" class="current">Examples: every call, step by step</a></li><li><a href="sources.html">Sources and tickets</a></li><li><a href="fetching.html">Fetching feeds</a></li><li><a href="checker.html">The card checker and drops</a></li><li><a href="tab.html">The Activity tab and the badge</a></li><li><a href="rendering.html">Drawing the cards</a></li><li><a href="answering.html">Answering</a></li><li><a href="menu.html">The ⋯ menu and consent</a></li><li><a href="checklist.html">Checklist and Bridge Lab tests</a></li><li><a href="errors.html">Errors and known issues</a></li></ul>
+</nav>
+<main>
+<h1>Examples: every call, step by step</h1>
+<p class="lead">The whole Activities flow in the order the phone does it, with the real request and the real answer of every call, and what the phone must do with each answer. Every step has its own link, so you can share one step.</p>
+
+<h2 id="before">Before you start</h2>
+<ul>
+<li><strong>Where these come from.</strong> Every exchange below was captured on the staging server on 2026-12-13. The user was the demo user "Demo Abebe". The mini app was Bridge Lab, Adera's test mini app, with all eight card types approved and <code>maxCards</code> 5.</li>
+<li><strong>Base address.</strong> <code>$GATEWAY</code> is Adera's gateway. On the staging server it is <code>http://157.245.133.250:9080</code>. Mini app calls go to the addresses in the sources answer (here Bridge Lab's <code>https://bridge-lab.157-245-133-250.sslip.io/...</code>).</li>
+<li><strong>What is shortened.</strong> Session tokens and tickets are shortened; signed logo links keep their path and lose their query string. Nothing else was changed. Two feed answers are long (9 cards); they show 2 cards and the full answer is one click below.</li>
+<li><strong><code>answerId</code>.</strong> In these captures the test script made ids like <code>ans_0a8066089c73</code>. The super app uses a random UUID. Both are accepted.</li>
+<li><strong>Try it yourself.</strong> With a user session token in <code>$TOKEN</code>:
+<pre><code>GATEWAY=http://157.245.133.250:9080
+curl -sS -i "$GATEWAY/api/v1/activity-sources" -H "Authorization: Bearer $TOKEN"
+# take the ticket and the feed address of the first source
+SRC=$(curl -sS "$GATEWAY/api/v1/activity-sources" -H "Authorization: Bearer $TOKEN")
+TICKET=$(echo "$SRC" | jq -r '.sources[0].ticket'); FEED=$(echo "$SRC" | jq -r '.sources[0].feedUrl')
+curl -sS -i "$FEED" -H "Authorization: Bearer $TICKET" -H "Accept-Language: en"</code></pre></li>
+</ul>
+
+<h2 id="steps">The steps</h2>
+<div class="table-wrap"><table><thead><tr><th>#</th><th>Step</th><th>Call</th></tr></thead><tbody>
+<tr><td>1</td><td><a href="#step-allow">The user allows activities from the app</a></td><td><code>PUT .../permissions/activity.post</code></td></tr>
+<tr><td>2</td><td><a href="#step-sources">Ask Adera for the sources</a></td><td><code>GET /api/v1/activity-sources</code> → 200</td></tr>
+<tr><td>3</td><td><a href="#step-sources-304">Ask again: nothing changed</a></td><td>→ 304</td></tr>
+<tr><td>4</td><td><a href="#step-feed">Fetch the mini app's feed</a></td><td><code>GET {feedUrl}</code> → 200</td></tr>
+<tr><td>5</td><td><a href="#step-feed-304">Fetch again: nothing changed</a></td><td>→ 304</td></tr>
+<tr><td>6</td><td><a href="#step-draw">Check and draw the cards</a></td><td>(on the phone)</td></tr>
+<tr><td>7</td><td><a href="#step-answer-yes-no">Answer a yes_no card</a></td><td><code>POST {answerUrl}</code> → 200</td></tr>
+<tr><td>8</td><td><a href="#step-answer-choice">Answer a choice card</a></td><td>→ 200</td></tr>
+<tr><td>9</td><td><a href="#step-answer-dropdown">Answer a dropdown card</a></td><td>→ 200</td></tr>
+<tr><td>10</td><td><a href="#step-answer-multi-choice">Answer a multi_choice card</a></td><td>→ 200</td></tr>
+<tr><td>11</td><td><a href="#step-answer-rating">Answer a rating card</a></td><td>→ 200</td></tr>
+<tr><td>12</td><td><a href="#step-answer-text">Answer a text card</a></td><td>→ 200</td></tr>
+<tr><td>13</td><td><a href="#step-retry">Retry with the same answerId</a></td><td>→ 200, same result</td></tr>
+<tr><td>14</td><td><a href="#step-409">A second answer to the same card</a></td><td>→ 409</td></tr>
+<tr><td>15</td><td><a href="#step-422">A value that was not offered</a></td><td>→ 422</td></tr>
+<tr><td>16</td><td><a href="#step-feed-401">A feed call without a valid ticket</a></td><td>→ 401</td></tr>
+<tr><td>17</td><td><a href="#step-feed-after">The feed after answering</a></td><td><code>GET {feedUrl}</code> → 200</td></tr>
+<tr><td>18</td><td><a href="#step-report">Report a card</a></td><td><code>POST /api/v1/activity-reports</code> → 201</td></tr>
+<tr><td>19</td><td><a href="#step-report-400">A report with a wrong reason</a></td><td>→ 400</td></tr>
+<tr><td>20</td><td><a href="#step-drops">Send the dropped-card counts</a></td><td><code>POST /api/v1/activity-drops</code> → 204</td></tr>
+<tr><td>21</td><td><a href="#step-hide">Hide the app's activities</a></td><td><code>PUT .../permissions/activity.post</code></td></tr>
+<tr><td>22</td><td><a href="#step-removed">Sources after hiding: the app is removed</a></td><td><code>GET /api/v1/activity-sources</code> → 200</td></tr>
+</tbody></table></div>
+
+<h2 id="step-allow">Step 1. The user allows activities from the app</h2>
+<p><strong>The phone does:</strong> the user said Allow in the consent sheet the mini app opened with <code>adera.requestPermission("activity.post")</code>, or switched "Post to your Activity" on in the app's menu. The menu switch is this call; the sheet ends in the equivalent <code>PUT .../answer</code> (see <a href="menu.html#consent">The ⋯ menu and consent</a>).</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>PUT $GATEWAY/api/v1/me/apps/bridge-lab/permissions/activity.post
+Authorization: Bearer &lt;user session token&gt;
+Content-Type: application/json
+
+{"state": "GRANTED"}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+Content-Type: application/json
+X-RateLimit-Limit: 300
+X-RateLimit-Remaining: 299
+
+{
+  "capability": "activity.post",
+  "state": "GRANTED",
+  "denialCount": 0,
+  "decidedAt": "2026-12-13T12:37:22.671129993Z"
+}</code></pre>
+<p><strong>Then:</strong> <code>state</code> is <code>GRANTED</code>. Call the sources (step 2) at once, ignoring the 30-second rule, so the app's cards can appear.</p>
+
+<h2 id="step-sources">Step 2. Ask Adera for the sources</h2>
+<p><strong>The phone does:</strong> when the app comes to the front or the Activity tab opens (not more than every 30 seconds), and when a ticket is due, it asks which apps to fetch. The first time it has no ETag, so it sends no <code>If-None-Match</code>.</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>GET $GATEWAY/api/v1/activity-sources
+Authorization: Bearer &lt;user session token&gt;</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+Content-Type: application/json
+X-RateLimit-Limit: 120
+X-RateLimit-Remaining: 119
+Cache-Control: private, no-cache
+ETag: "src-eac53a82ad862d2d1c54"
+
+{
+  "killAll": false,
+  "sources": [
+    {
+      "appId": "b120d1a9-8eca-42a8-9386-49d6a8eed58a",
+      "name": {"am": "ብሪጅ ላብ", "en": "Bridge Lab"},
+      "logoUrl": "http://157.245.133.250:9000/adera-media/apps/b120d1a9-8eca-42a8-9386-49d6a8eed58a/logo/9859c7bf-ae63-42c5-b2de-c0bdfa81fa47.png?…(signed link, valid 1 hour)",
+      "priority": 10,
+      "feedUrl": "https://bridge-lab.157-245-133-250.sslip.io/adera/activities",
+      "answerUrl": "https://bridge-lab.157-245-133-250.sslip.io/adera/activity-answers",
+      "ticket": "eyJhbGciOiJSUzI1NiIsInR5…(shortened)",
+      "ticketExpiresAt": "2026-12-13T12:47:22.956480451Z",
+      "limits": {
+        "types": ["info", "yes_no", "choice", "dropdown", "multi_choice", "rating", "text", "status"],
+        "maxCards": 5,
+        "maxHours": 24,
+        "maxCardBytes": 4096,
+        "minRefreshSeconds": 120
+      }
+    }
+  ],
+  "removed": ["24daadb5-f356-416d-8b91-43f5e6be386b"]
+}</code></pre>
+<p><strong>Then:</strong></p>
+<ol>
+<li>Store the ETag <code>"src-eac53a82ad862d2d1c54"</code> for the next call.</li>
+<li>Store the source: feed and answer addresses, limits (here all 8 types, 5 cards, 24 hours, 4096 bytes, at least 120 seconds between fetches), name and logo (download the picture now; the link expires in an hour).</li>
+<li>Keep the ticket in memory or secure storage. Renew it a minute before <code>ticketExpiresAt</code> (12:47:22, 10 minutes after the call).</li>
+<li>Delete everything cached for the app in <code>removed</code> (<code>24daadb5-...</code>, an app this user has an id for but that may not show cards now).</li>
+<li>Fetch the source's feed (step 4).</li>
+</ol>
+
+<h2 id="step-sources-304">Step 3. Ask again: nothing changed</h2>
+<p><strong>The phone does:</strong> the next time, it sends the stored ETag.</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>GET $GATEWAY/api/v1/activity-sources
+Authorization: Bearer &lt;user session token&gt;
+If-None-Match: "src-eac53a82ad862d2d1c54"</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 304 Not Modified
+X-RateLimit-Limit: 120
+X-RateLimit-Remaining: 118
+ETag: "src-eac53a82ad862d2d1c54"
+Cache-Control: private, no-cache</code></pre>
+<p><strong>Then:</strong> keep the sources and the tickets you have. A 304 brings no new tickets: when a ticket is due, call without <code>If-None-Match</code> to get a 200.</p>
+
+<h2 id="step-feed">Step 4. Fetch the mini app's feed</h2>
+<p><strong>The phone does:</strong> calls the source's <code>feedUrl</code> directly (not through Adera) with the source's ticket and the user's language, at most 1.5 seconds, at most 6 sources at a time. The first time there is no ETag.</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>GET https://bridge-lab.157-245-133-250.sslip.io/adera/activities
+Authorization: Bearer &lt;activity ticket for this app&gt;
+Accept-Language: en</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: private, max-age=60
+Content-Type: application/json
+ETag: "4KnDU_3ArnGv2HZyeen5rN"
+
+{
+  "cards": [
+    {
+      "id": "lab-dropdown-mxltwim397bb",
+      "type": "dropdown",
+      "title": {"en": "Your free slots (2)"},
+      "submitLabel": {"en": "Book"},
+      "options": [{"value": "s08", "label": {"en": "08:00"}}, {"value": "s09", "label": {"en": "09:00"}}],
+      "expiresAt": "2026-12-13T18:37:22.875Z",
+      "version": 1,
+      "answer": null
+    },
+    {
+      "id": "lab-status-mxltwilj9165",
+      "type": "status",
+      "title": {"en": "Your test order", "am": "የሙከራ ትዕዛዝዎ"},
+      "steps": [
+        {"label": {"en": "Received", "am": "ደርሷል"}},
+        {"label": {"en": "Packed", "am": "ታሽጓል"}},
+        {"label": {"en": "On the way", "am": "በመንገድ ላይ"}},
+        {"label": {"en": "Delivered", "am": "ደርሷል"}}
+      ],
+      "current": 0,
+      "button": {"label": {"en": "Track"}, "path": "/deeplink/activity?order=1"},
+      "expiresAt": "2026-12-14T00:37:22.855Z",
+      "version": 1,
+      "answer": null
+    },
+    … 7 more cards (full answer below)
+  ]
+}</code></pre>
+<details><summary>The full answer (9 cards)</summary><pre class="out"><code>HTTP 200 OK
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: private, max-age=60
+Content-Type: application/json
+ETag: "4KnDU_3ArnGv2HZyeen5rN"
+
+{
+  "cards": [
+    {
+      "id": "lab-dropdown-mxltwim397bb",
+      "type": "dropdown",
+      "title": {"en": "Your free slots (2)"},
+      "submitLabel": {"en": "Book"},
+      "options": [{"value": "s08", "label": {"en": "08:00"}}, {"value": "s09", "label": {"en": "09:00"}}],
+      "expiresAt": "2026-12-13T18:37:22.875Z",
+      "version": 1,
+      "answer": null
+    },
+    {
+      "id": "lab-status-mxltwilj9165",
+      "type": "status",
+      "title": {"en": "Your test order", "am": "የሙከራ ትዕዛዝዎ"},
+      "steps": [
+        {"label": {"en": "Received", "am": "ደርሷል"}},
+        {"label": {"en": "Packed", "am": "ታሽጓል"}},
+        {"label": {"en": "On the way", "am": "በመንገድ ላይ"}},
+        {"label": {"en": "Delivered", "am": "ደርሷል"}}
+      ],
+      "current": 0,
+      "button": {"label": {"en": "Track"}, "path": "/deeplink/activity?order=1"},
+      "expiresAt": "2026-12-14T00:37:22.855Z",
+      "version": 1,
+      "answer": null
+    },
+    {
+      "id": "lab-text-mxltwikx5c41",
+      "type": "text",
+      "title": {"en": "Any wish for Bridge Lab?", "am": "ለብሪጅ ላብ ምኞት አለዎት?"},
+      "placeholder": {"en": "Type here"},
+      "maxLength": 140,
+      "expiresAt": "2026-12-13T18:37:22.832Z",
+      "version": 1,
+      "answer": null
+    },
+    {
+      "id": "lab-rating-mxltwik87511",
+      "type": "rating",
+      "title": {"en": "How was your last test run?", "am": "የመጨረሻው ሙከራ እንዴት ነበር?"},
+      "stars": 5,
+      "comment": {"enabled": true, "placeholder": {"en": "Tell us more (optional)"}, "maxLength": 200},
+      "expiresAt": "2026-12-13T18:37:22.807Z",
+      "version": 1,
+      "answer": null
+    },
+    {
+      "id": "lab-multi_choice-mxltwijmd414",
+      "type": "multi_choice",
+      "title": {"en": "Which topics interest you?", "am": "የትኞቹ ርዕሶች ይስቡዎታል?"},
+      "min": 1,
+      "max": 3,
+      "options": [
+        {"value": "pay", "label": {"en": "Payments", "am": "ክፍያ"}},
+        {"value": "ride", "label": {"en": "Rides", "am": "ጉዞ"}},
+        {"value": "food", "label": {"en": "Food", "am": "ምግብ"}},
+        {"value": "news", "label": {"en": "News", "am": "ዜና"}},
+        {"value": "jobs", "label": {"en": "Jobs", "am": "ሥራ"}}
+      ],
+      "expiresAt": "2026-12-13T18:37:22.786Z",
+      "version": 1,
+      "answer": null
+    },
+    {
+      "id": "lab-dropdown-mxltwij2ef23",
+      "type": "dropdown",
+      "title": {"en": "Pick your pickup time", "am": "የመውሰጃ ሰዓት ይምረጡ"},
+      "placeholder": {"en": "Choose a time", "am": "ሰዓት ይምረጡ"},
+      "submitLabel": {"en": "Book", "am": "ያዝ"},
+      "options": [
+        {"value": "t08", "label": {"en": "08:00"}},
+        {"value": "t09", "label": {"en": "09:00"}},
+        {"value": "t10", "label": {"en": "10:00"}},
+        {"value": "t11", "label": {"en": "11:00"}},
+        {"value": "t13", "label": {"en": "13:00"}},
+        {"value": "t14", "label": {"en": "14:00"}},
+        {"value": "t15", "label": {"en": "15:00"}},
+        {"value": "t16", "label": {"en": "16:00"}}
+      ],
+      "expiresAt": "2026-12-13T18:37:22.766Z",
+      "version": 1,
+      "answer": null
+    },
+    {
+      "id": "lab-choice-mxltwiib7863",
+      "type": "choice",
+      "title": {"en": "Which day suits you?", "am": "የትኛው ቀን ይመችዎታል?"},
+      "options": [
+        {"value": "mon", "label": {"en": "Monday", "am": "ሰኞ"}},
+        {"value": "wed", "label": {"en": "Wednesday", "am": "ረቡዕ"}},
+        {"value": "fri", "label": {"en": "Friday", "am": "ዓርብ"}},
+        {"value": "sat", "label": {"en": "Saturday", "am": "ቅዳሜ"}}
+      ],
+      "expiresAt": "2026-12-13T18:37:22.739Z",
+      "version": 1,
+      "answer": null
+    },
+    {
+      "id": "lab-yes_no-mxltwiht6fc4",
+      "type": "yes_no",
+      "title": {"en": "Coming to the test meetup?", "am": "ወደ ሙከራ ስብሰባው ይመጣሉ?"},
+      "body": {"en": "Friday 10:00 at the lab."},
+      "options": [
+        {"value": "yes", "label": {"en": "Yes", "am": "አዎ"}},
+        {"value": "no", "label": {"en": "No", "am": "አይ"}}
+      ],
+      "expiresAt": "2026-12-13T18:37:22.721Z",
+      "version": 1,
+      "answer": null
+    },
+    {
+      "id": "lab-info-mxltwihb8a3a",
+      "type": "info",
+      "title": {"en": "Bridge Lab news", "am": "የብሪጅ ላብ ዜና"},
+      "body": {
+        "en": "This is an info card. Tap the button to open Bridge Lab at /deeplink/activity.",
+        "am": "ይህ የመረጃ ካርድ ነው።"
+      },
+      "image": "https://picsum.photos/seed/adera-activity/800/400",
+      "button": {
+        "label": {"en": "Open Bridge Lab", "am": "ብሪጅ ላብን ክፈት"},
+        "path": "/deeplink/activity?from=card"
+      },
+      "expiresAt": "2026-12-13T18:37:22.702Z",
+      "version": 1,
+      "answer": null
+    }
+  ]
+}</code></pre></details>
+<p><strong>Then:</strong> store the ETag <code>"4KnDU_3ArnGv2HZyeen5rN"</code> and <code>max-age=60</code>. The next normal fetch of this source waits <code>max(60, minRefreshSeconds 120)</code> = 120 seconds. Run the card checker on the 9 cards (step 6).</p>
+
+<h2 id="step-feed-304">Step 5. Fetch again: nothing changed</h2>
+<p><strong>The phone does:</strong> after 120 seconds (or on pull to refresh, if 120 seconds have passed), it fetches again with the stored ETag.</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>GET https://bridge-lab.157-245-133-250.sslip.io/adera/activities
+Authorization: Bearer &lt;activity ticket for this app&gt;
+Accept-Language: en
+If-None-Match: "4KnDU_3ArnGv2HZyeen5rN"</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 304 Not Modified
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: private, max-age=60
+ETag: "4KnDU_3ArnGv2HZyeen5rN"</code></pre>
+<p><strong>Then:</strong> keep the cached cards; store the new fetch time. Count nothing.</p>
+
+<h2 id="step-draw">Step 6. Check and draw the cards</h2>
+<p><strong>The phone does:</strong> runs <a href="checker.html">the card checker</a> on the 9 cards of step 4 with the source's limits. This is the reference checker's result for that answer at the capture time (12:37:23):</p>
+<div class="table-wrap"><table><thead><tr><th>#</th><th>Card</th><th>Type</th><th>Result</th></tr></thead><tbody>
+<tr><td>1</td><td><code>lab-dropdown-mxltwim397bb</code></td><td>dropdown</td><td>shown (1 of 5)</td></tr>
+<tr><td>2</td><td><code>lab-status-mxltwilj9165</code></td><td>status</td><td>shown (2 of 5)</td></tr>
+<tr><td>3</td><td><code>lab-text-mxltwikx5c41</code></td><td>text</td><td>shown (3 of 5)</td></tr>
+<tr><td>4</td><td><code>lab-rating-mxltwik87511</code></td><td>rating</td><td>shown (4 of 5)</td></tr>
+<tr><td>5</td><td><code>lab-multi_choice-mxltwijmd414</code></td><td>multi_choice</td><td>shown (5 of 5)</td></tr>
+<tr><td>6</td><td><code>lab-dropdown-mxltwij2ef23</code></td><td>dropdown</td><td>dropped, <code>over_max_cards</code></td></tr>
+<tr><td>7</td><td><code>lab-choice-mxltwiib7863</code></td><td>choice</td><td>dropped, <code>over_max_cards</code></td></tr>
+<tr><td>8</td><td><code>lab-yes_no-mxltwiht6fc4</code></td><td>yes_no</td><td>dropped, <code>over_max_cards</code></td></tr>
+<tr><td>9</td><td><code>lab-info-mxltwihb8a3a</code></td><td>info</td><td>dropped, <code>over_max_cards</code></td></tr>
+</tbody></table></div>
+<p>All 9 cards are valid (types approved, expiry within 24 hours, each 251 to 635 bytes). Bridge Lab is a test tool and serves more cards than <code>maxCards</code> on purpose; a real partner would send at most 5.</p>
+<p><strong>Then:</strong> replace the source's cached cards with the 5 shown cards; add 4 to the drop count <code>(Bridge Lab, over_max_cards)</code>; draw them under "Needs you" (see <a href="rendering.html">Drawing the cards</a>); set the badge to 4 (the questions: dropdown, text, rating, multi_choice; the status card does not count). For the record, the capture script then answered one card of every type directly, including three that a phone would not have shown.</p>
+
+<h2 id="step-answer-yes-no">Step 7. Answer a yes_no card</h2>
+<p><strong>The phone does:</strong> the user taps "Yes". The phone makes a new <code>answerId</code>, adds the card id to the answered list (the card leaves "Needs you" now, state <em>sending</em>), puts the answer in the queue, and posts it to <code>answerUrl</code> with the ticket.</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>POST https://bridge-lab.157-245-133-250.sslip.io/adera/activity-answers
+Authorization: Bearer &lt;activity ticket for this app&gt;
+Accept-Language: en
+Content-Type: application/json
+
+{
+  "cardId": "lab-yes_no-mxltwiht6fc4",
+  "version": 1,
+  "answer": {"value": "yes"},
+  "answerId": "ans_0a8066089c73",
+  "answeredAt": "2026-12-13T12:37:23Z"
+}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "card": {
+    "id": "lab-yes_no-mxltwiht6fc4",
+    "type": "yes_no",
+    "title": {"en": "Coming to the test meetup?", "am": "ወደ ሙከራ ስብሰባው ይመጣሉ?"},
+    "body": {"en": "Friday 10:00 at the lab."},
+    "options": [
+      {"value": "yes", "label": {"en": "Yes", "am": "አዎ"}},
+      {"value": "no", "label": {"en": "No", "am": "አይ"}}
+    ],
+    "expiresAt": "2026-12-13T18:37:22.721Z",
+    "version": 1,
+    "answer": {"value": "yes"},
+    "answeredText": {"en": "You answered: Yes ✓", "am": "መልስዎ፦ አዎ ✓"}
+  }
+}</code></pre>
+<p><strong>Then:</strong> remove the answer from the queue; the returned card passes the checker and has <code>answer</code> filled, so replace the cached card and show it under "Done" as <em>answered</em> with <code>answeredText</code> in the user's language ("You answered: Yes ✓").</p>
+
+<h2 id="step-answer-choice">Step 8. Answer a choice card</h2>
+<p><strong>The phone does:</strong> the user taps "Wednesday". Same steps as step 7.</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>POST https://bridge-lab.157-245-133-250.sslip.io/adera/activity-answers
+Authorization: Bearer &lt;activity ticket for this app&gt;
+Accept-Language: en
+Content-Type: application/json
+
+{
+  "cardId": "lab-choice-mxltwiib7863",
+  "version": 1,
+  "answer": {"value": "wed"},
+  "answerId": "ans_7e1dde0d9ce6",
+  "answeredAt": "2026-12-13T12:37:23Z"
+}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "card": {
+    "id": "lab-choice-mxltwiib7863",
+    "type": "choice",
+    "title": {"en": "Which day suits you?", "am": "የትኛው ቀን ይመችዎታል?"},
+    "options": [
+      {"value": "mon", "label": {"en": "Monday", "am": "ሰኞ"}},
+      {"value": "wed", "label": {"en": "Wednesday", "am": "ረቡዕ"}},
+      {"value": "fri", "label": {"en": "Friday", "am": "ዓርብ"}},
+      {"value": "sat", "label": {"en": "Saturday", "am": "ቅዳሜ"}}
+    ],
+    "expiresAt": "2026-12-13T18:37:22.739Z",
+    "version": 1,
+    "answer": {"value": "wed"},
+    "answeredText": {"en": "You answered: Wednesday ✓", "am": "መልስዎ፦ ረቡዕ ✓"}
+  }
+}</code></pre>
+<p><strong>Then:</strong> as in step 7.</p>
+
+<h2 id="step-answer-dropdown">Step 9. Answer a dropdown card</h2>
+<p><strong>The phone does:</strong> the user picks "08:00" from the list and presses "Book" (<code>submitLabel</code>).</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>POST https://bridge-lab.157-245-133-250.sslip.io/adera/activity-answers
+Authorization: Bearer &lt;activity ticket for this app&gt;
+Accept-Language: en
+Content-Type: application/json
+
+{
+  "cardId": "lab-dropdown-mxltwij2ef23",
+  "version": 1,
+  "answer": {"value": "t08"},
+  "answerId": "ans_5c78d7601a06",
+  "answeredAt": "2026-12-13T12:37:23Z"
+}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "card": {
+    "id": "lab-dropdown-mxltwij2ef23",
+    "type": "dropdown",
+    "title": {"en": "Pick your pickup time", "am": "የመውሰጃ ሰዓት ይምረጡ"},
+    "placeholder": {"en": "Choose a time", "am": "ሰዓት ይምረጡ"},
+    "submitLabel": {"en": "Book", "am": "ያዝ"},
+    "options": [
+      {"value": "t08", "label": {"en": "08:00"}},
+      {"value": "t09", "label": {"en": "09:00"}},
+      {"value": "t10", "label": {"en": "10:00"}},
+      {"value": "t11", "label": {"en": "11:00"}},
+      {"value": "t13", "label": {"en": "13:00"}},
+      {"value": "t14", "label": {"en": "14:00"}},
+      {"value": "t15", "label": {"en": "15:00"}},
+      {"value": "t16", "label": {"en": "16:00"}}
+    ],
+    "expiresAt": "2026-12-13T18:37:22.766Z",
+    "version": 1,
+    "answer": {"value": "t08"},
+    "answeredText": {"en": "You answered: 08:00 ✓", "am": "መልስዎ፦ 08:00 ✓"}
+  }
+}</code></pre>
+<p><strong>Then:</strong> as in step 7.</p>
+
+<h2 id="step-answer-multi-choice">Step 10. Answer a multi_choice card</h2>
+<p><strong>The phone does:</strong> the user ticks "Payments" and "Rides" (between <code>min</code> 1 and <code>max</code> 3) and presses Send. <code>values</code> are in the order of the options.</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>POST https://bridge-lab.157-245-133-250.sslip.io/adera/activity-answers
+Authorization: Bearer &lt;activity ticket for this app&gt;
+Accept-Language: en
+Content-Type: application/json
+
+{
+  "cardId": "lab-multi_choice-mxltwijmd414",
+  "version": 1,
+  "answer": {"values": ["pay", "ride"]},
+  "answerId": "ans_43900be9bc01",
+  "answeredAt": "2026-12-13T12:37:23Z"
+}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "card": {
+    "id": "lab-multi_choice-mxltwijmd414",
+    "type": "multi_choice",
+    "title": {"en": "Which topics interest you?", "am": "የትኞቹ ርዕሶች ይስቡዎታል?"},
+    "min": 1,
+    "max": 3,
+    "options": [
+      {"value": "pay", "label": {"en": "Payments", "am": "ክፍያ"}},
+      {"value": "ride", "label": {"en": "Rides", "am": "ጉዞ"}},
+      {"value": "food", "label": {"en": "Food", "am": "ምግብ"}},
+      {"value": "news", "label": {"en": "News", "am": "ዜና"}},
+      {"value": "jobs", "label": {"en": "Jobs", "am": "ሥራ"}}
+    ],
+    "expiresAt": "2026-12-13T18:37:22.786Z",
+    "version": 1,
+    "answer": {"values": ["pay", "ride"]},
+    "answeredText": {"en": "You answered: Payments, Rides ✓", "am": "መልስዎ፦ ክፍያ, ጉዞ ✓"}
+  }
+}</code></pre>
+<p><strong>Then:</strong> as in step 7.</p>
+
+<h2 id="step-answer-rating">Step 11. Answer a rating card</h2>
+<p><strong>The phone does:</strong> the user taps the 4th star; comments are enabled, so the text box appears; the user types and presses Send.</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>POST https://bridge-lab.157-245-133-250.sslip.io/adera/activity-answers
+Authorization: Bearer &lt;activity ticket for this app&gt;
+Accept-Language: en
+Content-Type: application/json
+
+{
+  "cardId": "lab-rating-mxltwik87511",
+  "version": 1,
+  "answer": {"stars": 4, "comment": "Quick and friendly"},
+  "answerId": "ans_c7bbc64218f5",
+  "answeredAt": "2026-12-13T12:37:23Z"
+}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "card": {
+    "id": "lab-rating-mxltwik87511",
+    "type": "rating",
+    "title": {"en": "How was your last test run?", "am": "የመጨረሻው ሙከራ እንዴት ነበር?"},
+    "stars": 5,
+    "comment": {"enabled": true, "placeholder": {"en": "Tell us more (optional)"}, "maxLength": 200},
+    "expiresAt": "2026-12-13T18:37:22.807Z",
+    "version": 1,
+    "answer": {"stars": 4, "comment": "Quick and friendly"},
+    "answeredText": {"en": "You rated: ★★★★☆", "am": "ደረጃዎ፦ ★★★★☆"}
+  }
+}</code></pre>
+<p><strong>Then:</strong> as in step 7; the answered card shows "You rated: ★★★★☆".</p>
+
+<h2 id="step-answer-text">Step 12. Answer a text card</h2>
+<p><strong>The phone does:</strong> the user types (at most <code>maxLength</code> 140 characters) and presses Send. The text is trimmed.</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>POST https://bridge-lab.157-245-133-250.sslip.io/adera/activity-answers
+Authorization: Bearer &lt;activity ticket for this app&gt;
+Accept-Language: en
+Content-Type: application/json
+
+{
+  "cardId": "lab-text-mxltwikx5c41",
+  "version": 1,
+  "answer": {"text": "Please call me before you come"},
+  "answerId": "ans_a1593946ab28",
+  "answeredAt": "2026-12-13T12:37:23Z"
+}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "card": {
+    "id": "lab-text-mxltwikx5c41",
+    "type": "text",
+    "title": {"en": "Any wish for Bridge Lab?", "am": "ለብሪጅ ላብ ምኞት አለዎት?"},
+    "placeholder": {"en": "Type here"},
+    "maxLength": 140,
+    "expiresAt": "2026-12-13T18:37:22.832Z",
+    "version": 1,
+    "answer": {"text": "Please call me before you come"},
+    "answeredText": {"en": "Thanks, we got your answer ✓", "am": "መልስዎ ደርሷል ✓"}
+  }
+}</code></pre>
+<p><strong>Then:</strong> as in step 7.</p>
+
+<h2 id="step-retry">Step 13. Retry with the same answerId</h2>
+<p><strong>The phone does:</strong> the answer of step 7 was sent, but the phone did not get the reply (the network dropped). It sends the same body again, with the <strong>same</strong> <code>answerId</code> (<code>ans_0a8066089c73</code>). See <a href="answering.html#queue">the offline queue</a>.</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>POST https://bridge-lab.157-245-133-250.sslip.io/adera/activity-answers
+Authorization: Bearer &lt;activity ticket for this app&gt;
+Accept-Language: en
+Content-Type: application/json
+
+{
+  "cardId": "lab-yes_no-mxltwiht6fc4",
+  "version": 1,
+  "answer": {"value": "yes"},
+  "answerId": "ans_0a8066089c73",
+  "answeredAt": "2026-12-13T12:37:23Z"
+}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "card": {
+    "id": "lab-yes_no-mxltwiht6fc4",
+    "type": "yes_no",
+    "title": {"en": "Coming to the test meetup?", "am": "ወደ ሙከራ ስብሰባው ይመጣሉ?"},
+    "body": {"en": "Friday 10:00 at the lab."},
+    "options": [
+      {"value": "yes", "label": {"en": "Yes", "am": "አዎ"}},
+      {"value": "no", "label": {"en": "No", "am": "አይ"}}
+    ],
+    "expiresAt": "2026-12-13T18:37:22.721Z",
+    "version": 1,
+    "answer": {"value": "yes"},
+    "answeredText": {"en": "You answered: Yes ✓", "am": "መልስዎ፦ አዎ ✓"}
+  }
+}</code></pre>
+<p><strong>Then:</strong> the same 200 and the same card as the first time; the partner stored the answer once. Remove it from the queue as in step 7.</p>
+
+<h2 id="step-409">Step 14. A second answer to the same card</h2>
+<p><strong>The phone does:</strong> sends an answer to the yes_no card again but with a <strong>new</strong> <code>answerId</code> (this happens when another device answered first, or after a bug).</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>POST https://bridge-lab.157-245-133-250.sslip.io/adera/activity-answers
+Authorization: Bearer &lt;activity ticket for this app&gt;
+Accept-Language: en
+Content-Type: application/json
+
+{
+  "cardId": "lab-yes_no-mxltwiht6fc4",
+  "version": 1,
+  "answer": {"value": "yes"},
+  "answerId": "ans_786c67c51ee6",
+  "answeredAt": "2026-12-13T12:37:23Z"
+}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 409 Conflict
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "already_answered",
+  "message": "this user answered already (answerId ans_0a8066089c73)",
+  "card": {
+    "id": "lab-yes_no-mxltwiht6fc4",
+    "type": "yes_no",
+    "title": {"en": "Coming to the test meetup?", "am": "ወደ ሙከራ ስብሰባው ይመጣሉ?"},
+    "body": {"en": "Friday 10:00 at the lab."},
+    "options": [
+      {"value": "yes", "label": {"en": "Yes", "am": "አዎ"}},
+      {"value": "no", "label": {"en": "No", "am": "አይ"}}
+    ],
+    "expiresAt": "2026-12-13T18:37:22.721Z",
+    "version": 1,
+    "answer": {"value": "yes"},
+    "answeredText": {"en": "You answered: Yes ✓", "am": "መልስዎ፦ አዎ ✓"}
+  }
+}</code></pre>
+<p><strong>Then:</strong> remove it from the queue, keep the card id in the answered list, refetch this source at once (ignore freshness) and show what the feed says. Never show the <code>message</code> to the user. Bridge Lab adds the answered <code>card</code>; a partner may leave it out.</p>
+
+<h2 id="step-422">Step 15. A value that was not offered</h2>
+<p><strong>The phone does:</strong> sends a value that is not among the options this user was offered. (The phone never does this for a card it drew; the capture shows what the partner answers.)</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>POST https://bridge-lab.157-245-133-250.sslip.io/adera/activity-answers
+Authorization: Bearer &lt;activity ticket for this app&gt;
+Accept-Language: en
+Content-Type: application/json
+
+{
+  "cardId": "lab-dropdown-mxltwim397bb",
+  "answer": {"value": "not-offered"},
+  "answerId": "ans_aa71d80ac835",
+  "answeredAt": "2026-12-13T12:37:23Z"
+}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 422 Unprocessable Entity
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "invalid_answer",
+  "message": "value \"not-offered\" was not offered to this user (offered: s08, s09)"
+}</code></pre>
+<p><strong>Then:</strong> remove it from the queue <strong>and</strong> from the answered list, refetch this source, and show the current card: it is open again if the partner still offers it.</p>
+
+<h2 id="step-feed-401">Step 16. A feed call without a valid ticket</h2>
+<p><strong>The phone does:</strong> here the request carried the mini app's launch token instead of an activity ticket. An expired ticket gets the same 401.</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>GET https://bridge-lab.157-245-133-250.sslip.io/adera/activities
+Authorization: Bearer &lt;launch token, not an activity ticket&gt;</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 401 Unauthorized
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: no-store
+Content-Type: application/json
+
+{
+  "error": "invalid_ticket",
+  "message": "scope: scope is undefined (want \"activity\": a launch token is not a ticket)"
+}</code></pre>
+<p><strong>Then:</strong> keep the cached cards; call the sources without <code>If-None-Match</code> to get fresh tickets; fetch this source once more. Do not count a drop.</p>
+
+<h2 id="step-feed-after">Step 17. The feed after answering</h2>
+<p><strong>The phone does:</strong> the next fetch of the source (the ETag changed, so the answer is 200).</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>GET https://bridge-lab.157-245-133-250.sslip.io/adera/activities
+Authorization: Bearer &lt;activity ticket for this app&gt;
+Accept-Language: en</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: private, max-age=60
+Content-Type: application/json
+ETag: "aiYacUAvAHmUpRmlvOcg6W"
+
+{
+  "cards": [
+    {
+      "id": "lab-dropdown-mxltwim397bb",
+      "type": "dropdown",
+      "title": {"en": "Your free slots (2)"},
+      "submitLabel": {"en": "Book"},
+      "options": [{"value": "s08", "label": {"en": "08:00"}}, {"value": "s09", "label": {"en": "09:00"}}],
+      "expiresAt": "2026-12-13T18:37:22.875Z",
+      "version": 1,
+      "answer": null
+    },
+    {
+      "id": "lab-status-mxltwilj9165",
+      "type": "status",
+      "title": {"en": "Your test order", "am": "የሙከራ ትዕዛዝዎ"},
+      "steps": [
+        {"label": {"en": "Received", "am": "ደርሷል"}},
+        {"label": {"en": "Packed", "am": "ታሽጓል"}},
+        {"label": {"en": "On the way", "am": "በመንገድ ላይ"}},
+        {"label": {"en": "Delivered", "am": "ደርሷል"}}
+      ],
+      "current": 0,
+      "button": {"label": {"en": "Track"}, "path": "/deeplink/activity?order=1"},
+      "expiresAt": "2026-12-14T00:37:22.855Z",
+      "version": 1,
+      "answer": null
+    },
+    {
+      "id": "lab-text-mxltwikx5c41",
+      "type": "text",
+      "title": {"en": "Any wish for Bridge Lab?", "am": "ለብሪጅ ላብ ምኞት አለዎት?"},
+      "placeholder": {"en": "Type here"},
+      "maxLength": 140,
+      "expiresAt": "2026-12-13T18:37:22.832Z",
+      "version": 1,
+      "answer": {"text": "Please call me before you come"},
+      "answeredText": {"en": "Thanks, we got your answer ✓", "am": "መልስዎ ደርሷል ✓"}
+    },
+    {
+      "id": "lab-rating-mxltwik87511",
+      "type": "rating",
+      "title": {"en": "How was your last test run?", "am": "የመጨረሻው ሙከራ እንዴት ነበር?"},
+      "stars": 5,
+      "comment": {"enabled": true, "placeholder": {"en": "Tell us more (optional)"}, "maxLength": 200},
+      "expiresAt": "2026-12-13T18:37:22.807Z",
+      "version": 1,
+      "answer": {"stars": 4, "comment": "Quick and friendly"},
+      "answeredText": {"en": "You rated: ★★★★☆", "am": "ደረጃዎ፦ ★★★★☆"}
+    },
+    … 5 more cards (full answer below)
+  ]
+}</code></pre>
+<details><summary>The full answer (9 cards)</summary><pre class="out"><code>HTTP 200 OK
+Access-Control-Expose-Headers: ETag, Cache-Control
+Cache-Control: private, max-age=60
+Content-Type: application/json
+ETag: "aiYacUAvAHmUpRmlvOcg6W"
+
+{
+  "cards": [
+    {
+      "id": "lab-dropdown-mxltwim397bb",
+      "type": "dropdown",
+      "title": {"en": "Your free slots (2)"},
+      "submitLabel": {"en": "Book"},
+      "options": [{"value": "s08", "label": {"en": "08:00"}}, {"value": "s09", "label": {"en": "09:00"}}],
+      "expiresAt": "2026-12-13T18:37:22.875Z",
+      "version": 1,
+      "answer": null
+    },
+    {
+      "id": "lab-status-mxltwilj9165",
+      "type": "status",
+      "title": {"en": "Your test order", "am": "የሙከራ ትዕዛዝዎ"},
+      "steps": [
+        {"label": {"en": "Received", "am": "ደርሷል"}},
+        {"label": {"en": "Packed", "am": "ታሽጓል"}},
+        {"label": {"en": "On the way", "am": "በመንገድ ላይ"}},
+        {"label": {"en": "Delivered", "am": "ደርሷል"}}
+      ],
+      "current": 0,
+      "button": {"label": {"en": "Track"}, "path": "/deeplink/activity?order=1"},
+      "expiresAt": "2026-12-14T00:37:22.855Z",
+      "version": 1,
+      "answer": null
+    },
+    {
+      "id": "lab-text-mxltwikx5c41",
+      "type": "text",
+      "title": {"en": "Any wish for Bridge Lab?", "am": "ለብሪጅ ላብ ምኞት አለዎት?"},
+      "placeholder": {"en": "Type here"},
+      "maxLength": 140,
+      "expiresAt": "2026-12-13T18:37:22.832Z",
+      "version": 1,
+      "answer": {"text": "Please call me before you come"},
+      "answeredText": {"en": "Thanks, we got your answer ✓", "am": "መልስዎ ደርሷል ✓"}
+    },
+    {
+      "id": "lab-rating-mxltwik87511",
+      "type": "rating",
+      "title": {"en": "How was your last test run?", "am": "የመጨረሻው ሙከራ እንዴት ነበር?"},
+      "stars": 5,
+      "comment": {"enabled": true, "placeholder": {"en": "Tell us more (optional)"}, "maxLength": 200},
+      "expiresAt": "2026-12-13T18:37:22.807Z",
+      "version": 1,
+      "answer": {"stars": 4, "comment": "Quick and friendly"},
+      "answeredText": {"en": "You rated: ★★★★☆", "am": "ደረጃዎ፦ ★★★★☆"}
+    },
+    {
+      "id": "lab-multi_choice-mxltwijmd414",
+      "type": "multi_choice",
+      "title": {"en": "Which topics interest you?", "am": "የትኞቹ ርዕሶች ይስቡዎታል?"},
+      "min": 1,
+      "max": 3,
+      "options": [
+        {"value": "pay", "label": {"en": "Payments", "am": "ክፍያ"}},
+        {"value": "ride", "label": {"en": "Rides", "am": "ጉዞ"}},
+        {"value": "food", "label": {"en": "Food", "am": "ምግብ"}},
+        {"value": "news", "label": {"en": "News", "am": "ዜና"}},
+        {"value": "jobs", "label": {"en": "Jobs", "am": "ሥራ"}}
+      ],
+      "expiresAt": "2026-12-13T18:37:22.786Z",
+      "version": 1,
+      "answer": {"values": ["pay", "ride"]},
+      "answeredText": {"en": "You answered: Payments, Rides ✓", "am": "መልስዎ፦ ክፍያ, ጉዞ ✓"}
+    },
+    {
+      "id": "lab-dropdown-mxltwij2ef23",
+      "type": "dropdown",
+      "title": {"en": "Pick your pickup time", "am": "የመውሰጃ ሰዓት ይምረጡ"},
+      "placeholder": {"en": "Choose a time", "am": "ሰዓት ይምረጡ"},
+      "submitLabel": {"en": "Book", "am": "ያዝ"},
+      "options": [
+        {"value": "t08", "label": {"en": "08:00"}},
+        {"value": "t09", "label": {"en": "09:00"}},
+        {"value": "t10", "label": {"en": "10:00"}},
+        {"value": "t11", "label": {"en": "11:00"}},
+        {"value": "t13", "label": {"en": "13:00"}},
+        {"value": "t14", "label": {"en": "14:00"}},
+        {"value": "t15", "label": {"en": "15:00"}},
+        {"value": "t16", "label": {"en": "16:00"}}
+      ],
+      "expiresAt": "2026-12-13T18:37:22.766Z",
+      "version": 1,
+      "answer": {"value": "t08"},
+      "answeredText": {"en": "You answered: 08:00 ✓", "am": "መልስዎ፦ 08:00 ✓"}
+    },
+    {
+      "id": "lab-choice-mxltwiib7863",
+      "type": "choice",
+      "title": {"en": "Which day suits you?", "am": "የትኛው ቀን ይመችዎታል?"},
+      "options": [
+        {"value": "mon", "label": {"en": "Monday", "am": "ሰኞ"}},
+        {"value": "wed", "label": {"en": "Wednesday", "am": "ረቡዕ"}},
+        {"value": "fri", "label": {"en": "Friday", "am": "ዓርብ"}},
+        {"value": "sat", "label": {"en": "Saturday", "am": "ቅዳሜ"}}
+      ],
+      "expiresAt": "2026-12-13T18:37:22.739Z",
+      "version": 1,
+      "answer": {"value": "wed"},
+      "answeredText": {"en": "You answered: Wednesday ✓", "am": "መልስዎ፦ ረቡዕ ✓"}
+    },
+    {
+      "id": "lab-yes_no-mxltwiht6fc4",
+      "type": "yes_no",
+      "title": {"en": "Coming to the test meetup?", "am": "ወደ ሙከራ ስብሰባው ይመጣሉ?"},
+      "body": {"en": "Friday 10:00 at the lab."},
+      "options": [
+        {"value": "yes", "label": {"en": "Yes", "am": "አዎ"}},
+        {"value": "no", "label": {"en": "No", "am": "አይ"}}
+      ],
+      "expiresAt": "2026-12-13T18:37:22.721Z",
+      "version": 1,
+      "answer": {"value": "yes"},
+      "answeredText": {"en": "You answered: Yes ✓", "am": "መልስዎ፦ አዎ ✓"}
+    },
+    {
+      "id": "lab-info-mxltwihb8a3a",
+      "type": "info",
+      "title": {"en": "Bridge Lab news", "am": "የብሪጅ ላብ ዜና"},
+      "body": {
+        "en": "This is an info card. Tap the button to open Bridge Lab at /deeplink/activity.",
+        "am": "ይህ የመረጃ ካርድ ነው።"
+      },
+      "image": "https://picsum.photos/seed/adera-activity/800/400",
+      "button": {
+        "label": {"en": "Open Bridge Lab", "am": "ብሪጅ ላብን ክፈት"},
+        "path": "/deeplink/activity?from=card"
+      },
+      "expiresAt": "2026-12-13T18:37:22.702Z",
+      "version": 1,
+      "answer": null
+    }
+  ]
+}</code></pre></details>
+<p><strong>Then:</strong> the answered cards now carry <code>answer</code> and <code>answeredText</code>: show them under "Done", never under "Needs you". Cards whose id is in the answered list stay out of "Needs you" even if a feed still had them unanswered.</p>
+
+<h2 id="step-report">Step 18. Report a card</h2>
+<p><strong>The phone does:</strong> the user opens the card's ⋯ menu, taps Report, picks "Misleading or false" and adds a note. The phone sends the card JSON exactly as it was cached.</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>POST $GATEWAY/api/v1/activity-reports
+Authorization: Bearer &lt;user session token&gt;
+Content-Type: application/json
+
+{
+  "appId": "b120d1a9-8eca-42a8-9386-49d6a8eed58a",
+  "cardId": "lab-yes_no-mxltwiht6fc4",
+  "reason": "MISLEADING",
+  "note": "Docs example",
+  "card": {
+    "id": "lab-yes_no-mxltwiht6fc4",
+    "type": "yes_no",
+    "title": {"en": "Coming to the test meetup?", "am": "ወደ ሙከራ ስብሰባው ይመጣሉ?"},
+    "body": {"en": "Friday 10:00 at the lab."},
+    "options": [
+      {"value": "yes", "label": {"en": "Yes", "am": "አዎ"}},
+      {"value": "no", "label": {"en": "No", "am": "አይ"}}
+    ],
+    "expiresAt": "2026-12-13T18:37:22.721Z",
+    "version": 1,
+    "answer": null
+  }
+}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 201 Created
+Content-Type: application/json
+X-RateLimit-Limit: 60
+X-RateLimit-Remaining: 59
+
+{"id": "04df9fce-bc85-4022-a9f6-576fda36e617"}</code></pre>
+<p><strong>Then:</strong> hide the card on this phone until its <code>expiresAt</code>; say "Thanks. Adera will review this card."; offer "Also hide activities from Bridge Lab".</p>
+
+<h2 id="step-report-400">Step 19. A report with a wrong reason</h2>
+<p><strong>The phone does:</strong> sends a reason that is not in the list (a bug in the app).</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>POST $GATEWAY/api/v1/activity-reports
+Authorization: Bearer &lt;user session token&gt;
+Content-Type: application/json
+
+{
+  "appId": "b120d1a9-8eca-42a8-9386-49d6a8eed58a",
+  "cardId": "lab-yes_no-mxltwiht6fc4",
+  "reason": "BORING",
+  "card": {
+    "id": "lab-yes_no-mxltwiht6fc4",
+    "type": "yes_no",
+    "title": {"en": "Coming to the test meetup?", "am": "ወደ ሙከራ ስብሰባው ይመጣሉ?"},
+    "body": {"en": "Friday 10:00 at the lab."},
+    "options": [
+      {"value": "yes", "label": {"en": "Yes", "am": "አዎ"}},
+      {"value": "no", "label": {"en": "No", "am": "አይ"}}
+    ],
+    "expiresAt": "2026-12-13T18:37:22.721Z",
+    "version": 1,
+    "answer": null
+  }
+}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 400 Bad Request
+Content-Type: application/json
+X-RateLimit-Limit: 60
+X-RateLimit-Remaining: 58
+
+{"error": "validation_failed", "fields": {"reason": "must be SPAM, MISLEADING, OFFENSIVE, SCAM or OTHER"}}</code></pre>
+<p><strong>Then:</strong> log the <code>fields</code>; tell the user "Could not send the report". Nothing was stored.</p>
+
+<h2 id="step-drops">Step 20. Send the dropped-card counts</h2>
+<p><strong>The phone does:</strong> once a day, when the app comes to the front and 24 hours have passed since the last send, it sends the counts it collected.</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>POST $GATEWAY/api/v1/activity-drops
+Authorization: Bearer &lt;user session token&gt;
+Content-Type: application/json
+
+{
+  "items": [
+    {"appId": "b120d1a9-8eca-42a8-9386-49d6a8eed58a", "reason": "type_not_allowed", "count": 2},
+    {"appId": "b120d1a9-8eca-42a8-9386-49d6a8eed58a", "reason": "expiry_too_long", "count": 1}
+  ]
+}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 204 No Content
+X-RateLimit-Limit: 60
+X-RateLimit-Remaining: 57</code></pre>
+<p><strong>Then:</strong> clear the sent counts. Staff see them the same day in the backoffice (Apps › Bridge Lab › Activities › Dropped cards).</p>
+
+<h2 id="step-hide">Step 21. Hide the app's activities</h2>
+<p><strong>The phone does:</strong> the user picks ⋯ › "Hide activities from Bridge Lab" and confirms. This is the same switch as in step 1, set to <code>DENIED</code>.</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>PUT $GATEWAY/api/v1/me/apps/bridge-lab/permissions/activity.post
+Authorization: Bearer &lt;user session token&gt;
+Content-Type: application/json
+
+{"state": "DENIED"}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+Content-Type: application/json
+X-RateLimit-Limit: 300
+X-RateLimit-Remaining: 298
+
+{
+  "capability": "activity.post",
+  "state": "DENIED",
+  "denialCount": 0,
+  "decidedAt": "2026-12-13T12:37:23.526972698Z"
+}</code></pre>
+<p><strong>Then:</strong> delete the app's cards, answered list and queued answers at once; call the sources at once (step 22); show "Activities from Bridge Lab hidden" with Undo (which sends <code>GRANTED</code>).</p>
+
+<h2 id="step-removed">Step 22. Sources after hiding: the app is removed</h2>
+<p><strong>The phone does:</strong> calls the sources at once, ignoring the 30-second rule.</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-13.</em></p>
+<h4>Request</h4><pre><code>GET $GATEWAY/api/v1/activity-sources
+Authorization: Bearer &lt;user session token&gt;</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+Content-Type: application/json
+X-RateLimit-Limit: 120
+X-RateLimit-Remaining: 117
+Cache-Control: private, no-cache
+ETag: "src-6241b35a58112af61a80"
+
+{
+  "killAll": false,
+  "sources": [],
+  "removed": ["24daadb5-f356-416d-8b91-43f5e6be386b", "b120d1a9-8eca-42a8-9386-49d6a8eed58a"]
+}</code></pre>
+<p><strong>Then:</strong> the list changed (new ETag <code>"src-6241b35a58112af61a80"</code>). Bridge Lab is no longer in <code>sources</code> and is in <code>removed</code>: delete anything left for it and stop fetching its feed. The tab shows "Nothing here yet" if no other source has cards.</p>
+
+<div class="pager"><a class="prev" href="index.html"><small>Previous</small>Overview and contents</a><a class="next" href="sources.html"><small>Next</small>Sources and tickets</a></div>
+<p class="footer">Adera guides &middot; activities in the super app &middot; written 2026-12-13 against the implemented backend; examples are protocol examples, not captures</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
