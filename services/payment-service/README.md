@@ -84,6 +84,6 @@ events `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_int
 
 ```bash
 JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./mvnw verify   # unit + integration tests (Testcontainers Postgres; Stripe mocked or fake)
-docker compose up -d --build payment-service           # from the repo root; host port 127.0.0.1:8088
+docker compose up -d --build payment-service           # from the repo root; host port 127.0.0.1:8089
 python3 -I tests/e2e/payments.py                       # end to end through the gateway
 ```

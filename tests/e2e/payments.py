@@ -15,7 +15,7 @@ payment method pm_card_visa, using the TEST secret key from STRIPE_SECRET_KEY or
 a live key is refused). In TEST mode the Stripe Connect onboarding cannot be completed by a script, so the USD withdrawal is skipped.
 
 Needs DEV mode and PARTNER_ALLOW_PRIVATE_CALLBACKS=true (the callback receiver is on this machine).
-Run from the repo root:  python3 -I tests/e2e/payments.py        (ADERA_PAYMENT_URL overrides http://127.0.0.1:8088)"""
+Run from the repo root:  python3 -I tests/e2e/payments.py        (ADERA_PAYMENT_URL overrides http://127.0.0.1:8089)"""
 import base64, hashlib, json, os, re, struct, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request, uuid, zlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import staff, tempstaff, userauth
 
 G = staff.G; K = staff.K
-P = os.environ.get("ADERA_PAYMENT_URL", "http://127.0.0.1:8088")
+P = os.environ.get("ADERA_PAYMENT_URL", "http://127.0.0.1:8089")
 KRATOS_ADMIN = "http://127.0.0.1:4434"
 MAILPIT = "http://127.0.0.1:8025"
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))

@@ -322,7 +322,7 @@ services:
       PAYMENT_DEV_ENDPOINTS: ${PAYMENT_DEV_ENDPOINTS:-${NOTIFY_DEV_ENDPOINTS:-true}}
       OTEL_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
     ports:
-      - "127.0.0.1:8088:8080"   # dev only (8085 is notification-service); everything else goes through the gateway
+      - "127.0.0.1:8089:8080"   # dev only (8085 is notification-service, 8088 is taken on the staging server); everything else goes through the gateway
 
   # Partner portal (React, ours): static files in nginx, no published port; the gateway serves it at
   # http://127.0.0.1:9080/partners/ (same origin as /partner/api/v1, so no CORS).
