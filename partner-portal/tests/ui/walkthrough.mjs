@@ -47,6 +47,21 @@ async function emailedCode() {
   throw new Error("no emailed code");
 }
 
+/** Clicks a sign-in button; when the gateway's 10-per-minute login limit answers, waits a minute and clicks again. */
+async function submitWithRetry(page, buttonName) {
+  for (let i = 0; i < 4; i++) {
+    await page.getByRole("button", { name: buttonName }).click();
+    const limited = page.getByText("Too many sign-in attempts");
+    const outcome = await Promise.race([
+      limited.waitFor({ timeout: 8000 }).then(() => "limited"),
+      page.getByRole("button", { name: buttonName }).waitFor({ state: "detached", timeout: 8000 }).then(() => "moved"),
+    ]).catch(() => "unknown");
+    if (outcome !== "limited") return;
+    console.log("      (gateway login limit: waiting 65 s)");
+    await sleep(65000);
+  }
+}
+
 const results = [];
 let shot = 0;
 async function step(page, name, fn, screenshot = true) {
@@ -72,6 +87,7 @@ const tab = (page, name) => page.getByRole("tab", { name, exact: true }).click()
 const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 const page = await context.newPage();
+page.setDefaultTimeout(15000);
 const consoleErrors = [];
 page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
 page.on("pageerror", (e) => consoleErrors.push(String(e)));
@@ -87,13 +103,13 @@ await step(page, "open the portal, redirected to sign-in", async () => {
 await step(page, "email step, code sent, dev inbox hint", async () => {
   await fetch(DEV, { method: "DELETE" });
   await page.getByLabel("Work email").fill(EMAIL);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await submitWithRetry(page, "Send me a code");
   await page.getByText("we emailed a 6-digit code").waitFor();
 });
 
 await step(page, "emailed code, then authenticator (QR enrolment the first time)", async () => {
   await page.getByLabel("6-digit code").fill(await emailedCode());
-  await page.getByRole("button", { name: "Continue" }).click();
+  await submitWithRetry(page, "Continue");
   const enrol = page.getByText("First time here");
   const totpStep = page.getByText("Enter the 6-digit code from your authenticator app");
   await Promise.race([enrol.waitFor({ timeout: 20000 }), totpStep.waitFor({ timeout: 20000 })]);
@@ -110,23 +126,29 @@ await step(page, "emailed code, then authenticator (QR enrolment the first time)
     await Promise.race([again.waitFor({ timeout: 20000 }), home.waitFor({ timeout: 20000 })]);
     if (await again.isVisible()) {
       await again.fill(await freshTotp(secret));
-      await page.getByRole("button", { name: "Sign in" }).click();
+      await submitWithRetry(page, "Sign in");
     }
   } else {
     if (!existsSync(stateFile)) throw new Error(`no stored authenticator secret for ${EMAIL} (${stateFile})`);
     const secret = JSON.parse(readFileSync(stateFile, "utf8")).secret;
     await page.getByLabel("Authenticator code").fill(await freshTotp(secret));
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await submitWithRetry(page, "Sign in");
   }
   await page.getByText("Your mini apps").waitFor({ timeout: 20000 });
 });
+
+if (!results.every((r) => r.ok)) {
+  console.log("sign-in failed: the other steps are skipped");
+  await browser.close();
+  process.exit(1);
+}
 
 await step(page, "home: company, KYC with what is missing, apps with role, money, open requests", async () => {
   await page.getByText("KYC:").waitFor();
   await page.getByText(/Still needed: Trade licence/).waitFor();
   await page.getByText("Portal Test").first().waitFor();
   await page.getByText("Your role:").first().waitFor();
-  await page.getByText("Open requests").waitFor();
+  await page.locator(".ant-card-head-title", { hasText: "Open requests" }).waitFor();
   await page.locator(".ant-card-head-title", { hasText: "Money" }).waitFor();
   const stored = await page.evaluate(() => ({ session: sessionStorage.getItem("adera.partners.session") !== null, local: localStorage.length }));
   if (!stored.session || stored.local !== 0) throw new Error(`token must be in sessionStorage only: ${JSON.stringify(stored)}`);
@@ -192,7 +214,7 @@ await step(page, "request detail: message thread, then cancel", async () => {
 await step(page, "new request: IP list checked before sending", async () => {
   await menu(page, "Requests");
   await page.getByRole("button", { name: "New request" }).click();
-  await page.getByLabel("Type").click();
+  await page.getByLabel("Type").first().click();
   await page.locator(".ant-select-item-option", { hasText: "Server IPs" }).click();
   await page.getByLabel("Allowed IPs (one per line)").fill("203.0.113.10\nnot-an-ip");
   await page.getByRole("button", { name: "Send request" }).click();
@@ -247,9 +269,9 @@ await step(page, "team: add a member with a role per app", async () => {
   const modal = page.locator(".ant-modal");
   await modal.getByLabel("Name").fill("Temp Member");
   await modal.getByLabel("Email").fill(memberEmail);
-  await modal.getByLabel("Mini app").click();
+  await modal.getByLabel("Mini app").first().click();
   await page.locator(".ant-select-item-option", { hasText: "Portal Test" }).click();
-  await modal.getByLabel("Role").click();
+  await modal.getByLabel("Role").first().click();
   await page.locator(".ant-select-item-option", { hasText: "Finance" }).click();
   await modal.getByText("Handles money: sees balances").waitFor();
   await modal.getByRole("button", { name: "Save" }).click();
@@ -261,7 +283,7 @@ await step(page, "team: edit access, resend invite, remove", async () => {
   const row = page.locator("tr", { hasText: memberEmail });
   await row.getByRole("button", { name: "Edit access" }).click();
   const modal = page.locator(".ant-modal");
-  await modal.getByLabel("Role").click();
+  await modal.getByLabel("Role").first().click();
   await page.locator(".ant-select-item-option", { hasText: "Viewer" }).click();
   await modal.getByRole("button", { name: "Save" }).click();
   await page.getByText("Access updated").waitFor();
@@ -288,7 +310,7 @@ await step(page, "KYC: upload the requested document (PDF)", async () => {
   const modal = page.locator(".ant-modal");
   const pdf = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
   await modal.locator('input[type="file"]').setInputFiles({ name: "licence.pdf", mimeType: "application/pdf", buffer: pdf });
-  await modal.getByRole("button", { name: "Upload" }).click();
+  await modal.locator(".ant-modal-footer .ant-btn-primary").click();
   await page.getByText("Uploaded. Adera will review it.").waitFor({ timeout: 15000 });
   await page.locator(".ant-table").getByText(/^(Uploaded|Waiting for review)$/).first().waitFor();
 });
