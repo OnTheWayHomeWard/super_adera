@@ -41,7 +41,7 @@ services:
       - path: ./deploy/staging/payment-secrets.env
         required: false
     environment:
-      PAYMENT_PORTAL_URL: http://${STAGING_PUBLIC_IP:-157.245.133.250}:9080/partners
+      PAYMENT_PORTAL_URL: https://api.157-245-133-250.sslip.io/partners
   partner-portal:
     image: ghcr.io/onthewayhomeward/adera-partner-portal:${ADERA_IMAGE_TAG:-staging}
     environment:
