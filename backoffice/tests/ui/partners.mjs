@@ -128,8 +128,9 @@ if (writer) {
   await step(page, "set KYC with a note", async () => {
     await page.getByRole("button", { name: "Set KYC status" }).click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByRole("combobox", { name: "KYC status" }).click();
-    await page.locator(".ant-select-item-option", { hasText: "REJECTED" }).click();
+    // open the select like a person does (on its visible box), then pick the option from the open dropdown
+    await dialog.locator(".ant-select-selector").first().click();
+    await page.locator(".ant-select-dropdown:visible .ant-select-item-option[title='REJECTED']").click();
     if (!(await dialog.getByRole("button", { name: "Save KYC status" }).isDisabled())) throw new Error("REJECTED allowed without a note");
     await dialog.getByLabel("KYC note").fill("ui test: licence missing");
     await dialog.getByRole("button", { name: "Save KYC status" }).click();
