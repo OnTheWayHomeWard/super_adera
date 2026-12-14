@@ -22,6 +22,8 @@ echo "at $(git log --oneline -1)"
 for _ in $(seq 1 30); do "${COMPOSE[@]}" exec -T postgres pg_isready -q -U "${POSTGRES_USER:-adera_admin}" && break; sleep 2; done
 "${COMPOSE[@]}" exec -T postgres bash /docker-entrypoint-initdb.d/init-databases.sh
 "${COMPOSE[@]}" up -d --remove-orphans
+# Caddy keeps running across deploys, so load a changed Caddyfile explicitly (no restart, no downtime).
+"${COMPOSE[@]}" exec -T caddy caddy reload --config /etc/caddy/Caddyfile || echo "caddy reload failed (check the Caddyfile)"
 # APISIX caches the containers' addresses; recreated services get new ones.
 "${COMPOSE[@]}" restart apisix
 

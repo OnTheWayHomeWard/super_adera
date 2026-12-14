@@ -42,6 +42,8 @@ services:
         required: false
     environment:
       PAYMENT_PORTAL_URL: https://api.157-245-133-250.sslip.io/partners
+      # never the fake-Stripe test endpoints on a shared server (the base file turns them on with NOTIFY_DEV_ENDPOINTS)
+      PAYMENT_DEV_ENDPOINTS: "false"
   partner-portal:
     image: ghcr.io/onthewayhomeward/adera-partner-portal:${ADERA_IMAGE_TAG:-staging}
     environment:
