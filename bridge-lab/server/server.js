@@ -12,6 +12,7 @@ const { createPartner, mask } = require("./partner");
 const { ActivityStore } = require("./activity-store");
 const { createActivities } = require("./activities");
 const { createActivityAdmin } = require("./activity-admin");
+const { createPayments } = require("./payments");
 
 // ------------------------------------------------------------------------------------------------ configuration
 const ROOT = path.resolve(__dirname, "..");
@@ -258,6 +259,8 @@ async function receiveCallback(req, res, url) {
 }
 
 // ------------------------------------------------------------------------------------------------ API
+const payments = createPayments({ partnerCall: (...a) => partnerCall(...a), aliasFor: (...a) => aliasFor(...a), send, readJson });
+
 async function api(req, res, url) {
   const p = url.pathname;
   const s = session(req, url);
@@ -299,6 +302,7 @@ async function api(req, res, url) {
     return send(res, 200, { probes: out });
   }
   if (await activityAdmin.route(req, res, url, s)) return;
+  if (await payments.route(req, res, url, s)) return; // the Payments tests (server/payments.js)
 
   if (p === "/api/banners" && req.method === "GET") return send(res, 200, await bannerList(s, url));
 

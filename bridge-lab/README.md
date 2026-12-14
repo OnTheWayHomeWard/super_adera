@@ -27,10 +27,11 @@ rule-breaking cards to test the super app's Activity tab by hand.
 6. [Reading results and logs](#reading-results-and-logs)
 7. [Automated checks](#automated-checks)
 8. [Activities](#activities)
-9. [Staging (157.245.133.250)](#staging-157245133250)
-10. [Configuration](#configuration)
-11. [Design](#design)
-12. [The full test list](#the-full-test-list)
+9. [Payments](#payments)
+10. [Staging (157.245.133.250)](#staging-157245133250)
+11. [Configuration](#configuration)
+12. [Design](#design)
+13. [The full test list](#the-full-test-list)
 
 ## What is inside
 
@@ -250,6 +251,25 @@ requests to `localhost` / `127.0.0.1` that did not come through a proxy are allo
 `adb reverse`). `GET /api/activities/mine` (this session's own calls and answers) and `POST /api/activities/selftest`
 (bad tickets against the own feed) need no token.
 
+## Payments
+
+Bridge Lab's backend asks the signed-in user to pay, exactly like a mini app backend: `POST /v1/payments` signed with its
+partner key (ADERA-SIG-1), `userAlias` = the user from the launch token. It shows the **paymentId**; the super app opens that
+payment (`GET /api/v1/payments/{id}`, `POST .../checkout {method: "card"}` -> Stripe payment sheet with the `clientSecret`,
+`POST .../confirm` when the sheet closes). The result is read with signed `GET /v1/payments/{id}`, and the `payment.succeeded` /
+`payment.failed` callbacks arrive at the normal callback receiver (`/adera/events`, Backend log). Card data never touches Bridge Lab.
+
+Setup (once, in the backoffice, as staff): Bridge Lab app -> Permissions: grant **pay.request**; Payment settings:
+allowed currencies **USD only**, maximum **50000** (500.00 USD), no minimum. PY04 and PY05 rely on exactly these settings.
+The server runs Stripe in **TEST mode** (`STRIPE_SECRET_KEY=sk_test_...` for payment-service): only Stripe test cards work, nothing
+is charged. With no key payment-service uses its fake provider, which the phone cannot drive; use TEST mode for these tests.
+
+Files: `server/payments.js` (backend: `POST /api/payments {mode: normal | wrong-currency | over-max}`, `GET /api/payments`,
+`GET /api/payments/{id}`), `public/js/payments-tests.js` (the PY tests, added to the list after `tests.js`).
+
+Test cards (Stripe test mode): `4242 4242 4242 4242` succeeds, `4000 0000 0000 0002` is declined, `4000 0025 0000 3155` asks for
+3-D Secure; any future expiry, any CVC, any postcode. Apple Pay and Google Pay use the same PaymentIntent (no server change).
+
 ## Staging (157.245.133.250)
 
 The server side (TLS proxy, image build, the staging compose entry) is done outside this folder. What Bridge Lab needs:
@@ -346,7 +366,7 @@ Callbacks carry no shared secret: they are verified with Adera's public key from
 
 ## The full test list
 
-145 tests in 14 groups. "Human" = a person must act in the super app or the backoffice; "auto" = Bridge Lab
+151 tests in 15 groups. "Human" = a person must act in the super app or the backoffice; "auto" = Bridge Lab
 checks it; "not specified" = the docs imply super-app behaviour that has no contract yet: the test records what
 happens and says what the super app should do.
 
@@ -560,3 +580,15 @@ your feed and answers. Spec: `docs/src/17-activities.html`.
 | AC27 | An answer that fails is retried with the same answerId | human + auto |
 | AC28 | The partner refuses an answer (409, 410, 422) | human + auto |
 | AC29 | Report a card | human (staff) |
+
+### Payments (6)
+The super app opens a payment Bridge Lab's backend created and pays in the Stripe sheet (see [Payments](#payments)).
+
+| Id | Test | Kind |
+|---|---|---|
+| PY01 | Card payment succeeds (4242 4242 4242 4242): shown with app, description, amount; SUCCEEDED | human + auto |
+| PY02 | A declined card (4000 0000 0000 0002): decline shown, FAILED, payment.failed callback | human + auto |
+| PY03 | 3-D Secure (4000 0025 0000 3155): bank screen in the app, then SUCCEEDED | human + auto |
+| PY04 | A currency the app may not take (ETB) is refused: 400 currency_not_allowed | auto |
+| PY05 | More than the app's maximum (500.01 USD) is refused: 400 amount_above_maximum | auto |
+| PY06 | The app's backend receives a signed payment.succeeded (all fields, Idempotency-Key) | auto |
