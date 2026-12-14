@@ -22,8 +22,11 @@ echo "at $(git log --oneline -1)"
 for _ in $(seq 1 30); do "${COMPOSE[@]}" exec -T postgres pg_isready -q -U "${POSTGRES_USER:-adera_admin}" && break; sleep 2; done
 "${COMPOSE[@]}" exec -T postgres bash /docker-entrypoint-initdb.d/init-databases.sh
 "${COMPOSE[@]}" up -d --remove-orphans
-# Caddy keeps running across deploys, so load a changed Caddyfile explicitly (no restart, no downtime).
-"${COMPOSE[@]}" exec -T caddy caddy reload --config /etc/caddy/Caddyfile || echo "caddy reload failed (check the Caddyfile)"
+# Caddy keeps running across deploys and mounts the Caddyfile as a single file: a git pull replaces the file, so the
+# container keeps seeing the old one. Restart Caddy (a few seconds) only when the Caddyfile really changed.
+if [ "$(sha256sum < deploy/staging/Caddyfile)" != "$("${COMPOSE[@]}" exec -T caddy cat /etc/caddy/Caddyfile 2>/dev/null | sha256sum)" ]; then
+  echo "Caddyfile changed: restarting caddy"; "${COMPOSE[@]}" restart caddy
+fi
 # APISIX caches the containers' addresses; recreated services get new ones.
 "${COMPOSE[@]}" restart apisix
 
