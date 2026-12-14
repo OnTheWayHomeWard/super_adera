@@ -14,3 +14,9 @@ bridge-lab-alt.157-245-133-250.sslip.io {
 bridge-lab-foreign.157-245-133-250.sslip.io {
 	reverse_proxy bridge-lab:8095
 }
+
+# The API gateway over HTTPS: Stripe sends webhooks only to https addresses (POST /webhooks/stripe), and the partner
+# portal's Stripe onboarding return links use it too. Everything else keeps working on http://157.245.133.250:9080.
+api.157-245-133-250.sslip.io {
+	reverse_proxy apisix:9080
+}
