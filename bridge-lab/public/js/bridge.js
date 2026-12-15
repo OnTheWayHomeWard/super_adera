@@ -9,7 +9,9 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  const METHODS = ["requestPermission", "getPermission", "openPermissionSettings", "getLocation"];
+  const METHODS = ["requestPermission", "getPermission", "openPermissionSettings", "getLocation", "requestPayment"];
+  // adera.requestPayment(paymentId) resolves with {status, paymentId}; status is what the user saw when the sheet closed
+  const PAYMENT_STATES = ["succeeded", "failed", "cancelled", "pending"];
   const REQUEST_STATES = ["granted", "denied", "blocked", "not_available"];
   const GET_STATES = ["granted", "denied", "blocked", "not_asked", "not_available"];
   const LOCATION_STATES = ["granted", "denied", "blocked", "not_asked", "not_available"];
@@ -62,6 +64,12 @@
       else for (const [k, s] of Object.entries(result.permissions)) {
         if (!CAPABILITY.test(k)) v.push("key " + JSON.stringify(k) + " is not a capability");
         if (!GET_STATES.includes(s)) v.push(k + ": state " + JSON.stringify(s) + " unknown");
+      }
+    } else if (method === "requestPayment") {
+      if (!isObj(result)) v.push('must be {"status": ..., "paymentId": ...}');
+      else {
+        if (!PAYMENT_STATES.includes(result.status)) v.push("status " + JSON.stringify(result.status) + " is not one of " + PAYMENT_STATES.join(", "));
+        if (typeof result.paymentId !== "string" || !result.paymentId) v.push("paymentId must be the id of the payment that was opened");
       }
     } else if (method === "getLocation") {
       if (!isObj(result)) v.push('must be {"state": ...}');
@@ -323,5 +331,5 @@
     };
   }
 
-  return { createMonitor, validateRequest, validateAnswer, validateResult, normaliseError, METHODS, REQUEST_STATES, GET_STATES, ERROR_CODES, CAPABILITY };
+  return { createMonitor, validateRequest, validateAnswer, validateResult, normaliseError, METHODS, REQUEST_STATES, GET_STATES, ERROR_CODES, CAPABILITY, PAYMENT_STATES };
 });

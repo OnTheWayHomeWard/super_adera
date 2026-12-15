@@ -16,9 +16,10 @@
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const GROUP = "Payments";
     const SHEET = 300000; // a human pays: five minutes
-    const SPEC = { create: "partner-api/signing.html#canonical", callbacks: "partner-api/statuses-and-callbacks.html#callbacks" };
-    const MUST_OPEN = "Open a payment by its paymentId: GET /api/v1/payments/{id} (show app, description, amount), POST .../checkout {method: \"card\"} " +
-      "-> present the Stripe payment sheet with clientSecret (publishableKey from the answer or the app's own), then POST .../confirm when the sheet closes.";
+    const SPEC = { create: "partner-payments/request.html#create", callbacks: "partner-payments/callbacks.html#events", open: "super-app-payments/bridge.html#request-payment",
+      sheet: "super-app-payments/card.html#flow" };
+    const MUST_OPEN = "Add adera.requestPayment(paymentId) to the bridge: GET /api/v1/payments/{id} (show app, description, amount), POST .../checkout {method: \"card\"} " +
+      "-> your payment screen with Stripe's CardField (flutter_stripe) and confirmPayment(clientSecret), then POST .../confirm; resolve with {status, paymentId}.";
 
     // the backend creates a payment; ctx.payment keeps it for the next steps
     const create = (mode, expect, check) => A("Bridge Lab's backend: POST /v1/payments" + (mode === "normal" ? "" : " (" + mode + ")"), expect, async (lab, ctx) => {
@@ -32,7 +33,20 @@
       ctx.mark = await lab.callbackSeq();
       return lab.V.pass({ paymentId: d.body.paymentId, amount: d.body.amount, currency: d.body.currency, expiresAt: d.body.expiresAt, signature: act.responseSignature }, expect);
     });
-    const show = H("Open this payment in the super app now (the **paymentId** shown in the step above; the super app's payment test entry, or however the team exposes it).");
+    // the page asks the super app to open the payment; the Promise resolves when the payment screen closes
+    const open = (wanted, card) => A('adera.requestPayment(paymentId): pay with card ' + card, wanted.map((w) => '{status: "' + w + '"}').join(" or "), async (lab, ctx) => {
+      if (!ctx.payment) return lab.V.fail("no payment", wanted.join(" or "), "Run the first step first.");
+      const o = await lab.call("requestPayment", [ctx.payment.paymentId], SHEET);
+      const g = lab.gate(o, lab.monitor);
+      if (g) return g;
+      if (o.kind !== "resolved") return lab.V.fail(lab.show(o), wanted.join(" or "));
+      const v = o.value || {};
+      const problems = [];
+      if (!["succeeded", "failed", "cancelled", "pending"].includes(v.status)) problems.push("status must be succeeded, failed, cancelled or pending");
+      if (v.paymentId !== ctx.payment.paymentId) problems.push("paymentId must be the opened payment's id");
+      if (problems.length) return lab.V.fail(v, wanted.join(" or "), problems.join("; "));
+      return wanted.includes(v.status) ? lab.V.pass(v, wanted.join(" or ")) : lab.V.fail(v, wanted.join(" or "));
+    }, { timeout: SHEET, mark: true, hint: "The super app opens its payment screen now. Pay with card " + card + " (any future expiry, any CVC and postcode)." });
     const status = (want, timeout) => A("Bridge Lab's backend: GET /v1/payments/{id} until it is " + want, want, async (lab, ctx) => {
       if (!ctx.payment) return lab.V.fail("no payment", want, "Run the first step first.");
       const end = Date.now() + (timeout || SHEET);
@@ -67,23 +81,22 @@
     const tests = [
       ["PY01", "Card payment succeeds (4242 4242 4242 4242)", {
         goal: "The super app shows the payment (app, description, amount), runs the Stripe payment sheet and the card is charged; Adera reads the result from Stripe and the app's backend sees SUCCEEDED.",
-        pre: ["Opened from the super app (verified launch token).", "Stripe TEST mode on the server: no real money moves."], spec: SPEC.create, mustDo: MUST_OPEN,
-        steps: [create("normal", "201 CREATED with a paymentId"), show,
-          Q("Does the super app show **Bridge Lab**, **Bridge Lab test payment** and **15.00 USD** before asking for a card?"),
-          H("Pay with card **4242 4242 4242 4242**, any future expiry, any CVC and postcode."), status("SUCCEEDED"),
+        pre: ["Opened from the super app (verified launch token).", "Stripe TEST mode on the server: no real money moves."], spec: SPEC.open, mustDo: MUST_OPEN,
+        steps: [create("normal", "201 CREATED with a paymentId"), open(["succeeded"], "4242 4242 4242 4242"),
+          Q("Did the payment screen show **Bridge Lab**, **Bridge Lab test payment** and **15.00 USD** above the card boxes?"), status("SUCCEEDED"),
           Q("Did the super app say the payment succeeded and close the sheet?")],
       }],
       ["PY02", "A declined card (4000 0000 0000 0002)", {
         goal: "The sheet shows Stripe's decline; when it closes the super app calls confirm and the payment ends FAILED (the app gets payment.failed).",
         pre: ["Opened from the super app."], spec: SPEC.create, mustDo: MUST_OPEN + " Call confirm also when the sheet closes after a failure or a cancel.",
-        steps: [create("normal", "201 CREATED"), show, H("Pay with card **4000 0000 0000 0002**, then close the sheet."),
+        steps: [create("normal", "201 CREATED"), open(["failed", "cancelled"], "4000 0000 0000 0002 (then close the screen)"),
           Q("Did the super app show that the card was declined (in plain words, no code)?"), status("FAILED"), callback("payment.failed", "FAILED")],
       }],
       ["PY03", "3-D Secure (4000 0025 0000 3155)", {
         goal: "A card that needs authentication: the sheet shows the bank's 3-D Secure screen; after **Complete** the payment succeeds.",
-        pre: ["Opened from the super app."], spec: SPEC.create, mustDo: MUST_OPEN + " Let the Stripe sheet handle next actions (3-D Secure) before calling confirm.",
-        steps: [create("normal", "201 CREATED"), show, H("Pay with card **4000 0025 0000 3155**."),
-          Q("Did a 3-D Secure (test bank) screen appear inside the app?"), H("Tap **Complete** on that screen."), status("SUCCEEDED")],
+        pre: ["Opened from the super app."], spec: SPEC.create, mustDo: MUST_OPEN + " Let the Stripe SDK handle 3-D Secure (confirmPayment does it) before calling confirm.",
+        steps: [create("normal", "201 CREATED"), open(["succeeded"], "4000 0025 0000 3155 (tap Complete on the 3-D Secure screen)"),
+          Q("Did a 3-D Secure (test bank) screen appear inside the app before the payment finished?"), status("SUCCEEDED")],
       }],
       ["PY04", "A currency the app may not take is refused", {
         goal: "Bridge Lab may take USD only (its payment settings): asking for ETB is refused by Adera before any user sees it.",
