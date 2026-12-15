@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Checklist | Payments in the super app</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Payments in the super app</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="bridge.html">The bridge method</a></li><li><a href="endpoints.html">The three Adera calls</a></li><li><a href="card.html">The payment screen and card payments</a></li><li><a href="wallets.html">Apple Pay and Google Pay</a></li><li><a href="testing.html">Testing</a></li><li><a href="errors.html">Errors</a></li><li><a href="checklist.html" class="current">Checklist</a></li></ul>
+</nav>
+<main>
+<h1>Checklist</h1>
+<p class="lead">Every requirement of this specification, and the Bridge Lab test that checks it (group "Payments", PY01 to PY06).</p>
+
+<h2 id="checklist">Checklist</h2>
+<div class="table-wrap"><table><thead><tr><th>Requirement</th><th>Spec</th><th>Bridge Lab test</th></tr></thead><tbody>
+<tr><td><code>adera.requestPayment(paymentId)</code> in the bridge; result <code>{status, paymentId}</code></td><td><a href="bridge.html#request-payment">Bridge method</a></td><td>PY01, PY02, PY03 (and the bridge monitor)</td></tr>
+<tr><td>Details call; screen shows app, description, amount</td><td><a href="endpoints.html#step-details">Details</a>, <a href="card.html#flow">Screen</a></td><td>PY01</td></tr>
+<tr><td>Checkout with <code>{"method": "card"}</code>; publishable key from the answer</td><td><a href="endpoints.html#step-checkout">Checkout</a></td><td>PY01</td></tr>
+<tr><td><code>CardField</code> and <code>confirmPayment</code> with the client secret</td><td><a href="card.html#code">Code</a></td><td>PY01</td></tr>
+<tr><td>Confirm when the screen closes; resolve from its answer</td><td><a href="endpoints.html#step-confirm">Confirm</a>, <a href="bridge.html#resolve">Resolve</a></td><td>PY01, PY02</td></tr>
+<tr><td>A decline is shown in plain words; another card can be tried; closing ends in <code>FAILED</code></td><td><a href="card.html#declines">Declines</a></td><td>PY02</td></tr>
+<tr><td>3-D Secure shown by the SDK inside the app</td><td><a href="card.html#three-ds">3-D Secure</a></td><td>PY03</td></tr>
+<tr><td>(Adera refuses a currency the app may not take)</td><td>-</td><td>PY04</td></tr>
+<tr><td>(Adera refuses more than the app's maximum)</td><td>-</td><td>PY05</td></tr>
+<tr><td>(The mini app's backend gets the signed callback)</td><td>-</td><td>PY06</td></tr>
+</tbody></table></div>
+
+<h2 id="by-hand">Check by hand</h2>
+<ul>
+<li><code>busy</code> when a second <code>requestPayment</code> comes while the screen is open.</li>
+<li>Close without paying resolves <code>cancelled</code>; the payment stays <code>CREATED</code> until it expires.</li>
+<li>Opening an already paid payment resolves <code>succeeded</code> at once, without card fields.</li>
+<li>Apple Pay and Google Pay: button only when supported; same result handling (<a href="wallets.html#code">wallets</a>).</li>
+<li>Nothing about the card or the client secret appears in logs or crash reports.</li>
+</ul>
+
+<div class="pager"><a class="prev" href="errors.html"><small>Previous</small>Errors</a></div>
+<p class="footer">Adera guides &middot; payments in the super app &middot; written 2026-12-15 against payment-service and Bridge Lab; examples marked as captured come from the staging server on 2026-12-15</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

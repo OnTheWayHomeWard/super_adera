@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The three Adera calls | Payments in the super app</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Payments in the super app</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="bridge.html">The bridge method</a></li><li><a href="endpoints.html" class="current">The three Adera calls</a></li><li><a href="card.html">The payment screen and card payments</a></li><li><a href="wallets.html">Apple Pay and Google Pay</a></li><li><a href="testing.html">Testing</a></li><li><a href="errors.html">Errors</a></li><li><a href="checklist.html">Checklist</a></li></ul>
+</nav>
+<main>
+<h1>The three Adera calls</h1>
+<p class="lead">Details, checkout and confirm: the real requests and answers from the staging server, and what the super app does with each.</p>
+
+<h2 id="overview">Overview</h2>
+<p>All three are served by payment-service through the gateway (route <code>user-payments</code>, 120 calls a minute per client address) with the user's session. A payment exists only for the user the mini app named: for anyone else every call answers <code>404</code>, as if it did not exist. The examples below follow one real payment of 25.00 USD from Bridge Lab, paid with Stripe's test card 4242 4242 4242 4242, plus one declined payment.</p>
+
+<h2 id="step-details">Step 1. Details: what to show</h2>
+<details class="endpoint" id="ep-details" open><summary><span class="method m-get">GET</span><span class="path">/api/v1/payments/{paymentId}</span><span class="sum">The payment, as the user sees it</span></summary><div class="body">
+<dl class="meta"><dt>Auth</dt><dd><code>Authorization: Bearer $TOKEN</code></dd><dt>When</dt><dd>Right after <code>adera.requestPayment</code>, before showing the screen; again after confirm if you need the final view</dd></dl>
+<p><em>Real request and answer captured on the staging server on 2026-12-15.</em></p>
+<h4>Request</h4><pre><code>GET $GATEWAY/api/v1/payments/93b15262-d9c3-4af9-95cc-4bb6bd6ccd01
+Authorization: Bearer &lt;user session token&gt;</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+
+{
+  "paymentId": "93b15262-d9c3-4af9-95cc-4bb6bd6ccd01",
+  "app": {
+    "id": "b120d1a9-8eca-42a8-9386-49d6a8eed58a",
+    "name": "Bridge Lab",
+    "names": {"am": "ብሪጅ ላብ", "en": "Bridge Lab"},
+    "logoUrl": "http://157.245.133.250:9000/adera-media/apps/b120d1a9-8eca-42a8-9386-49d6a8eed58a/logo/9859c7bf-ae63-42c5-b2de-c0bdfa81fa47.png?…(signed link, valid 1 hour)"
+  },
+  "orderRef": "lab-mxopawv9-104f",
+  "description": {"am": "የብሪጅ ላብ ሙከራ ክፍያ", "en": "Bridge Lab test payment"},
+  "amount": 2500,
+  "currency": "USD",
+  "status": "CREATED",
+  "expiresAt": "2026-12-15T13:21:55.192682Z",
+  "failureCode": null,
+  "cardBrand": null,
+  "cardLast4": null,
+  "methods": [{"key": "card", "label": "Card"}]
+}</code></pre>
+<h4>Fields</h4>
+<div class="table-wrap"><table><thead><tr><th>Field</th><th>Use</th></tr></thead><tbody>
+<tr><td><code>app.name</code>, <code>app.names</code>, <code>app.logoUrl</code></td><td>Who is asking for money. <code>names</code> is per language (show the user's, else <code>en</code>); <code>name</code> is the display name. The logo link is signed and expires after an hour: load it now, do not store it.</td></tr>
+<tr><td><code>description</code></td><td>What the user pays for, per language (<code>en</code> always there). May be <code>null</code>: then show <code>orderRef</code> as "Order lab-mxopawv9-104f".</td></tr>
+<tr><td><code>amount</code>, <code>currency</code></td><td>Minor units: <code>2500</code> <code>USD</code> = 25.00 USD. Show it big; it is exactly what the card is charged.</td></tr>
+<tr><td><code>status</code></td><td><code>CREATED</code> or <code>REQUIRES_ACTION</code>: payable. <code>PROCESSING</code>: wait. <code>SUCCEEDED</code>, <code>FAILED</code>, <code>EXPIRED</code>: final, do not show card fields.</td></tr>
+<tr><td><code>expiresAt</code></td><td>30 minutes after the mini app created it. After that checkout answers <code>409 payment_expired</code>.</td></tr>
+<tr><td><code>methods</code></td><td>How the user may pay: today <code>[{"key": "card", "label": "Card"}]</code>. Empty while card payments are switched off, or when the payment is not payable any more.</td></tr>
+<tr><td><code>failureCode</code>, <code>cardBrand</code>, <code>cardLast4</code></td><td>Filled after a try: for example <code>visa</code> <code>4242</code>.</td></tr>
+</tbody></table></div>
+</div></details>
+
+<h2 id="step-checkout">Step 2. Checkout: start a card payment</h2>
+<details class="endpoint" id="ep-checkout" open><summary><span class="method m-post">POST</span><span class="path">/api/v1/payments/{paymentId}/checkout</span><span class="sum">Create the Stripe PaymentIntent</span></summary><div class="body">
+<dl class="meta"><dt>Auth</dt><dd><code>Authorization: Bearer $TOKEN</code></dd><dt>Body</dt><dd><code>{"method": "card"}</code> (the only method; Apple Pay and Google Pay are card payments too)</dd><dt>When</dt><dd>When the screen opens (so the card fields are ready), or when the user taps Pay; calling it again answers the same intent</dd></dl>
+<p><em>Real request and answer captured on the staging server on 2026-12-15.</em></p>
+<h4>Request</h4><pre><code>POST $GATEWAY/api/v1/payments/93b15262-d9c3-4af9-95cc-4bb6bd6ccd01/checkout
+Authorization: Bearer &lt;user session token&gt;
+Content-Type: application/json
+
+{"method": "card"}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+
+{
+  "provider": "stripe",
+  "publishableKey": "",
+  "clientSecret": "pi_3UmvCxJpUjd6Xwq…(shortened)",
+  "paymentIntentId": "pi_3UmvCxJpUjd6XwqE0FiKbDOV",
+  "amount": 2500,
+  "currency": "USD"
+}</code></pre>
+<h4>Fields</h4>
+<div class="table-wrap"><table><thead><tr><th>Field</th><th>Use</th></tr></thead><tbody>
+<tr><td><code>provider</code></td><td>Always <code>stripe</code> today.</td></tr>
+<tr><td><code>publishableKey</code></td><td>Set <code>Stripe.publishableKey</code> to it before confirming. <strong>On staging it is <code>""</code> today</strong> (the test key has not been configured on the server yet); until it is, use the app build's own Stripe test key. Staging will return the key once configured; then always use the answer's key, so Adera can switch accounts without an app release.</td></tr>
+<tr><td><code>clientSecret</code></td><td>For <code>confirmPayment</code> / <code>confirmPlatformPayPaymentIntent</code>. It pays this one intent only. Keep it in memory, never log it.</td></tr>
+<tr><td><code>paymentIntentId</code></td><td>Stripe's id (<code>pi_...</code>), for support only.</td></tr>
+<tr><td><code>amount</code>, <code>currency</code></td><td>The same as the details; use them for Apple Pay / Google Pay sheets.</td></tr>
+</tbody></table></div>
+<h4>Errors</h4>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th><code>error</code></th><th>When</th><th>Do</th></tr></thead><tbody>
+<tr><td>409</td><td><code>payment_not_open</code> (with <code>status</code>)</td><td>Already paid, failed or expired.</td><td>Show the outcome; resolve <code>succeeded</code> or <code>failed</code>.</td></tr>
+<tr><td>409</td><td><code>payment_expired</code></td><td>Past <code>expiresAt</code>.</td><td>"This payment has expired. Please start again in the app." Resolve <code>failed</code>.</td></tr>
+<tr><td>403</td><td><code>provider_disabled</code></td><td>Card payments are switched off by staff.</td><td>"Payments are not available right now." Close, resolve <code>cancelled</code>.</td></tr>
+<tr><td>503</td><td><code>payments_disabled</code></td><td>All payments stopped (kill switch).</td><td>As above.</td></tr>
+<tr><td>503</td><td><code>provider_unavailable</code></td><td>Stripe did not answer.</td><td>"Try again" button; retry checkout.</td></tr>
+<tr><td>422</td><td><code>provider_refused</code> (with <code>providerCode</code>)</td><td>Stripe refused to create the intent.</td><td>"This payment cannot be made." Close, resolve <code>failed</code>.</td></tr>
+<tr><td>400</td><td><code>validation_failed</code></td><td>A method other than <code>card</code>.</td><td>A bug in the app.</td></tr>
+<tr><td>404</td><td><code>not_found</code></td><td>Not this user's payment.</td><td>Close; reject the bridge call with <code>invalid_params</code> if the screen was not shown yet.</td></tr>
+</tbody></table></div>
+</div></details>
+
+<h2 id="step-pay">Step 3. Pay with the Stripe SDK</h2>
+<p>The card goes from the phone to Stripe, never to Adera. See <a href="card.html#flow">the payment screen</a> for cards and <a href="wallets.html">Apple Pay and Google Pay</a>. Do <strong>not</strong> call confirm after a decline while the user may still try another card: confirm treats the screen as closed and a decline as final.</p>
+
+<h2 id="step-confirm">Step 4. Confirm: the screen closed</h2>
+<details class="endpoint" id="ep-confirm" open><summary><span class="method m-post">POST</span><span class="path">/api/v1/payments/{paymentId}/confirm</span><span class="sum">Adera re-reads Stripe and records the result</span></summary><div class="body">
+<dl class="meta"><dt>Auth</dt><dd><code>Authorization: Bearer $TOKEN</code></dd><dt>Body</dt><dd>none, or <code>{}</code></dd><dt>When</dt><dd>Every time the payment screen closes: after a success, after a final decline, after a cancel. Safe to call more than once.</dd></dl>
+<h4 id="ex-confirm-ok">A successful payment</h4>
+<p><em>Real request and answer captured on the staging server on 2026-12-15.</em></p>
+<h4>Request</h4><pre><code>POST $GATEWAY/api/v1/payments/93b15262-d9c3-4af9-95cc-4bb6bd6ccd01/confirm
+Authorization: Bearer &lt;user session token&gt;
+Content-Type: application/json
+
+{}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+
+{
+  "paymentId": "93b15262-d9c3-4af9-95cc-4bb6bd6ccd01",
+  "status": "SUCCEEDED",
+  "failureCode": null,
+  "failureMessage": null,
+  "cardBrand": "visa",
+  "cardLast4": "4242"
+}</code></pre>
+<h4 id="ex-confirm-declined">A declined card (test card 4000 0000 0000 0002)</h4>
+<p><em>Real request and answer captured on the staging server on 2026-12-15.</em></p>
+<h4>Request</h4><pre><code>POST $GATEWAY/api/v1/payments/5e02e61f-3d1f-4d4d-bbb9-b30f61dde604/confirm
+Authorization: Bearer &lt;user session token&gt;
+Content-Type: application/json
+
+{}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+
+{
+  "paymentId": "5e02e61f-3d1f-4d4d-bbb9-b30f61dde604",
+  "status": "FAILED",
+  "failureCode": "generic_decline",
+  "failureMessage": "Your card was declined.",
+  "cardBrand": "visa",
+  "cardLast4": "0002"
+}</code></pre>
+<h4>What to do with the answer</h4>
+<div class="table-wrap"><table><thead><tr><th><code>status</code></th><th>Show</th><th>Resolve the bridge call with</th></tr></thead><tbody>
+<tr><td><code>SUCCEEDED</code></td><td>"Paid 25.00 USD with Visa •••• 4242", then close.</td><td><code>succeeded</code></td></tr>
+<tr><td><code>FAILED</code></td><td>The decline in plain words (from the SDK's message, see <a href="errors.html#stripe">errors</a>). The payment is over; the mini app must create a new one to try again.</td><td><code>failed</code></td></tr>
+<tr><td><code>EXPIRED</code></td><td>"This payment has expired."</td><td><code>failed</code></td></tr>
+<tr><td><code>PROCESSING</code>, <code>REQUIRES_ACTION</code></td><td>"Your bank is still confirming the payment. The app will tell you when it is done."</td><td><code>pending</code></td></tr>
+<tr><td><code>CREATED</code></td><td>Nothing (the user closed without paying).</td><td><code>cancelled</code></td></tr>
+</tbody></table></div>
+<p>Errors: <code>503 provider_unavailable</code> or <code>502 provider_error</code> (Stripe could not be read): resolve <code>pending</code>; Adera's webhook and reconcile job finish the payment and the mini app gets the callback. <code>404 not_found</code>: not this user's payment.</p>
+<p><code>failureMessage</code> is Stripe's English text, for logs; show your own localised words.</p>
+</div></details>
+
+<h2 id="step-after">Step 5. The payment afterwards</h2>
+<p>A details call after the success shows the final state: <code>SUCCEEDED</code>, the card, and <code>methods</code> empty (nothing more to pay).</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-15.</em></p>
+<h4>Answer</h4><pre class="out"><code>HTTP 200 OK
+
+{
+  "paymentId": "93b15262-d9c3-4af9-95cc-4bb6bd6ccd01",
+  "app": {
+    "id": "b120d1a9-8eca-42a8-9386-49d6a8eed58a",
+    "name": "Bridge Lab",
+    "names": {"am": "ብሪጅ ላብ", "en": "Bridge Lab"},
+    "logoUrl": "http://157.245.133.250:9000/adera-media/apps/b120d1a9-8eca-42a8-9386-49d6a8eed58a/logo/9859c7bf-ae63-42c5-b2de-c0bdfa81fa47.png?…(signed link, valid 1 hour)"
+  },
+  "orderRef": "lab-mxopawv9-104f",
+  "description": {"am": "የብሪጅ ላብ ሙከራ ክፍያ", "en": "Bridge Lab test payment"},
+  "amount": 2500,
+  "currency": "USD",
+  "status": "SUCCEEDED",
+  "expiresAt": "2026-12-15T13:21:55.192682Z",
+  "failureCode": null,
+  "cardBrand": "visa",
+  "cardLast4": "4242",
+  "methods": []
+}</code></pre>
+<p>Meanwhile Adera has sent the mini app's backend a signed <code>payment.succeeded</code> with the fee and the net amount (see the partner guide). The super app does nothing with that.</p>
+
+<div class="pager"><a class="prev" href="bridge.html"><small>Previous</small>The bridge method</a><a class="next" href="card.html"><small>Next</small>The payment screen and card payments</a></div>
+<p class="footer">Adera guides &middot; payments in the super app &middot; written 2026-12-15 against payment-service and Bridge Lab; examples marked as captured come from the staging server on 2026-12-15</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

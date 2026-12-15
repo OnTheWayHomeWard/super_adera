@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overview and contents | Payments in the super app</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Payments in the super app</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html" class="current">Overview and contents</a></li><li><a href="bridge.html">The bridge method</a></li><li><a href="endpoints.html">The three Adera calls</a></li><li><a href="card.html">The payment screen and card payments</a></li><li><a href="wallets.html">Apple Pay and Google Pay</a></li><li><a href="testing.html">Testing</a></li><li><a href="errors.html">Errors</a></li><li><a href="checklist.html">Checklist</a></li></ul>
+</nav>
+<main>
+<h1>Payments in the super app</h1>
+<p class="lead">The specification of card payments for the Flutter super app team: the bridge method a mini app calls, the three Adera calls, our own payment screen with Stripe's card fields, Apple Pay and Google Pay, testing and errors.</p>
+
+<div class="callout"><span class="label">Audience</span><p><strong>Super app developers</strong> (the Adera mobile client team). Mini app developers have their own guide ("Payments for mini apps"). This folder links nowhere outside itself, and each page can be shared on its own.</p></div>
+
+<h2 id="overview">Overview</h2>
+<p>A mini app sells something (a ride, a ticket, an order). It never sees card numbers and never talks to Stripe. Its backend asks Adera to charge the user; the super app shows <strong>Adera's own payment screen</strong>; the card goes from the phone straight to Stripe; Adera reads the result from Stripe and tells the mini app's backend with a signed callback.</p>
+<pre class="nocopy"><code> mini app backend ──(1) POST /v1/payments (signed)──────────────▶ Adera ── paymentId
+        │                                                           │
+        └──(2) paymentId to its own page                            │
+ mini app page ──(3) adera.requestPayment(paymentId)──▶ super app   │
+                                                     │              │
+                 (4) GET  /api/v1/payments/{id} ─────┼─────────────▶│  what to show
+                 (5) POST /api/v1/payments/{id}/checkout ──────────▶│──▶ Stripe PaymentIntent
+                                                     │◀─ clientSecret, publishableKey
+                 (6) payment screen: card fields ────┼──────────────────▶ Stripe (card, 3-D Secure)
+                 (7) POST /api/v1/payments/{id}/confirm ───────────▶│──▶ Stripe: re-read the intent
+                 (8) Promise resolves {status} ◀─────┘              │
+ mini app backend ◀──(9) signed payment.succeeded / payment.failed ─┘
+                  ──(10) GET /v1/payments/{id} (optional check)</code></pre>
+<div class="callout why"><span class="label">Why it is built this way</span><p>Card numbers never touch Adera's or the mini app's servers (Stripe's fields send them to Stripe), so neither needs the heavy card-data certification. The screen is Adera's, so a mini app cannot fake it or change the amount. And the money result never comes from the phone: Adera re-reads Stripe on confirm, by webhook and by a reconcile job, so a tampered or crashed phone cannot mark a payment paid.</p></div>
+
+<h2 id="status">What exists</h2>
+<div class="table-wrap"><table><thead><tr><th>Part</th><th>State</th></tr></thead><tbody>
+<tr><td>Mini app API <code>POST /v1/payments</code>, <code>GET /v1/payments/{id}</code>, signed callbacks</td><td><span class="badge built">built, on staging</span></td></tr>
+<tr><td>Super app API: details, checkout (Stripe PaymentIntent), confirm</td><td><span class="badge built">built, on staging</span></td></tr>
+<tr><td>Stripe TEST mode, ledger, fees, partner balances and withdrawals</td><td><span class="badge built">built, on staging</span></td></tr>
+<tr><td>Bridge Lab tests PY01 to PY06 and the <code>requestPayment</code> bridge checks</td><td><span class="badge built">built</span></td></tr>
+<tr><td><code>adera.requestPayment</code>, the payment screen, Apple Pay and Google Pay in the app (this specification)</td><td><span class="badge notyet">to build in the app</span></td></tr>
+</tbody></table></div>
+
+<h2 id="conventions">Conventions</h2>
+<ul>
+<li><strong>Base URL.</strong> <code>$GATEWAY</code> is Adera's gateway. On the staging server it is <code>http://157.245.133.250:9080</code>.</li>
+<li><strong>Auth.</strong> The user's session: <code>Authorization: Bearer $TOKEN</code>. Gateway limit on <code>/api/v1/payments/*</code>: 120 calls a minute per client address.</li>
+<li><strong>Amounts</strong> are whole numbers in <strong>minor units</strong>: cents for USD, santim for ETB. <code>2500</code> USD is 25.00 USD. Adera knows USD and ETB; card payments are set up and tested in USD (a provider for collecting ETB is not chosen yet).</li>
+<li><strong>Errors</strong> have the shape <code>{"error": "code", ...}</code>.</li>
+<li><strong>Real examples</strong> are marked "Real request and answer captured on the staging server on 2026-12-15" (user Demo Abebe, mini app Bridge Lab, Stripe TEST mode). Tokens and the Stripe client secret are shortened; signed logo links keep their path only.</li>
+</ul>
+
+<h2 id="glossary">Glossary</h2>
+<div class="table-wrap"><table><thead><tr><th>Term</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>Payment</td><td>Adera's record of one charge a mini app asked for. Id: <code>paymentId</code> (a UUID). Expires 30 minutes after it was created if nobody pays.</td></tr>
+<tr><td>Stripe</td><td>The card processor. Adera has a Stripe account; the phone talks to Stripe with the Stripe SDK.</td></tr>
+<tr><td>PaymentIntent</td><td>Stripe's object for one charge. Adera creates it at checkout. Its <code>clientSecret</code> lets the phone pay that one intent and nothing else.</td></tr>
+<tr><td>Publishable key</td><td>Stripe's public key (<code>pk_test_...</code> or <code>pk_live_...</code>). Safe to ship in an app; it identifies Adera's Stripe account.</td></tr>
+<tr><td>3-D Secure</td><td>An extra check by the card's bank (a code or an app confirmation). The Stripe SDK shows it.</td></tr>
+<tr><td>flutter_stripe</td><td>The Flutter package for the Stripe SDK (card fields, confirming payments, Apple Pay, Google Pay).</td></tr>
+<tr><td>Callback</td><td>A signed HTTP call from Adera to the mini app's backend: <code>payment.succeeded</code> or <code>payment.failed</code>.</td></tr>
+<tr><td>Bridge</td><td>The <code>window.adera</code> object the super app adds to a mini app's page.</td></tr>
+</tbody></table></div>
+
+<h2 id="contents">Contents</h2>
+<div class="table-wrap"><table><thead><tr><th>Page</th><th>What it covers</th></tr></thead><tbody>
+<tr><td><a href="bridge.html">The bridge method</a></td><td><code>adera.requestPayment(paymentId)</code>: the wire format, what to resolve when, errors.</td></tr>
+<tr><td><a href="endpoints.html">The three Adera calls</a></td><td>Details, checkout, confirm, with real captures and what to do with each answer.</td></tr>
+<tr><td><a href="card.html">The payment screen and card payments</a></td><td>Our screen, flutter_stripe setup, <code>CardField</code>, <code>confirmPayment</code>, 3-D Secure, declines and retries.</td></tr>
+<tr><td><a href="wallets.html">Apple Pay and Google Pay</a></td><td>Step by step: accounts, certificates, manifest, code.</td></tr>
+<tr><td><a href="testing.html">Testing</a></td><td>Stripe test cards and Bridge Lab's tests PY01 to PY06.</td></tr>
+<tr><td><a href="errors.html">Errors</a></td><td>Every error of the three calls and of the Stripe SDK, and what to show.</td></tr>
+<tr><td><a href="checklist.html">Checklist</a></td><td>Every requirement mapped to a Bridge Lab test.</td></tr>
+</tbody></table></div>
+
+<div class="pager"><span class="placeholder"></span><a class="next" href="bridge.html"><small>Next</small>The bridge method</a></div>
+<p class="footer">Adera guides &middot; payments in the super app &middot; written 2026-12-15 against payment-service and Bridge Lab; examples marked as captured come from the staging server on 2026-12-15</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

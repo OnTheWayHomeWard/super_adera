@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The bridge method | Payments in the super app</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Payments in the super app</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="bridge.html" class="current">The bridge method</a></li><li><a href="endpoints.html">The three Adera calls</a></li><li><a href="card.html">The payment screen and card payments</a></li><li><a href="wallets.html">Apple Pay and Google Pay</a></li><li><a href="testing.html">Testing</a></li><li><a href="errors.html">Errors</a></li><li><a href="checklist.html">Checklist</a></li></ul>
+</nav>
+<main>
+<h1>The bridge method</h1>
+<p class="lead"><code>adera.requestPayment(paymentId)</code>: how a mini app's page asks the super app to open a payment, and what the super app answers when the payment screen closes.</p>
+
+<h2 id="overview">Overview</h2>
+<p>The mini app's backend has already created the payment (it got a <code>paymentId</code> from Adera) and passed the id to its page. The page calls the bridge; the super app opens its own payment screen; the Promise resolves when the screen closes. It is the fifth bridge method, next to <code>requestPermission</code>, <code>getPermission</code>, <code>openPermissionSettings</code> and <code>getLocation</code>, and follows the same message format, origin rule and error codes (see the bridge specification in the "Permissions, consent and the bridge" guide).</p>
+
+<h2 id="request-payment"><code>adera.requestPayment(paymentId)</code></h2>
+<pre><code>// in the mini app's page
+const result = await window.adera.requestPayment("93b15262-d9c3-4af9-95cc-4bb6bd6ccd01");
+// result: {status: "succeeded" | "failed" | "cancelled" | "pending", paymentId: "93b15262-..."}</code></pre>
+<div class="table-wrap"><table><thead><tr><th>Part</th><th>Value</th></tr></thead><tbody>
+<tr><td>Parameter</td><td><code>paymentId</code>: string, the UUID from <code>POST /v1/payments</code>.</td></tr>
+<tr><td>Resolves with</td><td><code>{"status", "paymentId"}</code> when the payment screen closes. <code>paymentId</code> is the id that was opened.</td></tr>
+<tr><td>Rejects with</td><td>An error object <code>{code, message}</code> with one of the existing bridge codes (below).</td></tr>
+<tr><td>Dialog</td><td>Shows Adera's payment screen. One payment screen at a time.</td></tr>
+</tbody></table></div>
+
+<h2 id="wire">On the wire</h2>
+<pre><code>// mini app -&gt; super app
+{"adera": 1, "id": "m_42", "method": "requestPayment", "params": {"paymentId": "93b15262-d9c3-4af9-95cc-4bb6bd6ccd01"}}
+
+// super app -&gt; mini app, when the payment screen closes
+{"adera": 1, "id": "m_42", "ok": true, "result": {"status": "succeeded", "paymentId": "93b15262-d9c3-4af9-95cc-4bb6bd6ccd01"}}
+
+// super app -&gt; mini app, refused
+{"adera": 1, "id": "m_42", "ok": false, "error": {"code": "busy", "message": "A payment screen is already open."}}</code></pre>
+<p>Transport as for every bridge method: the page posts the JSON string to the <code>AderaBridge</code> JavaScript channel and the super app answers through <code>window.adera._receive(json)</code>; <code>window.adera.requestPayment</code> wraps this in a Promise.</p>
+
+<h2 id="resolve">What to resolve, and when</h2>
+<p>Resolve only when the payment screen closes, from the answer of Adera's <code>POST .../confirm</code> (never from what the Stripe SDK said alone):</p>
+<div class="table-wrap"><table><thead><tr><th><code>status</code></th><th>When</th><th>Payment status at Adera</th></tr></thead><tbody>
+<tr><td><code>"succeeded"</code></td><td>confirm answered <code>SUCCEEDED</code>.</td><td><code>SUCCEEDED</code></td></tr>
+<tr><td><code>"failed"</code></td><td>A card was declined (or 3-D Secure failed) and the user closed the screen; confirm answered <code>FAILED</code> or <code>EXPIRED</code>.</td><td><code>FAILED</code> / <code>EXPIRED</code></td></tr>
+<tr><td><code>"cancelled"</code></td><td>The user closed the screen without paying (no card tried, or only left the 3-D Secure screen); confirm answered <code>CREATED</code>.</td><td><code>CREATED</code> (still payable until it expires)</td></tr>
+<tr><td><code>"pending"</code></td><td>confirm answered <code>PROCESSING</code> or <code>REQUIRES_ACTION</code>, or confirm could not be reached (<code>502</code>, <code>503</code>, no network).</td><td>not final yet</td></tr>
+</tbody></table></div>
+<p>If the payment is already final when it is opened (another device paid it, or it expired), do not show the card fields: show the outcome briefly and resolve <code>"succeeded"</code> (<code>SUCCEEDED</code>) or <code>"failed"</code> (<code>FAILED</code>, <code>EXPIRED</code>) at once.</p>
+<div class="callout warn"><span class="label">The result is a hint</span><p>The page's result is for the page's own screen ("Thanks!" or "Try again"). The mini app's backend must trust only the signed callback or <code>GET /v1/payments/{id}</code>, never the page: a page can be faked. Say so to partners; their guide says it too.</p></div>
+
+<h2 id="errors">Errors</h2>
+<div class="table-wrap"><table><thead><tr><th><code>error.code</code></th><th>When</th><th>Caused by</th></tr></thead><tbody>
+<tr><td><code>invalid_params</code></td><td><code>paymentId</code> missing or not a UUID; or Adera answers <code>404</code> (no such payment, or it belongs to another user).</td><td>(the bridge) / <code>GET .../payments/{id}</code> 404</td></tr>
+<tr><td><code>busy</code></td><td>A payment screen (or a permission dialog) is already open.</td><td>(the bridge)</td></tr>
+<tr><td><code>app_not_live</code></td><td>The mini app was paused or killed while open.</td><td>the app's status</td></tr>
+<tr><td><code>session_expired</code></td><td>The user's session is no longer valid.</td><td><code>401</code></td></tr>
+<tr><td><code>account_not_active</code></td><td>The account is suspended or deleted.</td><td><code>403</code> account errors</td></tr>
+<tr><td><code>service_unavailable</code></td><td>Payments are switched off (<code>503 payments_disabled</code>, <code>403 provider_disabled</code>, or <code>methods</code> is empty for an open payment), or Adera cannot be reached before the screen opens.</td><td><code>503</code> / <code>403</code></td></tr>
+<tr><td><code>too_many_requests</code></td><td>More than the bridge's call limit, or the gateway's <code>429</code>.</td><td>(the bridge) / <code>429</code></td></tr>
+<tr><td><code>internal_error</code></td><td>Anything unexpected. No details about the card or the user.</td><td>-</td></tr>
+</tbody></table></div>
+<p>A user who closes the screen is not an error: it resolves <code>{"status": "cancelled"}</code>. Errors happen only before the screen opens; once it is open the call always resolves.</p>
+
+<h2 id="steps">What the super app does, step by step</h2>
+<ol>
+<li id="step-check">Check the message (format, origin, <code>paymentId</code> is a UUID); no other payment screen open.</li>
+<li id="step-open"><code>GET /api/v1/payments/{paymentId}</code> (see <a href="endpoints.html#step-details">the details call</a>). Final already: resolve at once. <code>404</code>: reject <code>invalid_params</code>.</li>
+<li id="step-show">Show the payment screen (<a href="card.html#flow">the payment screen</a>) with the app, the description and the amount.</li>
+<li id="step-checkout">When the user chooses to pay: <code>POST .../checkout {"method": "card"}</code> (<a href="endpoints.html#step-checkout">checkout</a>).</li>
+<li id="step-pay">Pay with the Stripe SDK (card fields, or Apple Pay / Google Pay); a decline lets the user try another card.</li>
+<li id="step-confirm">When the screen closes, for any reason: <code>POST .../confirm</code> (<a href="endpoints.html#step-confirm">confirm</a>).</li>
+<li id="step-resolve">Resolve with the status from the table above.</li>
+</ol>
+
+<div class="pager"><a class="prev" href="index.html"><small>Previous</small>Overview and contents</a><a class="next" href="endpoints.html"><small>Next</small>The three Adera calls</a></div>
+<p class="footer">Adera guides &middot; payments in the super app &middot; written 2026-12-15 against payment-service and Bridge Lab; examples marked as captured come from the staging server on 2026-12-15</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

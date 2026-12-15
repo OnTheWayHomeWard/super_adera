@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apple Pay and Google Pay | Payments in the super app</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Payments in the super app</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="bridge.html">The bridge method</a></li><li><a href="endpoints.html">The three Adera calls</a></li><li><a href="card.html">The payment screen and card payments</a></li><li><a href="wallets.html" class="current">Apple Pay and Google Pay</a></li><li><a href="testing.html">Testing</a></li><li><a href="errors.html">Errors</a></li><li><a href="checklist.html">Checklist</a></li></ul>
+</nav>
+<main>
+<h1>Apple Pay and Google Pay</h1>
+<p class="lead">Step by step: the accounts and certificates, the app settings, and the code. Both use the same checkout <code>clientSecret</code> as the card fields: no change on Adera's backend.</p>
+
+<h2 id="overview">Overview</h2>
+<p>Apple Pay and Google Pay are card payments: the wallet gives Stripe a card, Stripe charges the same PaymentIntent, and our confirm reads the result as usual. Adera's payment-service needs nothing extra. What is needed is account setup with Apple, Google and Stripe, and a button on our payment screen shown only when the phone supports it.</p>
+<div class="callout warn"><span class="label">Who can use them</span><p>The wallets work with the cards the user has in them, issued in countries Apple and Google support: useful for diaspora users with foreign cards. Ethiopian bank cards are generally not accepted by the wallets or by Stripe. Live payments run on <strong>Adera's own Stripe account</strong> (the live account must be in a country Stripe supports, for example the US or the UK); staging uses Stripe TEST mode.</p></div>
+
+<h2 id="stripe">Step 1. Stripe Dashboard</h2>
+<ol>
+<li id="stripe-methods">In the Stripe Dashboard (TEST mode first, then live): Settings › Payment methods. Make sure Cards, Apple Pay and Google Pay are on.</li>
+<li id="stripe-account">Use the same Stripe account whose keys payment-service uses (<code>STRIPE_SECRET_KEY</code>) and whose publishable key checkout returns.</li>
+</ol>
+
+<h2 id="apple">Step 2. Apple Pay</h2>
+<ol>
+<li id="apple-account">An Apple Developer Program membership for the Adera app's team.</li>
+<li id="apple-merchant">Apple Developer › Certificates, Identifiers &amp; Profiles › Identifiers › Merchant IDs: register a merchant ID. Use <code>merchant.&lt;bundle id&gt;</code>, for example <code>merchant.et.adera.app</code>.</li>
+<li id="apple-csr">Stripe Dashboard › Settings › Payment methods › Apple Pay (direct link <a href="https://dashboard.stripe.com/settings/ios_certificates">dashboard.stripe.com/settings/ios_certificates</a>): <strong>Add new application</strong> and download the Certificate Signing Request (CSR) file Stripe gives you. One CSR issues exactly one certificate.</li>
+<li id="apple-cert">Apple Developer › the merchant ID › Apple Pay Payment Processing Certificate › Create Certificate: upload Stripe's CSR, then download the certificate (<code>.cer</code>).</li>
+<li id="apple-upload">Back in the Stripe Dashboard: upload the <code>.cer</code>. The application now shows as active.</li>
+<li id="apple-xcode">Xcode › the Runner target › Signing &amp; Capabilities › + Capability › <strong>Apple Pay</strong>, tick the merchant ID. Make sure the provisioning profile includes it.</li>
+<li id="apple-code">In the app, before showing the button: <code>Stripe.merchantIdentifier = 'merchant.et.adera.app';</code></li>
+<li id="apple-test">Test on a real iPhone with a card in Wallet (in TEST mode Stripe does not charge it), or with an Apple sandbox tester account.</li>
+</ol>
+
+<h2 id="google">Step 3. Google Pay</h2>
+<ol>
+<li id="google-manifest">In <code>android/app/src/main/AndroidManifest.xml</code>, inside <code>&lt;application&gt;</code>:
+<pre><code>&lt;meta-data
+    android:name="com.google.android.gms.wallet.api.enabled"
+    android:value="true" /&gt;</code></pre></li>
+<li id="google-test">Test mode works at once: use <code>testEnv: true</code> in the code below and a Google account with any card; Google returns test card data and nothing is charged.</li>
+<li id="google-prod">Production: in the Google Pay &amp; Wallet Console (<a href="https://pay.google.com/business/console">pay.google.com/business/console</a>) choose Merchant, complete the business profile, open the Google Pay API tab, Get started, accept the terms, choose integration type <em>Gateway</em> (Stripe), upload screenshots of the payment flow from a test build, and submit for approval. When approved, ship with <code>testEnv: false</code> and the release signing key.</li>
+</ol>
+
+<h2 id="code">Step 4. Code</h2>
+<p>Show the button only when the phone supports it; when tapped, pay the same <code>clientSecret</code> from checkout, then call our confirm as for a card.</p>
+<pre><code>final supported = await Stripe.instance.isPlatformPaySupported(
+  googlePay: const IsGooglePaySupportedParams(),
+);
+
+// in the payment screen, above the card fields:
+if (supported)
+  PlatformPayButton(
+    type: PlatformButtonType.buy,
+    onPressed: _payWithWallet,
+  ),
+
+Future&lt;void&gt; _payWithWallet() async {
+  final amount = (details!.amount / 100).toStringAsFixed(2);        // minor units -&gt; "25.00"
+  try {
+    await Stripe.instance.confirmPlatformPayPaymentIntent(
+      clientSecret: clientSecret!,
+      confirmParams: Platform.isIOS
+          ? PlatformPayConfirmParams.applePay(
+              applePay: ApplePayParams(
+                cartItems: [ApplePayCartSummaryItem.immediate(label: 'Adera · ${details!.appName}', amount: amount)],
+                merchantCountryCode: 'US',                          // the country of Adera's Stripe account
+                currencyCode: details!.currency,                    // "USD"
+              ),
+            )
+          : PlatformPayConfirmParams.googlePay(
+              googlePay: GooglePayParams(
+                testEnv: AppConfig.isTest,                          // true on staging
+                merchantName: 'Adera',
+                merchantCountryCode: 'US',
+                currencyCode: details!.currency,
+              ),
+            ),
+    );
+    await _close();                                                 // POST .../confirm decides the status
+  } on StripeException catch (e) {
+    if (e.error.code != FailureCode.Canceled) {
+      setState(() =&gt; error = e.error.localizedMessage ?? 'The payment did not go through. Try a card.');
+    }
+  }
+}</code></pre>
+<ul>
+<li>The amount in the wallet sheet must equal the payment's amount; Stripe charges the intent's amount in any case.</li>
+<li>Cancelling the wallet sheet throws <code>FailureCode.Canceled</code>: stay on our screen.</li>
+<li>The label in the Apple Pay sheet should say who is paid: Adera, and for which app.</li>
+</ul>
+
+<h2 id="sources">Sources</h2>
+<ul>
+<li>flutter_stripe Apple Pay: <a href="https://docs.page/flutter-stripe/flutter_stripe/apple_pay">docs.page/flutter-stripe/flutter_stripe/apple_pay</a></li>
+<li>flutter_stripe Google Pay: <a href="https://docs.page/flutter-stripe/flutter_stripe/google_pay">docs.page/flutter-stripe/flutter_stripe/google_pay</a></li>
+<li>Stripe Apple Pay (merchant ID, CSR, Xcode): <a href="https://docs.stripe.com/apple-pay?platform=ios">docs.stripe.com/apple-pay</a></li>
+<li>Google Pay production access: <a href="https://developers.google.com/pay/api/android/guides/test-and-deploy/request-prod-access">developers.google.com/pay/api/android/guides/test-and-deploy/request-prod-access</a></li>
+</ul>
+<p>Stripe's page describes downloading the CSR from the Dashboard but not the Apple side in detail; steps 4 and 5 of Apple Pay above follow Apple's usual certificate flow. Check the Dashboard's guide when you do it.</p>
+
+<div class="pager"><a class="prev" href="card.html"><small>Previous</small>The payment screen and card payments</a><a class="next" href="testing.html"><small>Next</small>Testing</a></div>
+<p class="footer">Adera guides &middot; payments in the super app &middot; written 2026-12-15 against payment-service and Bridge Lab; examples marked as captured come from the staging server on 2026-12-15</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

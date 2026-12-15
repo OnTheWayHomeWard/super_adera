@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Testing | Payments in the super app</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Payments in the super app</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="bridge.html">The bridge method</a></li><li><a href="endpoints.html">The three Adera calls</a></li><li><a href="card.html">The payment screen and card payments</a></li><li><a href="wallets.html">Apple Pay and Google Pay</a></li><li><a href="testing.html" class="current">Testing</a></li><li><a href="errors.html">Errors</a></li><li><a href="checklist.html">Checklist</a></li></ul>
+</nav>
+<main>
+<h1>Testing</h1>
+<p class="lead">Stripe's test cards, and Bridge Lab's payment tests PY01 to PY06, which check the bridge method, the screen and the whole flow end to end on staging.</p>
+
+<h2 id="overview">Overview</h2>
+<p>Staging runs Stripe in TEST mode: no real money moves, and only Stripe's test card numbers work. Bridge Lab, Adera's test mini app, creates payments the way a real mini app backend does (signed <code>POST /v1/payments</code>), opens them with <code>adera.requestPayment</code>, then checks what Adera recorded and which callback its backend received.</p>
+
+<h2 id="cards">Stripe test cards</h2>
+<p>Any future expiry date, any 3-digit CVC, any postcode.</p>
+<div class="table-wrap"><table><thead><tr><th>Card number</th><th>Result</th><th>Expect</th></tr></thead><tbody>
+<tr><td><code>4242 4242 4242 4242</code></td><td>Succeeds</td><td>confirm <code>SUCCEEDED</code>, bridge <code>succeeded</code>, callback <code>payment.succeeded</code></td></tr>
+<tr><td><code>4000 0000 0000 0002</code></td><td>Declined (<code>generic_decline</code>)</td><td>SDK <code>FailureCode.Failed</code>; after closing: confirm <code>FAILED</code>, bridge <code>failed</code>, callback <code>payment.failed</code></td></tr>
+<tr><td><code>4000 0025 0000 3155</code></td><td>Needs 3-D Secure</td><td>The SDK shows the test bank's screen: Complete → <code>SUCCEEDED</code>; Fail → declined</td></tr>
+</tbody></table></div>
+<p>More test cards: <a href="https://docs.stripe.com/testing">docs.stripe.com/testing</a>.</p>
+
+<h2 id="bridge-lab">Bridge Lab's payment tests</h2>
+<ol>
+<li id="run-open">Open Bridge Lab from the super app (it needs a verified launch token so its backend knows who pays).</li>
+<li id="run-group">Tests › group <strong>Payments</strong>.</li>
+<li id="run-start">Start a test. Its first step makes Bridge Lab's backend create a 15.00 USD payment; the next step calls <code>adera.requestPayment</code> and waits up to five minutes while you pay with the card the step names.</li>
+<li id="run-check">Bridge Lab then reads the payment from Adera (<code>GET /v1/payments/{id}</code>) and its callback receiver, and asks you a few yes/no questions about the screen.</li>
+</ol>
+<div class="table-wrap"><table><thead><tr><th>Test</th><th>What it checks</th></tr></thead><tbody>
+<tr><td>PY01</td><td>Card payment succeeds with 4242: the screen shows Bridge Lab, "Bridge Lab test payment" and 15.00 USD; the bridge resolves <code>succeeded</code>; Adera has <code>SUCCEEDED</code>.</td></tr>
+<tr><td>PY02</td><td>A declined card (4000 0000 0000 0002), then close: the decline is shown in plain words; the bridge resolves <code>failed</code> or <code>cancelled</code>; Adera has <code>FAILED</code>; a signed <code>payment.failed</code> arrives.</td></tr>
+<tr><td>PY03</td><td>3-D Secure (4000 0025 0000 3155): the test bank screen appears inside the app; after Complete the bridge resolves <code>succeeded</code>.</td></tr>
+<tr><td>PY04</td><td>A currency the app may not take (ETB) is refused by Adera: <code>400 currency_not_allowed</code>. No screen.</td></tr>
+<tr><td>PY05</td><td>More than the app's maximum (500.01 USD) is refused: <code>400 amount_above_maximum</code>. No screen.</td></tr>
+<tr><td>PY06</td><td>After PY01 Bridge Lab's backend receives a signed <code>payment.succeeded</code> with all fields and an <code>Idempotency-Key</code>.</td></tr>
+</tbody></table></div>
+<p>Bridge Lab's bridge monitor also checks every <code>requestPayment</code> message: the request format, and that the result is <code>{"status": one of succeeded, failed, cancelled, pending, "paymentId": the opened id}</code>. Until the super app has the method, the tests say "not developed".</p>
+
+<h2 id="by-hand">By hand, without Bridge Lab</h2>
+<p>With a user session in <code>$TOKEN</code> and a <code>paymentId</code> created for that user:</p>
+<pre><code>GATEWAY=http://157.245.133.250:9080
+curl -sS "$GATEWAY/api/v1/payments/$PAYMENT" -H "Authorization: Bearer $TOKEN"
+curl -sS -X POST "$GATEWAY/api/v1/payments/$PAYMENT/checkout" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"method": "card"}'
+# pay in the app (or with the Stripe CLI against the PaymentIntent), then:
+curl -sS -X POST "$GATEWAY/api/v1/payments/$PAYMENT/confirm" -H "Authorization: Bearer $TOKEN"</code></pre>
+
+<div class="pager"><a class="prev" href="wallets.html"><small>Previous</small>Apple Pay and Google Pay</a><a class="next" href="errors.html"><small>Next</small>Errors</a></div>
+<p class="footer">Adera guides &middot; payments in the super app &middot; written 2026-12-15 against payment-service and Bridge Lab; examples marked as captured come from the staging server on 2026-12-15</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

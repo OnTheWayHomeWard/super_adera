@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Errors | Payments in the super app</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Payments in the super app</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and contents</a></li><li><a href="bridge.html">The bridge method</a></li><li><a href="endpoints.html">The three Adera calls</a></li><li><a href="card.html">The payment screen and card payments</a></li><li><a href="wallets.html">Apple Pay and Google Pay</a></li><li><a href="testing.html">Testing</a></li><li><a href="errors.html" class="current">Errors</a></li><li><a href="checklist.html">Checklist</a></li></ul>
+</nav>
+<main>
+<h1>Errors</h1>
+<p class="lead">Every error of the three Adera calls and of the Stripe SDK, and what the user should see. Never show error codes.</p>
+
+<h2 id="adera">Adera calls</h2>
+<div class="table-wrap"><table><thead><tr><th>Call</th><th>Status</th><th><code>error</code></th><th>Show</th><th>Bridge</th></tr></thead><tbody>
+<tr><td>all</td><td>401</td><td>(gateway)</td><td>Sign in again.</td><td>reject <code>session_expired</code> (before the screen) / resolve <code>pending</code> (after paying)</td></tr>
+<tr><td>all</td><td>404</td><td><code>not_found</code></td><td>-</td><td>reject <code>invalid_params</code></td></tr>
+<tr><td>all</td><td>429</td><td>(gateway)</td><td>"Too many tries. Wait a minute."</td><td>reject <code>too_many_requests</code></td></tr>
+<tr><td>details</td><td>200, <code>methods</code> empty, status payable</td><td>-</td><td>"Payments are not available right now."</td><td>reject <code>service_unavailable</code></td></tr>
+<tr><td>checkout</td><td>409</td><td><code>payment_not_open</code></td><td>The outcome (paid / failed)</td><td>resolve <code>succeeded</code> / <code>failed</code></td></tr>
+<tr><td>checkout</td><td>409</td><td><code>payment_expired</code></td><td>"This payment has expired."</td><td>resolve <code>failed</code></td></tr>
+<tr><td>checkout</td><td>403 / 503</td><td><code>provider_disabled</code> / <code>payments_disabled</code></td><td>"Payments are not available right now."</td><td>resolve <code>cancelled</code></td></tr>
+<tr><td>checkout</td><td>503</td><td><code>provider_unavailable</code></td><td>"Could not start the payment." + Try again</td><td>(retry; if closed: <code>cancelled</code>)</td></tr>
+<tr><td>checkout</td><td>422</td><td><code>provider_refused</code></td><td>"This payment cannot be made."</td><td>resolve <code>failed</code></td></tr>
+<tr><td>checkout</td><td>400</td><td><code>validation_failed</code></td><td>- (a bug)</td><td>resolve <code>cancelled</code></td></tr>
+<tr><td>confirm</td><td>503 / 502</td><td><code>provider_unavailable</code> / <code>provider_error</code></td><td>"We are checking your payment. The app will tell you."</td><td>resolve <code>pending</code></td></tr>
+</tbody></table></div>
+
+<h2 id="stripe">Stripe SDK</h2>
+<p>Errors from <code>confirmPayment</code> and <code>confirmPlatformPayPaymentIntent</code> are <code>StripeException</code>; its <code>error</code> (a <code>LocalizedErrorMessage</code>) has <code>code</code> (<code>FailureCode</code>), <code>localizedMessage</code>, <code>message</code>, <code>stripeErrorCode</code>, <code>declineCode</code>, <code>type</code>.</p>
+<div class="table-wrap"><table><thead><tr><th><code>error.code</code></th><th>Meaning</th><th>Do</th></tr></thead><tbody>
+<tr><td><code>FailureCode.Canceled</code></td><td>The user left 3-D Secure or the wallet sheet.</td><td>Stay on our screen. No message, or "Payment not finished."</td></tr>
+<tr><td><code>FailureCode.Failed</code></td><td>Declined, wrong CVC, expired card, 3-D Secure failed.</td><td>Show <code>localizedMessage</code> (else "Your card was declined. Try another card."); let the user try another card. Do not call confirm yet.</td></tr>
+<tr><td><code>FailureCode.Timeout</code></td><td>The SDK timed out.</td><td>"Something went wrong. Try again." Before retrying, call details: the payment may have succeeded.</td></tr>
+<tr><td><code>FailureCode.Unknown</code></td><td>Anything else.</td><td>As Timeout.</td></tr>
+</tbody></table></div>
+<p>Log <code>stripeErrorCode</code> and <code>declineCode</code> for support (never the card details or the client secret). Decline codes like <code>generic_decline</code> come back in our confirm as <code>failureCode</code> too.</p>
+
+<h2 id="known-issues">Known issues</h2>
+<ul>
+<li><strong>Staging's checkout returns <code>publishableKey: ""</code></strong> until the test publishable key is configured on the server. Use the build's test key meanwhile.</li>
+<li><strong>CardField is being sunset by Stripe</strong> in favour of PaymentSheet (see <a href="card.html#overview">the payment screen</a>). No Adera change is needed if the app switches.</li>
+<li><strong>ETB</strong>: no collection provider yet; card payments are tested in USD.</li>
+<li><strong>Apple Pay and Google Pay</strong> need the account steps on <a href="wallets.html">Apple Pay and Google Pay</a> before they can be tested.</li>
+</ul>
+
+<div class="pager"><a class="prev" href="testing.html"><small>Previous</small>Testing</a><a class="next" href="checklist.html"><small>Next</small>Checklist</a></div>
+<p class="footer">Adera guides &middot; payments in the super app &middot; written 2026-12-15 against payment-service and Bridge Lab; examples marked as captured come from the staging server on 2026-12-15</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
