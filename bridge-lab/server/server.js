@@ -58,6 +58,7 @@ const CFG = {
   dataFile: env.BRIDGE_LAB_DATA_FILE || path.join(ROOT, ".local", "data", "activities.json"),
   // the composer (public/activities.html) and its API: this token, or (unset) localhost only
   operatorToken: env.BRIDGE_LAB_OPERATOR_TOKEN || "",
+  standingSamples: env.BRIDGE_LAB_STANDING_SAMPLES !== "false",
 };
 let privateKeyPem = null;
 if (CFG.privateKeyFile) {
@@ -70,6 +71,10 @@ const partner = createPartner({ base: CFG.base, keyId: CFG.keyId, privateKeyPem,
 const activityStore = new ActivityStore(CFG.dataFile);
 const activities = createActivities({ store: activityStore, jwks, cfg: CFG, log, SHARED, readBody });
 const activityAdmin = createActivityAdmin({ store: activityStore, activities, cfg: CFG, log, readJson, send });
+// one card of every type, live for every user, renewed before it expires (BRIDGE_LAB_STANDING_SAMPLES=false turns it off)
+const keepStanding = () => { try { activityAdmin.ensureStanding(); } catch (e) { console.error("always-ready cards: " + e.message); } };
+keepStanding();
+setInterval(keepStanding, 15 * 60000).unref();
 const seenJti = new Map();
 const sessions = new Map(); // labSession -> { key, alias, claims, at }
 const callbacks = []; // { seq, key, event, alias, verified, idempotencyKey, duplicate, body, headers, at }
@@ -301,6 +306,7 @@ async function api(req, res, url) {
     }
     return send(res, 200, { probes: out });
   }
+  if (await activityAdmin.routeMine(req, res, url, s)) return;
   if (await activityAdmin.route(req, res, url, s)) return;
   if (await payments.route(req, res, url, s)) return; // the Payments tests (server/payments.js)
 

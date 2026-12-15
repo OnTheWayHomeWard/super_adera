@@ -211,7 +211,106 @@ function createActivityAdmin({ store, activities, cfg, log, readJson, send }) {
     return send(res, 404, { error: "not_found" }), true;
   }
 
-  return { route, state, create, fromPreset, currentLim };
+  // ---------------------------------------------------------------- always-ready cards (one of every type, for every user)
+  // So the super app team can open the Activity tab and test at once, without the composer: Bridge Lab keeps one card of
+  // each type live for everyone and renews it before it expires (the expiry is kept inside the app's maxHours).
+  const STANDING = ["sample_info", "sample_yes_no", "sample_choice", "sample_dropdown", "sample_multi_choice", "sample_rating", "sample_text", "sample_status"];
+  function ensureStanding(now = Date.now()) {
+    if (cfg.standingSamples === false) return [];
+    const { lim } = currentLim();
+    const hours = Math.max(1, Math.min(23, (Number(lim.maxHours) || 24) - 1));
+    const made = [];
+    for (const key of STANDING) {
+      const live = store.list().filter((a) => a.standing === key && !a.closedAt);
+      if (live.some((a) => Date.parse(a.card.expiresAt) - now > 2 * 3600000)) continue;
+      const built = AP.SAMPLES[key].build(now, { aliases: [], lim });
+      const one = Array.isArray(built) ? built[0] : built;
+      const a = create({ card: { ...one.card, expiresAt: new Date(now + hours * 3600000).toISOString() }, audience: { kind: "all" } }, null);
+      store.update(a.id, (x) => { x.standing = key; });
+      for (const old of live) store.update(old.id, (x) => { x.closedAt = new Date(now).toISOString(); });
+      made.push(a.id);
+    }
+    if (made.length) log.add("operator", "activity", "always-ready cards renewed: " + made.join(", "), { ids: made });
+    return made;
+  }
+
+  // ---------------------------------------------------------------- the tester's own cards (no operator token)
+  // A user who opened Bridge Lab from the super app (its backend knows their alias) may make test cards for THEMSELVES
+  // only, change the feed behaviour for a short while, and act on their own cards. Nothing here reaches other users.
+  let behaviourTimer = null;
+  async function routeMine(req, res, url, s) {
+    const p = url.pathname;
+    if (!p.startsWith("/api/activities/mine/")) return false;
+    const alias = s && s.alias;
+    if (!alias) return send(res, 409, { error: "open_from_super_app", message: "Open Bridge Lab from the super app first: its launch token tells Bridge Lab who you are." }), true;
+    const note = (title, data) => log.add(s.key, "activity", title, data || {});
+    if (p === "/api/activities/mine/preset" && req.method === "POST") {
+      const b = await readJson(req);
+      const keys = [].concat(b.presets || b.preset || []).map(String);
+      if (!keys.length) return send(res, 400, { error: "preset_required" }), true;
+      const made = [];
+      for (const key of keys) {
+        // the per-user variants test needs two testers: that one card goes to the users Bridge Lab has seen (you first)
+        const aliases = key === "sample_variants" ? [alias, ...store.aliases().map((x) => x.alias).filter((x) => x !== alias)].slice(0, 10) : [alias];
+        for (const a of fromPreset(key, { aliases, count: b.count, audience: { kind: "list", aliases: [alias] } })) {
+          store.update(a.id, (x) => { x.owner = alias; });
+          made.push(a);
+        }
+      }
+      note(`test step: made ${made.length} card(s) for you: ${made.map((a) => a.card.type).join(", ")}`, { ids: made.map((a) => a.id) });
+      return send(res, 201, { activities: made }), true;
+    }
+    if (p === "/api/activities/mine/behaviour" && req.method === "PUT") {
+      const b = await readJson(req);
+      const int = (v, lo, hi) => { const n = Number(v); return Number.isInteger(n) && n >= lo && n <= hi ? n : null; };
+      const patch = {};
+      if ("feedDelayMs" in b) patch.feedDelayMs = int(b.feedDelayMs, 0, 20000) ?? 0;
+      if ("answerDelayMs" in b) patch.answerDelayMs = int(b.answerDelayMs, 0, 20000) ?? 0;
+      if ("maxAge" in b) patch.maxAge = b.maxAge === null || b.maxAge === "" ? null : int(b.maxAge, 0, 86400);
+      if ("feedMode" in b) patch.feedMode = ["normal", "error500", "error503"].includes(b.feedMode) ? b.feedMode : "normal";
+      if ("answerMode" in b) patch.answerMode = ["normal", "error500", "error503", "refuse409", "refuse410", "refuse422"].includes(b.answerMode) ? b.answerMode : "normal";
+      const out = store.setBehaviour(patch);
+      // a test switch never stays on: back to normal after 10 minutes
+      clearTimeout(behaviourTimer);
+      behaviourTimer = setTimeout(() => store.setBehaviour({ feedDelayMs: 0, answerDelayMs: 0, maxAge: null, feedMode: "normal", answerMode: "normal" }), 10 * 60000);
+      if (behaviourTimer.unref) behaviourTimer.unref();
+      note("test step: feed/answer behaviour " + JSON.stringify(out) + " (back to normal in 10 minutes)", { behaviour: out });
+      return send(res, 200, { behaviour: out }), true;
+    }
+    if (p === "/api/activities/mine/clear" && req.method === "POST") {
+      const mine = store.list().filter((a) => a.owner === alias && !a.closedAt);
+      for (const a of mine) store.update(a.id, (x) => { x.closedAt = new Date().toISOString(); });
+      note(`test step: closed your ${mine.length} test card(s)`, {});
+      return send(res, 200, { closed: mine.length }), true;
+    }
+    const g = p.match(/^\/api\/activities\/mine\/([^/]{1,600})$/);
+    if (g && req.method === "GET") {
+      let id;
+      try { id = decodeURIComponent(g[1]); } catch { return send(res, 400, { error: "bad_id" }), true; }
+      const a = store.get(id);
+      if (!a || a.owner !== alias) return send(res, 404, { error: "not_found", message: "no test card " + id + " of yours" }), true;
+      return send(res, 200, view(a, currentLim().lim, Date.now())), true;
+    }
+    const m = p.match(/^\/api\/activities\/mine\/([^/]{1,600})\/(next-step|close)$/);
+    if (m && req.method === "POST") {
+      let id;
+      try { id = decodeURIComponent(m[1]); } catch { return send(res, 400, { error: "bad_id" }), true; }
+      const a = store.get(id);
+      if (!a || a.owner !== alias) return send(res, 404, { error: "not_found", message: "no test card " + id + " of yours" }), true;
+      if (m[2] === "close") {
+        store.update(id, (x) => { x.closedAt = new Date().toISOString(); });
+        note(`test step: closed ${id}`, {});
+        return send(res, 200, { activity: a }), true;
+      }
+      if (a.card.type !== "status" || a.card.current >= a.card.steps.length - 1) return send(res, 409, { error: "last_step", message: "not a status card, or already at its last step" }), true;
+      store.update(id, (x) => { x.card.current += 1; x.version += 1; });
+      note(`test step: ${id} moved to step ${a.card.current + 1} of ${a.card.steps.length}`, {});
+      return send(res, 200, { activity: a }), true;
+    }
+    return send(res, 404, { error: "not_found" }), true;
+  }
+
+  return { route, routeMine, state, create, fromPreset, currentLim, ensureStanding };
 }
 
 module.exports = { createActivityAdmin, operatorCheck, CREATE_LIM };

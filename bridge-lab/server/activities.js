@@ -56,7 +56,9 @@ function createActivities({ store, jwks, cfg, log, SHARED, readBody }) {
       if (ans) card.answeredText = ans.answeredText;
       out.push(card);
     }
-    return out;
+    // the tester's own cards first, the always-ready ones last (so maxCards never hides a test's cards)
+    const standing = new Set(store.list().filter((a) => a.standing).map((a) => a.id));
+    return out.filter((c) => !standing.has(c.id)).concat(out.filter((c) => standing.has(c.id)));
   }
 
   const etagOf = (cards) => '"' + crypto.createHash("sha256").update(JSON.stringify(cards)).digest("base64url").slice(0, 22) + '"';
