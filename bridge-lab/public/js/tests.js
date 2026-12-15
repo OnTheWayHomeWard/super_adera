@@ -1406,9 +1406,9 @@
 
   // ============================================================================================== Activities
   // Bridge Lab's own backend is the mini app's activity feed (GET /adera/activities) and answer endpoint
-  // (POST /adera/activity-answers). Cards are made with the composer (/activities.html) or by a step here through the
-  // composer's API (on a laptop's localhost it needs nothing; elsewhere the operator token, entered once on the composer
-  // page in this same browser). The steps then read what the super app did with THIS user's feed and answers.
+  // (POST /adera/activity-answers). Nothing to set up: Bridge Lab keeps one card of every type live for every user (renewed
+  // before it expires), and a step here makes extra cards for YOU only (no operator token). The steps then read what the
+  // super app did with THIS user's feed and answers. The composer (/activities.html) is only for cards for everyone.
   const ACS = {
     summary: "../src/17-activities.html#summary", ticket: "../src/17-activities.html#ticket", feed: "../src/17-activities.html#feed-api",
     answer: "../src/17-activities.html#answer-api", variants: "../src/17-activities.html#variants", enforce: "../src/17-activities.html#enforce",
@@ -1426,7 +1426,6 @@
   }
   const acNoAlias = (lab) => lab.V.notdev("Bridge Lab's backend does not know this user yet: open Bridge Lab from the super app (its launch token tells the backend your alias), then run this step again.", lab.MUST.launch, SPEC.launchApi);
   const fromSuperApp = (m, kind) => (m.calls || []).filter((c) => !c.selftest && c.kind === kind && c.alias);
-  const opDenied = (lab, r, what) => lab.V.info((r.data || {}).message, "The composer's API needs the operator token here. Open **/activities.html** in this browser and enter it once (the tests use it too), then run this step again; or do it in the composer on a laptop: " + what + ".");
 
   // create cards from presets (they are for every user unless the preset says otherwise)
   const acMake = (keys, what, o) => A("Bridge Lab: create " + what, "created", async (lab, ctx) => {
@@ -1435,8 +1434,9 @@
     if (!(o && o.keep)) { ctx.acSince = m.last || 0; ctx.acIds = []; }
     const made = [];
     for (const key of [].concat(keys)) {
-      const r = await lab.api("POST", "/api/activities/preset", { preset: key, count: o && o.count ? o.count(m) : undefined });
-      if (r.status === 401) return opDenied(lab, r, "press **" + key + "**");
+      // made for YOU only (no operator token needed; other users never see these cards)
+      const r = await lab.api("POST", "/api/activities/mine/preset", { preset: key, count: o && o.count ? o.count(m) : undefined });
+      if (r.status === 409) return acNoAlias(lab);
       if (r.status !== 201) return lab.V.fail(r.data, "201 created");
       r.data.activities.forEach((a) => made.push(a));
     }
@@ -1445,16 +1445,17 @@
   });
   // change the feed / answer behaviour (composer: Test behaviour)
   const acBehave = (patch, label) => A("Bridge Lab: " + label, "saved", async (lab) => {
-    const r = await lab.api("PUT", "/api/activities/behaviour", patch);
-    if (r.status === 401) return opDenied(lab, r, "Test behaviour " + JSON.stringify(patch));
+    // a short-lived test switch (back to normal by itself after 10 minutes)
+    const r = await lab.api("PUT", "/api/activities/mine/behaviour", patch);
+    if (r.status === 409) return acNoAlias(lab);
     return r.status === 200 ? lab.V.pass(r.data.behaviour, "saved") : lab.V.fail(r.data, "saved");
   });
   const acNormal = () => acBehave({ feedDelayMs: 0, feedMode: "normal", maxAge: null, answerMode: "normal", answerDelayMs: 0 }, "back to normal behaviour");
   const acAction = (action, label) => A("Bridge Lab: " + label, "done", async (lab, ctx) => {
     const id = (ctx.acIds || [])[0];
     if (!id) return lab.V.info("no card", "Run the step that creates the card first.");
-    const r = await lab.api("POST", "/api/activities/" + encodeURIComponent(id) + "/" + action);
-    if (r.status === 401) return opDenied(lab, r, label + " on " + id);
+    const r = await lab.api("POST", "/api/activities/mine/" + encodeURIComponent(id) + "/" + action);
+    if (r.status === 409 && (r.data || {}).error === "open_from_super_app") return acNoAlias(lab);
     return r.status === 200 ? lab.V.pass(r.data, "done") : lab.V.fail(r.data, "done");
   });
   // the super app fetched the feed for this user since the cards were made, and got them
@@ -1500,6 +1501,15 @@
       Q("After answering, did the card leave **Needs you** and show the answered line (\"You answered ...\") in **Done**?")],
   });
 
+  t("AC00", G.AC, "Quick start: every card type is already on your Activity tab", {
+    goal: "Without any setup, the Activity tab shows Bridge Lab's always-ready cards: one of each of the 8 types (info, yes/no, choice, dropdown, multi choice, rating, text, status). One tap sends you a fresh set of your own.",
+    pre: ["Bridge Lab opened from the super app (just now is fine).", "Allow **Post to your Activity** for Bridge Lab when the super app asks (or switch it on in Bridge Lab's permission settings)."],
+    spec: ACS.types, mustDo: AC_MUST.tab,
+    steps: [H("Open the super app's **Activity** tab: you should see Bridge Lab's 8 cards (one of each type). Answer a few."),
+      acMake(["sample_info", "sample_yes_no", "sample_choice", "sample_dropdown", "sample_multi_choice", "sample_rating", "sample_text", "sample_status"], "a fresh set of all 8 card types for you"),
+      openTab, acFetched(),
+      Q("Does the tab show the 8 card types drawn correctly, and do your answers stick (the card moves to **Done**)?")],
+  });
   t("AC01", G.AC, "The super app fetches Bridge Lab's feed with an activity ticket", {
     goal: "With activities enabled for Bridge Lab and your consent, GET /api/v1/activity-sources lists Bridge Lab with a ticket, and the phone calls Bridge Lab's feedUrl directly with Authorization: Bearer <ticket>.",
     pre: ["Staff: Bridge Lab has activities enabled with all 8 types (seed.py does it).", "Bridge Lab opened from the super app at least once in the last 90 days (just now is fine)."],
@@ -1655,7 +1665,7 @@
   t("AC20", G.AC, "At most maxCards cards per app", {
     goal: "With more valid cards than lim.maxCards, the phone shows the first maxCards in feed order and ignores the rest (over_max_cards).", spec: ACS.enforce, mustDo: "Show only the first lim.maxCards valid cards of each source, in the feed's order.",
     steps: [acMake("break_too_many", "maxCards + 2 valid cards (Card 1 ... Card N)", { count: (m) => ((m.lim && m.lim.lim && m.lim.lim.maxCards) || 5) + 2 }), openTab, acFetched(),
-      Q("Does the tab show exactly **Card 1 ... Card maxCards** of Bridge Lab (maxCards is 5 after seed.py), and not the last two?"), H("In the composer, close or delete Card 1 ... Card N when done.")],
+      Q("Does the tab show exactly **Card 1 ... Card maxCards** of Bridge Lab (maxCards is 10 after seed.py), and not the last two?"), H("In the composer, close or delete Card 1 ... Card N when done.")],
   });
   t("AC21", G.AC, "Expired cards disappear without a new fetch", {
     goal: "The phone hides a card when its expiresAt passes, even from the cache and with no network; an already expired card is never shown.", spec: ACS.feed, mustDo: "Hide cards whose expiresAt has passed, on a timer and on every redraw, without waiting for a fetch.",
@@ -1704,8 +1714,7 @@
     steps: [acMake("sample_variants", "a dropdown whose options differ per seen user"),
       A("Bridge Lab: what each user is offered", "different options per user", async (lab, ctx) => {
         const id = (ctx.acIds || [])[0];
-        const r = await lab.api("GET", "/api/activities/" + encodeURIComponent(id || "x"));
-        if (r.status === 401) return opDenied(lab, r, "look at the activity's Stored JSON");
+        const r = await lab.api("GET", "/api/activities/mine/" + encodeURIComponent(id || "x"));
         if (r.status !== 200) return lab.V.fail(r.data, "the activity");
         const v = r.data.variants || {};
         const act = Object.fromEntries(Object.entries(v).map(([a, x]) => [a, (x.options || []).map((o) => o.value)]));
@@ -1714,8 +1723,8 @@
       H("User 1: open the Activity tab, note the times in **Pick one of your free slots** / **Your free slots (n)**. User 2: the same."),
       Q("Did the two users see **different** times (as listed in the previous step)?"), H("Each user picks a time and taps **Book**."),
       A("Bridge Lab: both answers were checked against that user's own options", "200 for each", async (lab, ctx) => {
-        const r = await lab.api("GET", "/api/activities/" + encodeURIComponent((ctx.acIds || [])[0] || "x"));
-        if (r.status !== 200) return opDenied(lab, r, "look at the activity's answers");
+        const r = await lab.api("GET", "/api/activities/mine/" + encodeURIComponent((ctx.acIds || [])[0] || "x"));
+        if (r.status !== 200) return lab.V.fail(r.data, "the activity's answers");
         const ans = r.data.answers || [];
         return ans.length >= 2 ? lab.V.pass(ans.map((a) => ({ alias: a.alias, value: a.answer.value })), "two answers") : lab.V.info(ans, "Fewer than two answers so far.", "two answers");
       })],
