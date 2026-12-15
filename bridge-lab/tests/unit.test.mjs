@@ -154,7 +154,7 @@ test("suggestion and report: a notdev step puts the test in 'what the super app 
   lab.saveResult("B01", { status: "notdev", note: "nothing injected" });
   const r = lab.report();
   assert.equal(r.counts.notdev, 1);
-  assert.equal(r.counts.total, 145);
+  assert.equal(r.counts.total, 146);
   assert.ok(r.superAppTodo.find((x) => x.id === "B01" && x.mustDo[0].includes("Inject window.adera")));
   const md = lab.reportMarkdown();
   assert.match(md, /## What the super app still needs to build/);
@@ -164,10 +164,10 @@ test("suggestion and report: a notdev step puts the test in 'what the super app 
 });
 
 // ------------------------------------------------------------------------------------------ the test list itself
-test("145 tests, unique ids, every auto step runnable, every test has a spec link", () => {
+test("146 tests, unique ids, every auto step runnable, every test has a spec link", () => {
   const ids = LabTests.tests.map((t) => t.id);
-  assert.equal(ids.length, 145);
-  assert.equal(new Set(ids).size, 145);
+  assert.equal(ids.length, 146);
+  assert.equal(new Set(ids).size, 146);
   for (const t of LabTests.tests) {
     assert.ok(t.spec, t.id + " spec");
     assert.ok(t.steps.length, t.id + " steps");
@@ -507,4 +507,31 @@ test("activities: feed and answer endpoints over HTTP (ETag/304, 401, 422, idemp
     srv.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("activities: one always-ready card of every type, renewed before it expires, listed after the tester's own cards", () => {
+  const dir = fs.mkdtempSync(require("node:os").tmpdir() + "/bl-standing-");
+  const store = new ActivityStore(dir + "/a.json", { delayMs: 0 });
+  const log = new Logbook();
+  const cfg = { appId: "app-1", issuer: "adera", feedPath: "/adera/activities", answerPath: "/adera/activity-answers", feedMaxAge: 60, defaultLim: { maxHours: 24, maxCards: 10 } };
+  const { createActivityAdmin } = require("../server/activity-admin.js");
+  const acts = createActivities({ store, jwks: null, cfg, log, SHARED: "unmatched", readBody: async () => "" });
+  const admin = createActivityAdmin({ store, activities: acts, cfg, log, readJson: async () => ({}), send: () => {} });
+  const now = Date.now();
+  const made = admin.ensureStanding(now);
+  assert.equal(made.length, 8, "one per type");
+  const types = acts.cardsFor("u_p_anyone", now).map((c) => c.type).sort();
+  assert.deepEqual(types, ["choice", "dropdown", "info", "multi_choice", "rating", "status", "text", "yes_no"]);
+  for (const c of acts.cardsFor("u_p_anyone", now)) assert.ok(Date.parse(c.expiresAt) - now <= 24 * 3600e3, "inside maxHours");
+  assert.equal(admin.ensureStanding(now).length, 0, "nothing renewed while fresh");
+  // 22 h later every card has < 2 h left: renewed, the old ones closed
+  const later = now + 22 * 3600e3;
+  assert.equal(admin.ensureStanding(later).length, 8);
+  assert.equal(store.list().filter((a) => a.standing && !a.closedAt).length, 8, "only the new set is open");
+  // a tester's own card comes first in the feed
+  const own = admin.fromPreset("sample_yes_no", { aliases: ["u_p_me1"], audience: { kind: "list", aliases: ["u_p_me1"] } })[0];
+  const feed = acts.cardsFor("u_p_me1");
+  assert.equal(feed[0].id, own.id, "own card first");
+  assert.equal(feed.length, 9, "own card + the 8 always-ready ones");
+  assert.equal(acts.cardsFor("u_p_other").some((c) => c.id === own.id), false, "other users never see it");
 });
