@@ -115,7 +115,7 @@ removed at exit; it never touches `admin@adera.local`) and the real admin API th
 7. set the app LIVE;
 8. activities: `activity.post` is granted with the other capabilities (step 3); the activity settings are set through
    `PUT /admin/api/v1/apps/{appId}/activity-settings`: enabled, all 8 types, `feedUrl` = entry origin + `/adera/activities`,
-   `answerUrl` = entry origin + `/adera/activity-answers`, maxHours 24, maxCards 5 (other values keep the registry's
+   `answerUrl` = entry origin + `/adera/activity-answers`, maxHours 24, maxCards 10 (other values keep the registry's
    defaults). `--activity-base` (`BRIDGE_LAB_ACTIVITY_BASE`) changes the origin. A stack without activity settings gets a
    warning and the step is skipped. It also creates `.local/data/` (owned by uid 1000 when run as root);
 9. write `.local/config.json` (app id, key id, template ids, capability labels and purposes, URLs, activity URLs).
@@ -551,6 +551,7 @@ your feed and answers. Spec: `docs/src/17-activities.html`.
 
 | Id | Test | Kind |
 |---|---|---|
+| AC00 | Quick start: every card type is already on your Activity tab (one tap sends a fresh set) | human + auto |
 | AC01 | The super app fetches Bridge Lab's feed with an activity ticket | human + auto |
 | AC02 | The ticket: RS256, aud = Bridge Lab, scope activity, 10 minutes, limits | auto + human |
 | AC03 | Bridge Lab's feed refuses bad tickets (self-test) | auto |

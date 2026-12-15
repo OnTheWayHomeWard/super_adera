@@ -10,7 +10,7 @@ Idempotent: every step reads first and only changes what differs.
   6. two approved notification templates (IN_APP and DIRECT)
   7. status LIVE (a KILLED app comes back only with --revive, which uses a temporary SUPER_ADMIN)
   8. activities: `activity.post` granted (step 3) and the activity settings (enabled, all 8 types, feed and answer URLs on
-     the entry origin, maxHours 24, maxCards 5); bridge-lab/.local/data/ for the stored activities and answers
+     the entry origin, maxHours 24, maxCards 10: the 8 always-ready cards plus your test cards); bridge-lab/.local/data/ for the stored activities and answers
   9. bridge-lab/.local/config.json for the container
 
 Run from anywhere:  python3 -I bridge-lab/seed.py [--gateway URL] [--entry-url URL] [--alt-origin ORIGIN] [--callback-url URL] [--revive]
@@ -233,7 +233,7 @@ def main():
         feed_url, answer_url = act_base + ACTIVITY_FEED_PATH, act_base + ACTIVITY_ANSWER_PATH
         if "activity.post" not in have and not any(c["key"] == "activity.post" for c in catalog):
             out("WARNING: the capability activity.post is not in the catalog (registry too old?): activities cannot be granted")
-        want = {"enabled": True, "allowedTypes": ACTIVITY_TYPES, "feedUrl": feed_url, "answerUrl": answer_url, "maxHours": 24, "maxCards": 5}
+        want = {"enabled": True, "allowedTypes": ACTIVITY_TYPES, "feedUrl": feed_url, "answerUrl": answer_url, "maxHours": 24, "maxCards": 10}
         st, cur_act = adm.status_call("GET", f"/apps/{app_id}/activity-settings")
         if st == 404 and not (isinstance(cur_act, dict) and cur_act.get("appId")):
             out(f"WARNING: GET activity-settings -> 404: the registry has no activity settings yet; skipped ({json.dumps(cur_act)[:200]})")
