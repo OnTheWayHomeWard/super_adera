@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Callbacks and checking a payment | Payments for mini apps</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Payments for mini apps</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and rules</a></li><li><a href="request.html">Asking a user to pay</a></li><li><a href="opening.html">Opening the payment in your page</a></li><li><a href="callbacks.html" class="current">Callbacks and checking a payment</a></li><li><a href="money.html">Your money in the partner portal</a></li><li><a href="testing.html">Testing with Bridge Lab</a></li><li><a href="errors.html">Errors</a></li></ul>
+</nav>
+<main>
+<h1>Callbacks and checking a payment</h1>
+<p class="lead">Adera tells your backend the result of every payment with a signed callback, and you can read a payment at any time with <code>GET /v1/payments/{id}</code>.</p>
+
+<h2 id="overview">Overview</h2>
+<p>Payment callbacks go to the same callback address staff set for your app and environment as your notification callbacks, with the same headers, signature and retry schedule (see "Statuses, retries and callbacks" in the "Mini-app backend API" guide). Without a callback address you get none: then use <code>GET /v1/payments/{id}</code>.</p>
+
+<h2 id="events">The two events</h2>
+<div class="table-wrap"><table><thead><tr><th><code>X-Adera-Event</code></th><th>When</th><th>Body fields</th></tr></thead><tbody>
+<tr><td><code>payment.succeeded</code></td><td>Stripe charged the card. Ship the order.</td><td><code>event</code>, <code>paymentId</code>, <code>orderRef</code>, <code>amount</code>, <code>currency</code>, <code>status</code> (<code>SUCCEEDED</code>), <code>at</code> (when paid), <code>fee</code>, <code>net</code>, <code>environment</code></td></tr>
+<tr><td><code>payment.failed</code></td><td>The user's card was declined and they closed the screen, the intent was cancelled, or nobody paid within 30 minutes.</td><td><code>event</code>, <code>paymentId</code>, <code>orderRef</code>, <code>amount</code>, <code>currency</code>, <code>status</code> (<code>FAILED</code> or <code>EXPIRED</code>), <code>at</code>, <code>failureCode</code> (for example <code>generic_decline</code>, <code>canceled</code>, <code>expired</code>), <code>environment</code></td></tr>
+</tbody></table></div>
+<p>Each event is sent at most once per payment (plus retries of that one callback). Money taken is never lost: in the rare case that Stripe reports a success after a payment was marked failed (a late 3-D Secure, a race with expiry), Adera records the money and you get <code>payment.succeeded</code> <em>after</em> <code>payment.failed</code>. Let a success win.</p>
+
+<h3 id="real">Real callback</h3>
+<p>The <code>payment.succeeded</code> Bridge Lab's backend received for the 25.00 USD payment of <a href="request.html#ex-201">this example</a>, with the 5% fee. The signature is shortened; Bridge Lab verified it against Adera's public key and answered 200.</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-15.</em></p>
+<h4>Request</h4><pre><code>POST {callbackUrl}  (Bridge Lab: /adera/events)
+Content-Type: application/json
+User-Agent: Adera-Callbacks/1
+X-Adera-Event: payment.succeeded
+X-Adera-Key-Id: adera-sig-202610
+X-Adera-Timestamp: 1797339119
+X-Adera-Signature: oPcctpWiODiDYsdW...
+Idempotency-Key: cdef8347-ac13-4fea-81cf-d30f8079074c
+
+{
+  "at": "2026-12-15T12:51:56.887644Z",
+  "fee": 125,
+  "net": 2375,
+  "event": "payment.succeeded",
+  "amount": 2500,
+  "status": "SUCCEEDED",
+  "currency": "USD",
+  "orderRef": "lab-mxopawv9-104f",
+  "paymentId": "93b15262-d9c3-4af9-95cc-4bb6bd6ccd01",
+  "environment": "DEV"
+}</code></pre>
+
+<h2 id="headers">Headers</h2>
+<div class="table-wrap"><table><thead><tr><th>Header</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>X-Adera-Event</code></td><td><code>payment.succeeded</code> or <code>payment.failed</code> (your endpoint also receives <code>notification.status</code> and consent events: branch on this header).</td></tr>
+<tr><td><code>X-Adera-Key-Id</code>, <code>X-Adera-Timestamp</code>, <code>X-Adera-Signature</code></td><td>Adera's ADERA-SIG-1 signature over the request, with Adera's key from <code>/.well-known/jwks.json</code>. Verify on the raw body, allow 5 minutes of clock difference.</td></tr>
+<tr><td><code>Idempotency-Key</code></td><td>A UUID for this event, the same on every retry. De-duplicate on it.</td></tr>
+<tr><td><code>User-Agent</code></td><td><code>Adera-Callbacks/1</code></td></tr>
+</tbody></table></div>
+
+<h2 id="handle">What your endpoint must do</h2>
+<ol>
+<li id="handle-verify">Read the raw body and verify the signature. Wrong: answer <code>401</code> and do nothing (Adera retries).</li>
+<li id="handle-dedupe">De-duplicate on <code>Idempotency-Key</code>.</li>
+<li id="handle-match">Find your order by <code>orderRef</code> (or <code>paymentId</code>); check <code>amount</code> and <code>currency</code> against the order.</li>
+<li id="handle-apply">Apply it harmlessly: "set paid", not "add one". A <code>payment.succeeded</code> beats an earlier <code>payment.failed</code>.</li>
+<li id="handle-answer">Answer any 2xx quickly (Adera waits at most 8 seconds); do slow work afterwards.</li>
+</ol>
+<p><strong>Retries:</strong> anything but a 2xx is retried with backoff (1 min, 2 min, 4 min … then every 4 hours) for 24 hours, then given up. If you were down that long, read the payment with <code>GET /v1/payments/{id}</code>.</p>
+
+<h2 id="get">Checking a payment</h2>
+<details class="endpoint" id="ep-get" open><summary><span class="method m-get">GET</span><span class="path">/v1/payments/{paymentId}</span><span class="sum">The payment now</span></summary><div class="body">
+<dl class="meta"><dt>Auth</dt><dd>ADERA-SIG-1, as for create; only your own app's payments (others: <code>404 not_found</code>)</dd></dl>
+<pre><code>{
+  "paymentId": "93b15262-d9c3-4af9-95cc-4bb6bd6ccd01",
+  "status": "SUCCEEDED",
+  "amount": 2500,
+  "currency": "USD",
+  "orderRef": "lab-mxopawv9-104f",
+  "userAlias": "u_p_…",
+  "description": {"en": "Bridge Lab test payment", "am": "የብሪጅ ላብ ሙከራ ክፍያ"},
+  "metadata": {"lab": true, "mode": "normal"},
+  "method": "card",
+  "cardBrand": "visa",
+  "cardLast4": "4242",
+  "fee": 125,
+  "net": 2375,
+  "failureCode": null,
+  "expiresAt": "2026-12-15T13:21:55.192682Z",
+  "createdAt": "2026-12-15T12:51:55.192682Z",
+  "paidAt": "2026-12-15T12:51:56.887644Z",
+  "availableAt": "2026-12-22T12:51:56.887644Z"
+}</code></pre>
+<p>Field list from the code (<code>partnerView</code>); the values are those of the captured payment, with <code>createdAt</code> and <code>availableAt</code> worked out (30 minutes before expiry, 7 days after payment), not captured.</p>
+<div class="table-wrap"><table><thead><tr><th><code>status</code></th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>CREATED</code></td><td>Waiting for the user.</td></tr>
+<tr><td><code>REQUIRES_ACTION</code></td><td>The user's bank asked for 3-D Secure.</td></tr>
+<tr><td><code>PROCESSING</code></td><td>The bank is still deciding.</td></tr>
+<tr><td><code>SUCCEEDED</code></td><td>Paid. Final.</td></tr>
+<tr><td><code>FAILED</code></td><td>Declined or cancelled. Final, unless Stripe later reports a success.</td></tr>
+<tr><td><code>EXPIRED</code></td><td>Nobody paid within 30 minutes. Final, with the same exception.</td></tr>
+</tbody></table></div>
+<p>Poll only when a callback is overdue: for example 10 s, 30 s, 1 min, then every few minutes until a final status.</p>
+</div></details>
+
+<div class="pager"><a class="prev" href="opening.html"><small>Previous</small>Opening the payment in your page</a><a class="next" href="money.html"><small>Next</small>Your money in the partner portal</a></div>
+<p class="footer">Adera guides &middot; payments for mini apps &middot; written 2026-12-15 against payment-service and Bridge Lab; examples marked as captured come from the staging server on 2026-12-15</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

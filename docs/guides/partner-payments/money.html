@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your money in the partner portal | Payments for mini apps</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Payments for mini apps</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and rules</a></li><li><a href="request.html">Asking a user to pay</a></li><li><a href="opening.html">Opening the payment in your page</a></li><li><a href="callbacks.html">Callbacks and checking a payment</a></li><li><a href="money.html" class="current">Your money in the partner portal</a></li><li><a href="testing.html">Testing with Bridge Lab</a></li><li><a href="errors.html">Errors</a></li></ul>
+</nav>
+<main>
+<h1>Your money in the partner portal</h1>
+<p class="lead">Where the money of successful payments goes, when you can withdraw it, and who in your team may.</p>
+
+<h2 id="overview">Overview</h2>
+<p>Adera collects the card payments on its own Stripe account and keeps a ledger per app and currency. You see it in the <strong>partner portal</strong>, Adera's website for partners: on the staging server <a href="http://157.245.133.250:9080/partners">http://157.245.133.250:9080/partners</a>. Sign in with your partner account (email code and authenticator app).</p>
+
+<h2 id="flow">From payment to bank</h2>
+<ol>
+<li id="money-pending">A payment succeeds: its <code>net</code> (amount minus Adera's fee) goes to your app's <strong>pending</strong> balance in that currency.</li>
+<li id="money-available">After the <strong>holding period</strong> (7 days on staging; set by Adera) it moves to <strong>available</strong>. The callback's payment has an <code>availableAt</code> time.</li>
+<li id="money-withdraw">An OWNER or FINANCE member asks for a withdrawal from the available balance (at least 20 USD or 500 ETB on staging). The amount is reserved.</li>
+<li id="money-approve">Adera staff approve or reject it. USD goes to your Stripe Connect account (set up from the portal); ETB to your approved bank account (staff mark it paid).</li>
+</ol>
+
+<h2 id="fees">Fees</h2>
+<p>A percentage of each successful payment (5% on staging), fixed when the payment is created and taken from your share, never added to the user's amount. The callback and <code>GET /v1/payments/{id}</code> show <code>fee</code> and <code>net</code>; the portal's transactions and monthly statement (also as CSV) list them.</p>
+
+<h2 id="roles">Who may do what</h2>
+<div class="table-wrap"><table><thead><tr><th>Role</th><th>See balances and transactions</th><th>Withdraw</th><th>Payout accounts</th></tr></thead><tbody>
+<tr><td>OWNER</td><td>yes</td><td>yes (company verified)</td><td>yes</td></tr>
+<tr><td>FINANCE</td><td>yes</td><td>yes (company verified)</td><td>no</td></tr>
+<tr><td>MANAGER, VIEWER</td><td>yes</td><td>no</td><td>no</td></tr>
+<tr><td>DEVELOPER</td><td>no</td><td>no</td><td>no</td></tr>
+</tbody></table></div>
+<p>A second payout account for a currency can be used 48 hours after Adera approves it (a protection against account takeover).</p>
+
+<div class="pager"><a class="prev" href="callbacks.html"><small>Previous</small>Callbacks and checking a payment</a><a class="next" href="testing.html"><small>Next</small>Testing with Bridge Lab</a></div>
+<p class="footer">Adera guides &middot; payments for mini apps &middot; written 2026-12-15 against payment-service and Bridge Lab; examples marked as captured come from the staging server on 2026-12-15</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

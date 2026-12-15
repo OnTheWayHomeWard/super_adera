@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Testing with Bridge Lab | Payments for mini apps</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Payments for mini apps</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and rules</a></li><li><a href="request.html">Asking a user to pay</a></li><li><a href="opening.html">Opening the payment in your page</a></li><li><a href="callbacks.html">Callbacks and checking a payment</a></li><li><a href="money.html">Your money in the partner portal</a></li><li><a href="testing.html" class="current">Testing with Bridge Lab</a></li><li><a href="errors.html">Errors</a></li></ul>
+</nav>
+<main>
+<h1>Testing with Bridge Lab</h1>
+<p class="lead">The staging server runs Stripe in TEST mode. Bridge Lab, Adera's test mini app, does everything your app must do, and its code is a working reference.</p>
+
+<h2 id="overview">Overview</h2>
+<p>On staging nothing is charged: only Stripe's test card numbers work. Bridge Lab's backend creates payments with a signed <code>POST /v1/payments</code>, its page opens them with <code>adera.requestPayment</code>, and its callback receiver verifies every <code>payment.succeeded</code> and <code>payment.failed</code>. Its code is in Adera's repository: <code>bridge-lab/server/payments.js</code> (create and read) and the callback receiver in <code>bridge-lab/server/partner.js</code>.</p>
+
+<h2 id="cards">Test cards</h2>
+<p>Any future expiry, any CVC, any postcode.</p>
+<div class="table-wrap"><table><thead><tr><th>Card</th><th>Result</th><th>You get</th></tr></thead><tbody>
+<tr><td><code>4242 4242 4242 4242</code></td><td>Succeeds</td><td><code>payment.succeeded</code></td></tr>
+<tr><td><code>4000 0000 0000 0002</code></td><td>Declined</td><td><code>payment.failed</code>, <code>failureCode</code> <code>generic_decline</code> (after the user closes the screen)</td></tr>
+<tr><td><code>4000 0025 0000 3155</code></td><td>3-D Secure, then succeeds</td><td><code>payment.succeeded</code></td></tr>
+</tbody></table></div>
+
+<h2 id="steps">Test your own app, step by step</h2>
+<ol>
+<li id="step-staff">Ask Adera staff for: <code>pay.request</code> on your app, the currencies and limits, your callback address on staging, and your DEV partner key and server address.</li>
+<li id="step-refused">Check the refusals first (no user needed to see them): a currency you may not take gives <code>400 currency_not_allowed</code>; more than your maximum gives <code>400 amount_above_maximum</code>; the same <code>idempotencyKey</code> twice gives <code>200</code> with <code>"replayed": true</code>.</li>
+<li id="step-pay">On a test phone with the Adera app: open your mini app, pay with 4242. Your backend must receive a verified <code>payment.succeeded</code> with <code>fee</code> and <code>net</code>.</li>
+<li id="step-decline">Pay with 4000 0000 0000 0002, close the screen: <code>payment.failed</code>.</li>
+<li id="step-expire">Create a payment and do nothing for 30 minutes: <code>payment.failed</code> with <code>EXPIRED</code>.</li>
+<li id="step-down">Make your callback endpoint answer 500 once: the same <code>Idempotency-Key</code> arrives again about a minute later.</li>
+<li id="step-portal">Check the payment in the partner portal's transactions.</li>
+</ol>
+
+<h2 id="bridge-lab-tests">Bridge Lab's own tests</h2>
+<p>Bridge Lab's payment tests PY01 to PY06 (for the Adera app team) show the expected behaviour: PY04 and PY05 the two refusals, PY06 the signed <code>payment.succeeded</code> with all its fields. The real captures in this guide come from those runs.</p>
+
+<div class="pager"><a class="prev" href="money.html"><small>Previous</small>Your money in the partner portal</a><a class="next" href="errors.html"><small>Next</small>Errors</a></div>
+<p class="footer">Adera guides &middot; payments for mini apps &middot; written 2026-12-15 against payment-service and Bridge Lab; examples marked as captured come from the staging server on 2026-12-15</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

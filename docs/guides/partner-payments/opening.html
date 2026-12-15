@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Opening the payment in your page | Payments for mini apps</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Payments for mini apps</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and rules</a></li><li><a href="request.html">Asking a user to pay</a></li><li><a href="opening.html" class="current">Opening the payment in your page</a></li><li><a href="callbacks.html">Callbacks and checking a payment</a></li><li><a href="money.html">Your money in the partner portal</a></li><li><a href="testing.html">Testing with Bridge Lab</a></li><li><a href="errors.html">Errors</a></li></ul>
+</nav>
+<main>
+<h1>Opening the payment in your page</h1>
+<p class="lead">Your page receives the <code>paymentId</code> from your backend and asks the super app to open Adera's payment screen with <code>adera.requestPayment</code>.</p>
+
+<h2 id="overview">Overview</h2>
+<p>The super app adds <code>window.adera</code> to your page (only on your registered addresses). <code>requestPayment</code> opens the payment screen over your page and resolves when the user closes it. The result tells your page what to show next; it does not tell your backend anything.</p>
+
+<h2 id="steps">Step by step</h2>
+<ol>
+<li id="step-create">The user taps "Pay" in your page. Your page asks your own backend to start the payment; your backend calls <code>POST /v1/payments</code> (<a href="request.html#create">Asking a user to pay</a>) and returns the <code>paymentId</code> to the page.</li>
+<li id="step-open">Your page calls <code>window.adera.requestPayment(paymentId)</code>.</li>
+<li id="step-wait">The user pays (or not) on Adera's screen. Your page waits.</li>
+<li id="step-result">The Promise resolves with <code>{status, paymentId}</code>. Show a matching screen.</li>
+<li id="step-confirm">Your page asks your backend for the order's state; your backend knows it from the callback or <code>GET /v1/payments/{id}</code>.</li>
+</ol>
+
+<h2 id="code">Code</h2>
+<pre><code>async function pay(orderId) {
+  // 1. your backend creates the payment (signed POST /v1/payments) and returns its id
+  const { paymentId } = await fetch("/api/orders/" + orderId + "/pay", { method: "POST" }).then((r) =&gt; r.json());
+
+  // 2. Adera's payment screen
+  let result;
+  try {
+    result = await window.adera.requestPayment(paymentId);
+  } catch (e) {
+    // e.code: invalid_params, busy, app_not_live, session_expired, service_unavailable, ...
+    return showMessage("Payment could not be opened. Please try again.");
+  }
+
+  // 3. a hint for this screen only
+  if (result.status === "succeeded") showMessage("Thank you! Confirming your order…");
+  else if (result.status === "pending") showMessage("Your bank is still confirming the payment.");
+  else if (result.status === "cancelled") showMessage("Payment not finished.");
+  else showMessage("The payment did not go through.");
+
+  // 4. the truth comes from your backend (callback or GET /v1/payments/{id})
+  const order = await pollOrder(orderId);   // until your backend says PAID or FAILED
+  render(order);
+}</code></pre>
+
+<h2 id="results">The result</h2>
+<div class="table-wrap"><table><thead><tr><th><code>status</code></th><th>Means</th></tr></thead><tbody>
+<tr><td><code>"succeeded"</code></td><td>Adera read a successful charge from Stripe when the screen closed.</td></tr>
+<tr><td><code>"failed"</code></td><td>The card was declined (or the payment expired) and the user closed the screen. The payment is over; to try again, create a new payment.</td></tr>
+<tr><td><code>"cancelled"</code></td><td>The user closed the screen without paying. The payment can still be opened again until it expires.</td></tr>
+<tr><td><code>"pending"</code></td><td>The bank is still deciding, or Adera could not read Stripe at that moment. Wait for the callback.</td></tr>
+</tbody></table></div>
+<div class="callout warn"><span class="label">The page's result is a hint</span><p>Never ship an order or unlock content because the page said <code>succeeded</code>: a page can be faked. Ship when your backend received a verified <code>payment.succeeded</code> callback, or when <code>GET /v1/payments/{id}</code> says <code>SUCCEEDED</code>.</p></div>
+
+<h2 id="errors">Errors</h2>
+<div class="table-wrap"><table><thead><tr><th><code>e.code</code></th><th>When</th></tr></thead><tbody>
+<tr><td><code>invalid_params</code></td><td>Not a payment id, or not a payment of this user.</td></tr>
+<tr><td><code>busy</code></td><td>A payment screen or a permission dialog is already open.</td></tr>
+<tr><td><code>app_not_live</code></td><td>Your app was paused or suspended.</td></tr>
+<tr><td><code>session_expired</code>, <code>account_not_active</code></td><td>The user's Adera session or account.</td></tr>
+<tr><td><code>service_unavailable</code></td><td>Payments are switched off, or Adera cannot be reached.</td></tr>
+<tr><td><code>too_many_requests</code>, <code>internal_error</code></td><td>Try again later.</td></tr>
+</tbody></table></div>
+
+<div class="pager"><a class="prev" href="request.html"><small>Previous</small>Asking a user to pay</a><a class="next" href="callbacks.html"><small>Next</small>Callbacks and checking a payment</a></div>
+<p class="footer">Adera guides &middot; payments for mini apps &middot; written 2026-12-15 against payment-service and Bridge Lab; examples marked as captured come from the staging server on 2026-12-15</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

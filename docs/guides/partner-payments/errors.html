@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Errors | Payments for mini apps</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Payments for mini apps</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and rules</a></li><li><a href="request.html">Asking a user to pay</a></li><li><a href="opening.html">Opening the payment in your page</a></li><li><a href="callbacks.html">Callbacks and checking a payment</a></li><li><a href="money.html">Your money in the partner portal</a></li><li><a href="testing.html">Testing with Bridge Lab</a></li><li><a href="errors.html" class="current">Errors</a></li></ul>
+</nav>
+<main>
+<h1>Errors</h1>
+<p class="lead">Every error of the payment API and of the bridge method, and what to do.</p>
+
+<h2 id="create">POST /v1/payments</h2>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th><code>error</code></th><th>Extra fields</th><th>When</th><th>Do</th></tr></thead><tbody>
+<tr><td>400</td><td><code>validation_failed</code></td><td><code>fields</code></td><td>A field is missing, wrong or unknown.</td><td>Fix the request.</td></tr>
+<tr><td>400</td><td><code>currency_not_allowed</code></td><td><code>fields.currency</code></td><td>Currency not allowed for your app.</td><td>Use an allowed currency or ask staff.</td></tr>
+<tr><td>400</td><td><code>amount_below_minimum</code></td><td><code>minimum</code>, <code>fields.amount</code></td><td>Below your minimum (USD at least 50).</td><td>-</td></tr>
+<tr><td>400</td><td><code>amount_above_maximum</code></td><td><code>maximum</code>, <code>fields.amount</code></td><td>Above your maximum.</td><td>-</td></tr>
+<tr><td>403</td><td><code>capability_not_granted</code></td><td><code>capability</code></td><td>No <code>pay.request</code>.</td><td>Ask staff.</td></tr>
+<tr><td>403</td><td><code>provider_disabled</code></td><td>-</td><td>Card payments switched off.</td><td>Try later.</td></tr>
+<tr><td>403</td><td><code>unknown_app</code></td><td>-</td><td>App not known to payments.</td><td>Ask staff.</td></tr>
+<tr><td>409</td><td><code>idempotency_key_reused</code></td><td>-</td><td>Same key, different body.</td><td>New key.</td></tr>
+<tr><td>422</td><td><code>user_unreachable</code></td><td>-</td><td>No user with this alias.</td><td>Check the alias.</td></tr>
+<tr><td>503</td><td><code>payments_disabled</code></td><td>-</td><td>All payments stopped.</td><td>Try later.</td></tr>
+</tbody></table></div>
+<p>Signature, key, environment and server-address errors are the same as for <code>/v1/notifications</code> (see the "Mini-app backend API" guide).</p>
+
+<h2 id="get">GET /v1/payments/{id}</h2>
+<p><code>404 not_found</code>: no such payment, or it belongs to another app.</p>
+
+<h2 id="bridge">adera.requestPayment</h2>
+<p>Rejects with <code>invalid_params</code>, <code>busy</code>, <code>app_not_live</code>, <code>session_expired</code>, <code>account_not_active</code>, <code>service_unavailable</code>, <code>too_many_requests</code> or <code>internal_error</code> (see <a href="opening.html#errors">Opening the payment</a>). A user closing the screen is not an error: <code>{"status": "cancelled"}</code>.</p>
+
+<h2 id="failure-codes">failureCode in payment.failed</h2>
+<div class="table-wrap"><table><thead><tr><th><code>failureCode</code></th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>generic_decline</code>, <code>insufficient_funds</code>, <code>expired_card</code>, … (Stripe's codes)</td><td>The card was declined.</td></tr>
+<tr><td><code>canceled</code></td><td>The charge was cancelled.</td></tr>
+<tr><td><code>expired</code></td><td>Nobody paid within 30 minutes.</td></tr>
+</tbody></table></div>
+
+<div class="pager"><a class="prev" href="testing.html"><small>Previous</small>Testing with Bridge Lab</a></div>
+<p class="footer">Adera guides &middot; payments for mini apps &middot; written 2026-12-15 against payment-service and Bridge Lab; examples marked as captured come from the staging server on 2026-12-15</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

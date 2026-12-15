@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asking a user to pay | Payments for mini apps</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Payments for mini apps</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Pages in this guide">
+<h4>This guide</h4>
+<ul><li><a href="index.html">Overview and rules</a></li><li><a href="request.html" class="current">Asking a user to pay</a></li><li><a href="opening.html">Opening the payment in your page</a></li><li><a href="callbacks.html">Callbacks and checking a payment</a></li><li><a href="money.html">Your money in the partner portal</a></li><li><a href="testing.html">Testing with Bridge Lab</a></li><li><a href="errors.html">Errors</a></li></ul>
+</nav>
+<main>
+<h1>Asking a user to pay</h1>
+<p class="lead"><code>POST /v1/payments</code>: your backend asks Adera to charge one user one amount. Adera answers with a <code>paymentId</code> that your page then opens.</p>
+
+<h2 id="overview">Overview</h2>
+<p>Create the payment on your backend, never in your page: the request is signed with your partner key, and only your backend knows the real price of the order. Creating a payment charges nothing; it only prepares Adera's payment screen for that user.</p>
+
+<h2 id="create">Create a payment</h2>
+<details class="endpoint" id="ep-create" open><summary><span class="method m-post">POST</span><span class="path">/v1/payments</span><span class="sum">Ask a user to pay</span></summary><div class="body">
+<dl class="meta"><dt>Auth</dt><dd>ADERA-SIG-1: <code>X-Adera-Key-Id</code>, <code>X-Adera-Timestamp</code>, <code>X-Adera-Signature</code>, from an allowed server address (as for notifications)</dd><dt>Capability</dt><dd><code>pay.request</code></dd><dt>Rate limit</dt><dd>600 per minute per client address (gateway route <code>partner-payments</code>)</dd><dt>Answer</dt><dd>Signed by Adera, as every partner API answer</dd></dl>
+<h4>Body</h4>
+<div class="table-wrap"><table><thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Rules</th></tr></thead><tbody>
+<tr><td><code>amount</code></td><td>integer</td><td>yes</td><td>Minor units (cents, santim), 1 to 99,999,999, within your app's minimum and maximum; USD at least 50.</td></tr>
+<tr><td><code>currency</code></td><td>string</td><td>yes</td><td><code>USD</code> or <code>ETB</code>, exactly in capitals, and allowed for your app.</td></tr>
+<tr><td><code>userAlias</code></td><td>string</td><td>yes</td><td>The user's alias in your app: <code>u_p_</code> plus 1 to 60 of <code>A-Z a-z 0-9 _</code>.</td></tr>
+<tr><td><code>orderRef</code></td><td>string</td><td>yes</td><td>Your order reference, 1 to 100 printable characters. Comes back in callbacks and in the user's screen if there is no description.</td></tr>
+<tr><td><code>idempotencyKey</code></td><td>string</td><td>yes</td><td>1 to 100 of <code>A-Z a-z 0-9 _ . : -</code>, unique per payment in your app. Reuse it only to retry the same request.</td></tr>
+<tr><td><code>description</code></td><td>object</td><td>no</td><td>What the user pays for, per language: <code>{"en": "...", "am": "..."}</code>; <code>en</code> required; each text up to 200 characters. Shown on the payment screen.</td></tr>
+<tr><td><code>metadata</code></td><td>object</td><td>no</td><td>Your own JSON, at most 2 KB. Returned by <code>GET /v1/payments/{id}</code>; never shown to the user.</td></tr>
+</tbody></table></div>
+<p>Unknown fields are refused (<code>400 validation_failed</code>).</p>
+
+<h4 id="ex-201">Created: 201</h4>
+<p><em>Real request and answer captured on the staging server on 2026-12-15.</em></p>
+<h4>Request</h4><pre><code>POST $GATEWAY/v1/payments
+X-Adera-Key-Id: &lt;key id&gt;
+X-Adera-Timestamp: &lt;unix seconds&gt;
+X-Adera-Signature: &lt;RS256 signature&gt;
+Content-Type: application/json
+
+{
+  "amount": 2500,
+  "currency": "USD",
+  "userAlias": "u_p_…",
+  "orderRef": "lab-mxopawv9-104f",
+  "idempotencyKey": "lab-mxopawv9-104f"
+}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 201 Created
+
+{
+  "paymentId": "93b15262-d9c3-4af9-95cc-4bb6bd6ccd01",
+  "status": "CREATED",
+  "amount": 2500,
+  "currency": "USD",
+  "expiresAt": "2026-12-15T13:21:55.192682Z"
+}</code></pre>
+<p>The capture shows the required fields. The same request also carried a description, <code>{"en": "Bridge Lab test payment", "am": "የብሪጅ ላብ ሙከራ ክፍያ"}</code> (the user's view of this payment shows it), and Bridge Lab sends a small <code>metadata</code> object too.</p>
+<p>Keep <code>paymentId</code> with your order, give it to your page, and wait for the callback. <code>status</code> is <code>CREATED</code>; <code>expiresAt</code> is 30 minutes later.</p>
+
+<h4 id="ex-currency">A currency your app may not take: 400</h4>
+<p><em>Real request and answer captured on the staging server on 2026-12-15.</em></p>
+<h4>Request</h4><pre><code>POST $GATEWAY/v1/payments
+Content-Type: application/json
+
+{"amount": 2500, "currency": "ETB", "…": "…"}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 400 Bad Request
+
+{"error": "currency_not_allowed", "fields": {"currency": "allowed: USD"}}</code></pre>
+<h4 id="ex-max">More than your app's maximum: 400</h4>
+<p><em>Real request and answer captured on the staging server on 2026-12-15.</em></p>
+<h4>Request</h4><pre><code>POST $GATEWAY/v1/payments
+Content-Type: application/json
+
+{"amount": 900000, "currency": "USD", "…": "…"}</code></pre>
+<h4>Answer</h4><pre class="out"><code>HTTP 400 Bad Request
+
+{"error": "amount_above_maximum", "maximum": 50000, "fields": {"amount": "at most 50000 (minor units)"}}</code></pre>
+<p>Both requests were otherwise like the 201 above (the "…" stands for the same fields). Nothing was created and no user saw anything.</p>
+</div></details>
+
+<h2 id="answers">Every answer</h2>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th>Body</th><th>When</th><th>Do</th></tr></thead><tbody>
+<tr><td>201</td><td><code>{paymentId, status, amount, currency, expiresAt}</code></td><td>Created.</td><td>Open it in your page.</td></tr>
+<tr><td>200</td><td>the same, plus <code>"replayed": true</code></td><td>The same <code>idempotencyKey</code> and the same body again.</td><td>Treat as the 201 (it is the same payment).</td></tr>
+<tr><td>400</td><td><code>validation_failed</code> + <code>fields</code></td><td>A field is missing or wrong, or unknown.</td><td>Fix the request.</td></tr>
+<tr><td>400</td><td><code>currency_not_allowed</code> + <code>fields.currency</code> ("allowed: USD")</td><td>Your app may not take this currency (or none yet).</td><td>Use an allowed one, or ask staff.</td></tr>
+<tr><td>400</td><td><code>amount_below_minimum</code> + <code>minimum</code></td><td>Below your app's minimum (USD: at least 50).</td><td>-</td></tr>
+<tr><td>400</td><td><code>amount_above_maximum</code> + <code>maximum</code></td><td>Above your app's maximum.</td><td>Split the order, or ask staff.</td></tr>
+<tr><td>403</td><td><code>capability_not_granted</code> + <code>capability</code></td><td>No <code>pay.request</code>.</td><td>Ask staff.</td></tr>
+<tr><td>403</td><td><code>provider_disabled</code></td><td>Card payments are switched off by Adera.</td><td>Tell the user payments are not available; try later.</td></tr>
+<tr><td>403</td><td><code>unknown_app</code></td><td>Your app is not known to the payment service.</td><td>Ask staff.</td></tr>
+<tr><td>409</td><td><code>idempotency_key_reused</code></td><td>The key was used before with a different body.</td><td>Use a new key for a new payment.</td></tr>
+<tr><td>422</td><td><code>user_unreachable</code></td><td>No Adera user has this alias for your app (or the account is gone).</td><td>Check the alias.</td></tr>
+<tr><td>503</td><td><code>payments_disabled</code></td><td>All payments stopped by Adera (emergency switch).</td><td>Try later.</td></tr>
+<tr><td>401, 403</td><td>signature errors</td><td>The ADERA-SIG-1 checks failed (see the "Mini-app backend API" guide).</td><td>Fix signing, key or server address.</td></tr>
+</tbody></table></div>
+
+<h2 id="retry">Retrying safely</h2>
+<ul>
+<li>On a timeout or a <code>5xx</code>, send <strong>exactly</strong> the same body with the same <code>idempotencyKey</code>. A good key is your order id plus an attempt number you raise only for a deliberately new payment.</li>
+<li>The replay check runs before the other checks, so a retry of a request that was created answers <code>200</code> even if your settings changed meanwhile.</li>
+<li>One order may need a new payment after <code>payment.failed</code> (declined, expired): use a new key.</li>
+</ul>
+
+<div class="pager"><a class="prev" href="index.html"><small>Previous</small>Overview and rules</a><a class="next" href="opening.html"><small>Next</small>Opening the payment in your page</a></div>
+<p class="footer">Adera guides &middot; payments for mini apps &middot; written 2026-12-15 against payment-service and Bridge Lab; examples marked as captured come from the staging server on 2026-12-15</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
