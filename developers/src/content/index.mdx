@@ -1,0 +1,55 @@
+---
+title: Adera Developers
+description: Guides and API reference for partners who build mini apps for the Adera super app.
+order: 0
+---
+
+<Hero title="Build mini apps for Adera">
+Your web app, opened inside the Adera super app. Adera brings signed-in users, consent for their data, notifications,
+activity cards and card payments. You bring your service.
+</Hero>
+
+<Cards>
+<Card title="Get started" href="/get-started" icon="book">What a mini app is, core ideas, and a quickstart from sign-in to your first notification.</Card>
+<Card title="Partner portal" href="/portal" icon="users">Your team, your mini apps, change requests, company details and your money.</Card>
+<Card title="Build your mini app" href="/mini-app" icon="code">The launch flow, the bridge in your page, permissions, profile and location.</Card>
+<Card title="Server API basics" href="/server-api" icon="shield">Keys, signed requests, errors, rate limits and the callbacks Adera sends you.</Card>
+<Card title="Notifications" href="/notifications" icon="bell">Reach users in the Adera inbox, by push, by SMS or by email.</Card>
+<Card title="Activities" href="/activities" icon="bolt">Interactive cards in the user's Activity tab: questions, choices, ratings, updates.</Card>
+<Card title="Payments" href="/payments" icon="card">Ask the user to pay by card. Adera confirms the result to your server.</Card>
+<Card title="Testing" href="/testing" icon="flask">The sandbox, test users, Bridge Lab, and the checks before you go live.</Card>
+<Card title="Reference" href="/reference/api-overview" icon="wallet">Every endpoint at a glance, error codes, glossary, FAQ and changelog.</Card>
+</Cards>
+
+## How it works
+
+<Flow steps={["User opens your mini app", "Adera opens your page", "Your page asks through the bridge", "Your server calls Adera"]} />
+
+1. The user taps your mini app in Adera. Adera opens your web page in a full screen view and passes a short-lived
+   launch token.
+2. Your server checks the token with Adera and learns which user opened the app (a private id, only for your app).
+3. Your page asks for what it needs through the bridge (`window.adera`): the user's name, phone or location, or a
+   payment. The user decides each time.
+4. Your server calls the Server API with signed requests (base URL <Placeholder name="ADERA_API" />) to send
+   notifications, post activity cards or create payments. Adera calls your server back with signed results.
+
+## Start here
+
+<Steps>
+<Step title="Sign in to the partner portal">
+Open the invitation email, sign in with an emailed code and your authenticator app, then add your team.
+[Partner portal](/portal)
+</Step>
+<Step title="Register your mini app">
+Make a key pair, then send Adera your entry URL, allowed origins, server addresses and public key.
+[Quickstart, step 2](/get-started/quickstart#step-2-send-adera-your-technical-details)
+</Step>
+<Step title="Launch it in the sandbox">
+Ask Adera to set your app live in the sandbox, open it from the Adera app, and check the launch token on your server.
+[Quickstart, step 3](/get-started/quickstart#step-3-your-first-launch)
+</Step>
+<Step title="Test, then go live">
+Try every flow with test users and Bridge Lab, then work through the go-live checklist.
+[Testing](/testing)
+</Step>
+</Steps>
