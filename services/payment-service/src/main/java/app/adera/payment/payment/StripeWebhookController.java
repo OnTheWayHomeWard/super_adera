@@ -24,9 +24,15 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * {@code POST /webhooks/stripe} (public, through the gateway). The Stripe-Signature header is checked against STRIPE_WEBHOOK_SECRET
- * (HMAC-SHA256 over the exact body, 5 minute tolerance) with Stripe's own library; without a configured secret every call is
- * refused. The event only says "look again": the PaymentIntent (or account) is re-read from Stripe and that is applied.
+ * Stripe's two event destinations (public, through the gateway). The Stripe-Signature header is checked (HMAC-SHA256 over the exact
+ * body, 5 minute tolerance) with Stripe's own library; without a configured secret every call is refused.
+ * <ul>
+ * <li>{@code POST /webhooks/stripe}, secret STRIPE_WEBHOOK_SECRET: v1 snapshot events, payment_intent.* (and account.updated).</li>
+ * <li>{@code POST /webhooks/stripe/accounts}, secret STRIPE_CONNECT_WEBHOOK_SECRET: v2 thin events about our connected accounts
+ * (v2.core.account[configuration.recipient].capability_status_updated and the other v2.core.account events); the account is
+ * {@code related_object.id}.</li>
+ * </ul>
+ * The event only says "look again": the PaymentIntent (or account) is re-read from Stripe and that is applied.
  * Events are handled once (stripe_event); a temporary failure answers 500 so Stripe retries.
  */
 @RestController
@@ -57,7 +63,17 @@ public class StripeWebhookController {
 	@PostMapping("/webhooks/stripe")
 	public ResponseEntity<Map<String, Object>> receive(@RequestHeader(value = "Stripe-Signature", required = false) String signature,
 			@RequestBody(required = false) byte[] raw) {
-		if (props.stripeWebhookSecret().isEmpty()) {
+		return handle(signature, raw, props.stripeWebhookSecret());
+	}
+
+	@PostMapping("/webhooks/stripe/accounts")
+	public ResponseEntity<Map<String, Object>> receiveAccounts(@RequestHeader(value = "Stripe-Signature", required = false) String signature,
+			@RequestBody(required = false) byte[] raw) {
+		return handle(signature, raw, props.stripeConnectWebhookSecret());
+	}
+
+	private ResponseEntity<Map<String, Object>> handle(String signature, byte[] raw, String secret) {
+		if (secret.isEmpty()) {
 			throw new ApiException(503, "webhook_not_configured");
 		}
 		String payload = raw == null ? "" : new String(raw, StandardCharsets.UTF_8);
@@ -65,7 +81,7 @@ public class StripeWebhookController {
 			throw new ApiException(400, "missing_signature");
 		}
 		try {
-			Webhook.Signature.verifyHeader(payload, signature, props.stripeWebhookSecret(), TOLERANCE_SECONDS);
+			Webhook.Signature.verifyHeader(payload, signature, secret, TOLERANCE_SECONDS);
 		}
 		catch (SignatureVerificationException e) {
 			log.warn("stripe webhook: bad signature ({})", e.getMessage());
@@ -81,7 +97,8 @@ public class StripeWebhookController {
 		String id = event.path("id").asString("");
 		String type = event.path("type").asString("");
 		JsonNode object = event.path("data").path("object");
-		String objectId = object.path("id").asString("");
+		// a v2 thin event names its object (related_object) instead of carrying it
+		String objectId = !object.path("id").asString("").isEmpty() ? object.path("id").asString("") : event.path("related_object").path("id").asString("");
 		if (id.isEmpty() || type.isEmpty()) {
 			throw new ApiException(400, "invalid_request");
 		}
@@ -94,7 +111,7 @@ public class StripeWebhookController {
 						p -> payments.applyIntent(p.id(), stripe.retrievePaymentIntent(objectId), PaymentStateMachine.Source.OBSERVED),
 						() -> log.info("stripe webhook {}: no payment for intent {}", type, objectId));
 			}
-			else if ("account.updated".equals(type) && !objectId.isEmpty()) {
+			else if (("account.updated".equals(type) || type.startsWith("v2.core.account")) && objectId.startsWith("acct_")) {
 				accounts.refreshByStripeId(objectId);
 			}
 		}

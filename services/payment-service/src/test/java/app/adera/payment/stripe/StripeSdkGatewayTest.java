@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 /** The real SDK adapter against a local stand-in for api.stripe.com: what we send, how answers and errors are read. */
 class StripeSdkGatewayTest {
 
-	record Seen(String method, String path, String body, String idempotencyKey, String auth) {
+	record Seen(String method, String path, String body, String idempotencyKey, String auth, String contentType, String version) {
 	}
 
 	HttpServer server;
@@ -33,7 +33,8 @@ class StripeSdkGatewayTest {
 		server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
 		server.createContext("/", ex -> {
 			seen.add(new Seen(ex.getRequestMethod(), ex.getRequestURI().toString(), new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8),
-					ex.getRequestHeaders().getFirst("Idempotency-Key"), ex.getRequestHeaders().getFirst("Authorization")));
+					ex.getRequestHeaders().getFirst("Idempotency-Key"), ex.getRequestHeaders().getFirst("Authorization"),
+						ex.getRequestHeaders().getFirst("Content-Type"), ex.getRequestHeaders().getFirst("Stripe-Version")));
 			byte[] out = answer.getBytes(StandardCharsets.UTF_8);
 			ex.getResponseHeaders().add("Content-Type", "application/json");
 			ex.sendResponseHeaders(status, out.length);
@@ -81,6 +82,7 @@ class StripeSdkGatewayTest {
 		assertThat(ok.status()).isEqualTo("succeeded");
 		assertThat(ok.cardBrand()).isEqualTo("visa");
 		assertThat(ok.cardLast4()).isEqualTo("4242");
+		assertThat(ok.chargeId()).isEqualTo("ch_1"); // the source_transaction of the partner's transfer
 		assertThat(seen.get(0).path()).startsWith("/v1/payment_intents/pi_9").contains("expand");
 
 		answer = """
@@ -110,24 +112,78 @@ class StripeSdkGatewayTest {
 	}
 
 	@Test
-	void connectAccountsLinksAndTransfers() {
-		answer = "{\"id\":\"acct_1\",\"object\":\"account\"}";
-		assertThat(gateway.createExpressAccount("US", Map.of("partnerId", "p"), "payout-account-x")).isEqualTo("acct_1");
-		assertThat(form(seen.get(0).body())).contains("type=express", "country=US", "capabilities[transfers][requested]=true");
-		answer = "{\"object\":\"account_link\",\"url\":\"https://connect.stripe.com/setup/e/acct_1/abc\"}";
+	void connectedAccountsUseAccountsV2() {
+		answer = "{\"id\":\"acct_1\",\"object\":\"v2.core.account\"}";
+		assertThat(gateway.createRecipientAccount(new StripeGateway.NewAccount("US", "owner@example.com", "Shop PLC", Map.of("partnerId", "p")),
+				"payout-account-x")).isEqualTo("acct_1");
+		Seen create = seen.get(0);
+		assertThat(create.method()).isEqualTo("POST");
+		assertThat(create.path()).isEqualTo("/v2/core/accounts");
+		assertThat(create.contentType()).startsWith("application/json");
+		assertThat(create.version()).isEqualTo(com.stripe.Stripe.API_VERSION);
+		assertThat(create.idempotencyKey()).isEqualTo("payout-account-x");
+		assertThat(create.body()).contains("\"contact_email\":\"owner@example.com\"", "\"display_name\":\"Shop PLC\"", "\"dashboard\":\"express\"",
+				"\"identity\":{\"country\":\"us\"}", "\"fees_collector\":\"application\"", "\"losses_collector\":\"application\"",
+				"\"stripe_transfers\":{\"requested\":true}", "\"include\":[\"configuration.recipient\"]", "\"partnerId\":\"p\"");
+
+		answer = "{\"object\":\"v2.core.account_link\",\"url\":\"https://connect.stripe.com/d/setup/e/abc\",\"expires_at\":\"2026-12-17T11:00:00Z\"}";
 		assertThat(gateway.createAccountLink("acct_1", "https://portal/return", "https://portal/refresh")).startsWith("https://connect.stripe.com/");
-		assertThat(form(seen.get(1).body())).contains("type=account_onboarding", "return_url=https://portal/return");
+		assertThat(seen.get(1).path()).isEqualTo("/v2/core/account_links");
+		assertThat(seen.get(1).body()).contains("\"account\":\"acct_1\"", "\"type\":\"account_onboarding\"", "\"fields\":\"eventually_due\"",
+				"\"return_url\":\"https://portal/return\"", "\"refresh_url\":\"https://portal/refresh\"");
+
 		answer = """
-				{"id":"acct_1","object":"account","details_submitted":true,"payouts_enabled":true,"charges_enabled":false,
-				 "external_accounts":{"object":"list","data":[{"id":"ba_1","object":"bank_account","bank_name":"STRIPE TEST BANK","last4":"6789"}]}}""";
-		StripeGateway.Account a = gateway.retrieveAccount("acct_1");
-		assertThat(a.detailsSubmitted()).isTrue();
-		assertThat(a.payoutsEnabled()).isTrue();
-		assertThat(a.bankLast4()).isEqualTo("6789");
+				{"id":"acct_1","object":"v2.core.account","configuration":{"recipient":{"capabilities":{"stripe_balance":{
+				   "payouts":{"status":"restricted","status_details":[{"code":"requirements_past_due"}]},"stripe_transfers":{"status":"restricted"}}}}},
+				 "requirements":{"entries":[{"awaiting_action_from":"user","description":"identity.entity_type"}]}}""";
+		StripeGateway.Account onboarding = gateway.retrieveAccount("acct_1");
+		assertThat(seen.get(2).method()).isEqualTo("GET");
+		assertThat(seen.get(2).path()).startsWith("/v2/core/accounts/acct_1").contains("include=configuration.recipient");
+		assertThat(onboarding.transfersActive()).isFalse();
+		assertThat(onboarding.requirementsDue()).isTrue();
+		answer = """
+				{"id":"acct_1","object":"v2.core.account","configuration":{"recipient":{"capabilities":{"stripe_balance":{
+				   "payouts":{"status":"active"},"stripe_transfers":{"status":"active","status_details":[]}}}}},"requirements":{"entries":[]}}""";
+		StripeGateway.Account active = gateway.retrieveAccount("acct_1");
+		assertThat(active.transfersActive()).isTrue();
+		assertThat(active.payoutsActive()).isTrue();
+		assertThat(active.requirementsDue()).isFalse();
+	}
+
+	@Test
+	void aTransferNamesItsSourceChargeAndGroup() {
 		answer = "{\"id\":\"tr_1\",\"object\":\"transfer\"}";
-		assertThat(gateway.createTransfer(2000, "USD", "acct_1", Map.of("withdrawalId", "w"), "withdrawal-w")).isEqualTo("tr_1");
-		assertThat(seen.get(3).idempotencyKey()).isEqualTo("withdrawal-w");
-		assertThat(form(seen.get(3).body())).contains("amount=2000", "currency=usd", "destination=acct_1");
+		assertThat(gateway.createTransfer(new StripeGateway.TransferRequest(9500, "USD", "acct_1", "ch_1", "pay-1", Map.of("paymentId", "pay-1"),
+				"payout-pay-1"))).isEqualTo("tr_1");
+		Seen s = seen.get(0);
+		assertThat(s.path()).isEqualTo("/v1/transfers");
+		assertThat(s.idempotencyKey()).isEqualTo("payout-pay-1");
+		assertThat(form(s.body())).contains("amount=9500", "currency=usd", "destination=acct_1", "source_transaction=ch_1", "transfer_group=pay-1",
+				"metadata[paymentId]=pay-1");
+		// from the balance (a manual withdrawal): no source
+		gateway.createTransfer(new StripeGateway.TransferRequest(2000, "USD", "acct_1", null, null, Map.of(), "withdrawal-w"));
+		assertThat(form(seen.get(1).body())).doesNotContain("source_transaction", "transfer_group");
+	}
+
+	@Test
+	void aRefusedTransferKeepsStripesMessage() {
+		status = 400;
+		answer = """
+				{"error":{"type":"invalid_request_error","code":"insufficient_capabilities_for_transfer",
+				 "message":"Your destination account needs to have the stripe_transfers capability enabled."}}""";
+		assertThatThrownBy(() -> gateway.createTransfer(new StripeGateway.TransferRequest(100, "USD", "acct_1", "ch_1", null, Map.of(), "k")))
+			.isInstanceOf(StripeFailure.class).satisfies(e -> {
+				StripeFailure f = (StripeFailure) e;
+				assertThat(f.code()).isEqualTo("insufficient_capabilities_for_transfer");
+				assertThat(f.temporary()).isFalse();
+				assertThat(f.providerMessage()).isEqualTo("Your destination account needs to have the stripe_transfers capability enabled.");
+			});
+		answer = "{\"error\":{\"type\":\"invalid_request_error\",\"code\":\"invalid_fields\",\"message\":\"identity.country is invalid\"}}";
+		assertThatThrownBy(() -> gateway.createRecipientAccount(new StripeGateway.NewAccount("ET", null, null, Map.of()), "k2"))
+			.isInstanceOf(StripeFailure.class).satisfies(e -> {
+				assertThat(((StripeFailure) e).temporary()).isFalse();
+				assertThat(((StripeFailure) e).providerMessage()).contains("identity.country is invalid");
+			});
 	}
 
 }

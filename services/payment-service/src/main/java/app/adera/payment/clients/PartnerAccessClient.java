@@ -23,8 +23,23 @@ public class PartnerAccessClient {
 	public record AppRole(UUID appId, String role) {
 	}
 
-	/** {@code name} is optional (not in the first version of the contract). */
-	public record Access(UUID memberId, UUID partnerId, String partnerStatus, String kycStatus, boolean owner, List<AppRole> apps, String name) {
+	/** The partner company as partner-service describes it (country: ISO 3166-1 alpha-2). */
+	public record Company(String legalName, String tradeName, String country) {
+
+		/** What the company is called in public: the trade name, else the legal name. */
+		public String displayName() {
+			return tradeName != null && !tradeName.isBlank() ? tradeName : legalName;
+		}
+
+	}
+
+	/** {@code name}, {@code email} and {@code company} are optional (not in the first version of the contract). */
+	public record Access(UUID memberId, UUID partnerId, String partnerStatus, String kycStatus, boolean owner, List<AppRole> apps, String name, String email,
+			Company company) {
+
+		public Access(UUID memberId, UUID partnerId, String partnerStatus, String kycStatus, boolean owner, List<AppRole> apps, String name) {
+			this(memberId, partnerId, partnerStatus, kycStatus, owner, apps, name, null, null);
+		}
 
 		public List<AppRole> appsOrEmpty() {
 			return apps == null ? List.of() : apps;
@@ -32,8 +47,18 @@ public class PartnerAccessClient {
 
 	}
 
+	/** Which partner runs an app, and whether it may be paid: ACTIVE and KYC VERIFIED. All but appId null when no partner runs it. */
+	public record AppPartner(UUID appId, UUID partnerId, String partnerStatus, String kycStatus) {
+
+		public boolean payable() {
+			return partnerId != null && "ACTIVE".equals(partnerStatus) && "VERIFIED".equals(kycStatus);
+		}
+
+	}
+
 	private final RestClient client;
 	private final TtlCache<UUID, Access> cache = new TtlCache<>(Duration.ofSeconds(30));
+	private final TtlCache<UUID, AppPartner> appCache = new TtlCache<>(Duration.ofSeconds(30));
 
 	public PartnerAccessClient(PaymentProperties props, RestClient.Builder builder) {
 		this.client = builder.baseUrl(props.partnerServiceUrl()).defaultHeaders(h -> {
@@ -63,8 +88,30 @@ public class PartnerAccessClient {
 		});
 	}
 
+	/** partner-service's {@code GET /internal/app-partner/{appId}}, cached 30 seconds. Empty when no partner runs the app. */
+	public Optional<AppPartner> appPartner(UUID appId) {
+		return appCache.get(appId, id -> {
+			try {
+				AppPartner partner = client.get().uri("/internal/app-partner/{id}", id).exchange((req, res) -> {
+					if (res.getStatusCode().value() == 404) {
+						return null;
+					}
+					if (!res.getStatusCode().is2xxSuccessful()) {
+						throw new UpstreamUnavailableException("partner-service answered " + res.getStatusCode().value(), null);
+					}
+					return res.bodyTo(AppPartner.class);
+				});
+				return Optional.ofNullable(partner).filter(p -> p.partnerId() != null);
+			}
+			catch (RestClientException e) {
+				throw new UpstreamUnavailableException("cannot reach partner-service", e);
+			}
+		});
+	}
+
 	public void clearCache() {
 		cache.clear();
+		appCache.clear();
 	}
 
 }

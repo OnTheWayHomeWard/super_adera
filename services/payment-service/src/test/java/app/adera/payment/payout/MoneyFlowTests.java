@@ -32,8 +32,13 @@ import tools.jackson.databind.JsonNode;
  * payout accounts (bank pattern, Stripe Connect onboarding, approval, 48 h wait for a changed account), every withdrawal
  * transition and its ledger effect, summary, transactions, statements and CSV.
  */
-@SpringBootTest(properties = { "adera.payment.workers-enabled=false", "adera.payment.gateway-secret=" + MoneyTestSupport.GW })
+@SpringBootTest(properties = { "adera.payment.workers-enabled=false", "adera.payment.gateway-secret=" + MoneyTestSupport.GW,
+		"adera.payment.stripe-connect-webhook-secret=" + MoneyFlowTests.ACCOUNTS_SECRET })
 class MoneyFlowTests extends MoneyTestSupport {
+
+	static final String ACCOUNTS_SECRET = "whsec_accounts_local";
+
+	@org.springframework.beans.factory.annotation.Autowired app.adera.payment.stripe.StripeGateway stripe;
 
 	UUID partnerId;
 	UUID app;
@@ -223,20 +228,23 @@ class MoneyFlowTests extends MoneyTestSupport {
 	}
 
 	@Test
-	void aUsdWithdrawalToAStripeAccountIsPaidByTransferAfterOnboardingAndApproval() throws Exception {
+	void aUsdWithdrawalToAStripeAccountIsPaidByTransferOnceStripeActivatedIt() throws Exception {
 		available(app, "USD", 10_000); // net 9 500
 		JsonNode onboarding = partner(post("/partner/api/v1/money/payout-accounts/stripe").content("{\"currency\":\"USD\"}"), owner, 201);
 		assertThat(onboarding.get("onboardingUrl").asString()).contains("/money/payout-accounts?stripe=return&id=");
 		String accountId = onboarding.get("payoutAccount").get("id").asString();
-		assertThat(onboarding.get("payoutAccount").get("status").asString()).isIn("NEEDS_STRIPE_ONBOARDING", "PENDING_APPROVAL");
-		// the partner comes back from Stripe's pages: refresh reads the connected account
+		assertThat(onboarding.get("payoutAccount").get("status").asString()).isIn("NEEDS_STRIPE_ONBOARDING", "APPROVED");
+		// the partner comes back from Stripe's pages: refresh reads the connected account; transfers active -> approved without staff
 		JsonNode refreshed = partner(get("/partner/api/v1/money/payout-accounts/" + accountId + "/refresh"), owner, 200);
-		assertThat(refreshed.get("status").asString()).isEqualTo("PENDING_APPROVAL");
+		assertThat(refreshed.get("status").asString()).isEqualTo("APPROVED");
+		assertThat(refreshed.get("usableNow").asBoolean()).isTrue();
+		assertThat(refreshed.get("isDefault").asBoolean()).isTrue();
+		assertThat(refreshed.get("stripe").get("transfersActive").asBoolean()).isTrue();
 		assertThat(refreshed.get("stripe").get("payoutsEnabled").asBoolean()).isTrue();
 		// a second "add" reuses the same connected account
 		assertThat(partner(post("/partner/api/v1/money/payout-accounts/stripe").content("{\"currency\":\"USD\"}"), owner, 201).get("payoutAccount").get("id")
 			.asString()).isEqualTo(accountId);
-		mvc.perform(asStaff(post("/admin/api/v1/payout-accounts/" + accountId + "/approve"), "ADMIN").content("{}")).andExpect(status().isOk());
+		mvc.perform(asStaff(post("/admin/api/v1/payout-accounts/" + accountId + "/approve"), "ADMIN").content("{}")).andExpect(status().isConflict());
 
 		String id = partner(post("/partner/api/v1/money/withdrawals").content("{\"appId\":\"" + app + "\",\"currency\":\"USD\",\"amount\":5000,\"payoutAccountId\":\""
 				+ accountId + "\"}"), owner, 201).get("id").asString();
@@ -247,6 +255,44 @@ class MoneyFlowTests extends MoneyTestSupport {
 		assertThat(b.get(AccountKind.APP_PAID_OUT)).isEqualTo(5_000);
 		assertThat(b.get(AccountKind.APP_AVAILABLE)).isEqualTo(4_500);
 		assertThat(ledger.check()).isEmpty();
+	}
+
+	@Test
+	void aStripeAccountIsApprovedWhenAThinV2EventSaysItsTransfersAreActive() throws Exception {
+		JsonNode onboarding = partner(post("/partner/api/v1/money/payout-accounts/stripe").content("{\"currency\":\"USD\"}"), owner, 201);
+		String id = onboarding.get("payoutAccount").get("id").asString();
+		String acct = onboarding.get("payoutAccount").get("stripe").get("accountId").asString();
+		app.adera.payment.stripe.FakeStripeGateway fake = (app.adera.payment.stripe.FakeStripeGateway) stripe;
+		// as if the partner had not finished Stripe's pages yet
+		fake.setTransfersActive(acct, false);
+		jdbc.sql("UPDATE payout_account SET status = 'NEEDS_STRIPE_ONBOARDING', is_default = FALSE, decided_at = NULL, usable_from = NULL WHERE id = CAST(:id AS uuid)")
+			.param("id", id).update();
+		String payload = "{\"id\":\"evt_test_" + UUID.randomUUID().toString().replace("-", "") + "\",\"object\":\"v2.core.event\","
+				+ "\"type\":\"v2.core.account[configuration.recipient].capability_status_updated\",\"livemode\":false,"
+				+ "\"related_object\":{\"id\":\"" + acct + "\",\"type\":\"v2.core.account\",\"url\":\"/v2/core/accounts/" + acct + "\"}}";
+		thinEvent(payload, ACCOUNTS_SECRET).andExpect(status().isOk());
+		assertThat(partner(get("/partner/api/v1/money/payout-accounts"), owner, 200).get(0).get("status").asString()).isEqualTo("NEEDS_STRIPE_ONBOARDING");
+
+		fake.setTransfersActive(acct, true);
+		thinEvent(payload.replace("evt_test_", "evt_test_2"), "whsec_wrong").andExpect(status().isBadRequest());
+		thinEvent(payload.replace("evt_test_", "evt_test_2"), ACCOUNTS_SECRET).andExpect(status().isOk());
+		JsonNode a = partner(get("/partner/api/v1/money/payout-accounts"), owner, 200).get(0);
+		assertThat(a.get("status").asString()).isEqualTo("APPROVED");
+		assertThat(a.get("isDefault").asBoolean()).isTrue();
+		assertThat(a.get("stripe").get("transfersStatus").asString()).isEqualTo("active");
+		// staff can still disable it
+		JsonNode rejected = body(mvc.perform(asStaff(post("/admin/api/v1/payout-accounts/" + id + "/reject"), "ADMIN").content("{\"reason\":\"not this company\"}"))
+			.andExpect(status().isOk()));
+		assertThat(rejected.get("status").asString()).isEqualTo("REJECTED");
+	}
+
+	private org.springframework.test.web.servlet.ResultActions thinEvent(String payload, String secret) throws Exception {
+		long ts = Instant.now().getEpochSecond();
+		javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+		mac.init(new javax.crypto.spec.SecretKeySpec(secret.getBytes(java.nio.charset.StandardCharsets.UTF_8), "HmacSHA256"));
+		String sig = java.util.HexFormat.of().formatHex(mac.doFinal((ts + "." + payload).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+		return mvc.perform(post("/webhooks/stripe/accounts").header("X-Gateway-Secret", GW).header("Stripe-Signature", "t=" + ts + ",v1=" + sig)
+			.contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(payload));
 	}
 
 	@Test

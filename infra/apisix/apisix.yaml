@@ -1067,9 +1067,10 @@ routes:
         redis_password: ${{APISIX_REDIS_PASSWORD}}
     upstream_id: payment-service
 
-  # ---- Stripe webhooks: no session; payment-service checks the Stripe-Signature with STRIPE_WEBHOOK_SECRET -------------------
+  # ---- Stripe webhooks: no session; payment-service checks the Stripe-Signature (STRIPE_WEBHOOK_SECRET for /webhooks/stripe,
+  # STRIPE_CONNECT_WEBHOOK_SECRET for /webhooks/stripe/accounts: v2 thin events about connected accounts) ----------------------
   - id: stripe-webhook
-    uris: ["/webhooks/stripe"]
+    uris: ["/webhooks/stripe", "/webhooks/stripe/accounts"]
     methods: ["POST"]
     priority: 30
     plugins:

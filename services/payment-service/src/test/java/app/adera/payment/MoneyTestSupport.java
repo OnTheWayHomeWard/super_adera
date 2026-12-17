@@ -58,7 +58,8 @@ public abstract class MoneyTestSupport {
 			apps.add(new PartnerAccessClient.AppRole((UUID) appRoles[i], (String) appRoles[i + 1]));
 		}
 		when(partnerAccess.access(eq(memberId))).thenReturn(Optional.of(new PartnerAccessClient.Access(memberId, partnerId, "ACTIVE", kyc, owner, apps,
-				owner ? "Owner Name" : "Member Name")));
+				owner ? "Owner Name" : "Member Name", "member-" + memberId.toString().substring(0, 8) + "@example.com",
+				new PartnerAccessClient.Company("Shop Share Company", "Shop", "US"))));
 		return new Member(memberId, partnerId);
 	}
 

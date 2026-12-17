@@ -256,8 +256,8 @@ public class WithdrawalService {
 		meta.put("note", note);
 		if ("STRIPE".equals(account.kind())) {
 			try {
-				String transfer = stripe.createTransfer(w.amount(), w.currency(), account.stripeAccountId(),
-						Map.of("withdrawalId", id.toString(), "appId", w.appId().toString(), "partnerId", w.partnerId().toString()), "withdrawal-" + id);
+				String transfer = stripe.createTransfer(new StripeGateway.TransferRequest(w.amount(), w.currency(), account.stripeAccountId(), null, null,
+						Map.of("withdrawalId", id.toString(), "appId", w.appId().toString(), "partnerId", w.partnerId().toString()), "withdrawal-" + id));
 				setStatus(id, "PAID", actor.id(), note, transfer, null, null);
 				ledger.paidOut(id, w.appId(), w.currency(), w.amount(), actor.id());
 				meta.put("transferId", transfer);

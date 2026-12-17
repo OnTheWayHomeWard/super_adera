@@ -17,6 +17,7 @@ import app.adera.payment.auth.PartnerMember;
 import app.adera.payment.auth.StaffActor;
 import app.adera.payment.auth.StaffRole;
 import app.adera.payment.clients.AuditClient;
+import app.adera.payment.clients.PartnerAccessClient;
 import app.adera.payment.common.ApiException;
 import app.adera.payment.common.Fields;
 import app.adera.payment.common.Masking;
@@ -26,19 +27,23 @@ import app.adera.payment.stripe.StripeFailure;
 import app.adera.payment.stripe.StripeGateway;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Where a partner's money goes. ETB: a bank account at a bank from the staff list (the number must match the bank's pattern);
- * staff pay it by hand. USD: a Stripe Connect Express account, onboarded on Stripe's own pages; staff approval then sends Stripe
- * transfers to it. Every new account waits for staff approval. A partner who already had an approved account for the currency
- * is CHANGING where money goes: the new account becomes usable only 48 hours after approval (time to notice a takeover).
+ * staff approve it, then payouts go to it through the local payout provider. USD: a Stripe connected account (Accounts v2,
+ * Express dashboard, recipient configuration), onboarded on Stripe's own pages; it is approved automatically as soon as Stripe
+ * activates transfers to it (Stripe verified the partner), and staff can still disable (reject) it. A partner who already had an
+ * approved account for the currency is CHANGING where money goes: the new account becomes usable only 48 hours after approval
+ * (time to notice a takeover). When an account becomes approved, the partner's money in that currency is paid out automatically
+ * ({@link PayoutAccountActivated}).
  *
  * <pre>
  * BANK   : PENDING_APPROVAL -> APPROVED | REJECTED ; any -> DISABLED (deleted by the owner)
- * STRIPE : NEEDS_STRIPE_ONBOARDING -> (onboarding finished, seen on refresh or account.updated) PENDING_APPROVAL -> APPROVED | REJECTED
+ * STRIPE : NEEDS_STRIPE_ONBOARDING -> (stripe_transfers active, seen on refresh, a webhook or the periodic check) APPROVED ; -> REJECTED by staff
  * </pre>
  */
 @Service
@@ -47,8 +52,8 @@ public class PayoutAccountService {
 	private static final Logger log = LoggerFactory.getLogger(PayoutAccountService.class);
 
 	public record PayoutAccount(UUID id, UUID partnerId, String currency, String kind, UUID bankId, String accountNumber, String accountHolder,
-			String stripeAccountId, boolean stripeDetailsSubmitted, boolean stripePayoutsEnabled, String status, String statusNote, Instant usableFrom,
-			boolean isDefault, UUID createdBy, UUID decidedBy, Instant decidedAt, Instant createdAt, Instant updatedAt) {
+			String stripeAccountId, boolean stripeDetailsSubmitted, boolean stripePayoutsEnabled, String stripeTransfersStatus, String status, String statusNote,
+			Instant usableFrom, boolean isDefault, UUID createdBy, UUID decidedBy, Instant decidedAt, Instant createdAt, Instant updatedAt) {
 
 		public boolean usableAt(Instant now) {
 			return "APPROVED".equals(status) && usableFrom != null && !usableFrom.isAfter(now);
@@ -63,14 +68,17 @@ public class PayoutAccountService {
 	private final StripeGateway stripe;
 	private final AuditClient audit;
 	private final PaymentProperties props;
+	private final ApplicationEventPublisher events;
 	private final Clock clock;
 
-	public PayoutAccountService(JdbcClient jdbc, BankService banks, StripeGateway stripe, AuditClient audit, PaymentProperties props, Clock clock) {
+	public PayoutAccountService(JdbcClient jdbc, BankService banks, StripeGateway stripe, AuditClient audit, PaymentProperties props,
+			ApplicationEventPublisher events, Clock clock) {
 		this.jdbc = jdbc;
 		this.banks = banks;
 		this.stripe = stripe;
 		this.audit = audit;
 		this.props = props;
+		this.events = events;
 		this.clock = clock;
 	}
 
@@ -144,8 +152,9 @@ public class PayoutAccountService {
 	}
 
 	/**
-	 * USD through Stripe Connect Express: creates the connected account once per partner (a second call re-issues a fresh onboarding
-	 * link for the same account) and answers the one-time onboarding link.
+	 * USD through Stripe: creates the connected account (Accounts v2) once per partner, in the partner company's country, named after
+	 * the company, with the owner's email as contact (a second call re-issues a fresh onboarding link for the same account), and
+	 * answers the one-time onboarding link.
 	 */
 	@Transactional
 	public StripeOnboarding addStripe(PartnerMember member, Map<String, Object> body) {
@@ -174,8 +183,12 @@ public class PayoutAccountService {
 			UUID id = UUID.randomUUID();
 			String stripeId;
 			try {
-				stripeId = stripe.createExpressAccount(props.stripeConnectCountry(), Map.of("partnerId", member.partnerId().toString(), "payoutAccountId",
-						id.toString()), "payout-account-" + id);
+				PartnerAccessClient.Company company = member.access().company();
+				String country = company != null && company.country() != null && company.country().matches("^[A-Za-z]{2}$") ? company.country()
+						: props.stripeConnectCountry();
+				stripeId = stripe.createRecipientAccount(new StripeGateway.NewAccount(country, member.access().email(),
+						company == null ? null : company.displayName(), Map.of("partnerId", member.partnerId().toString(), "payoutAccountId", id.toString())),
+						"payout-account-" + id);
 			}
 			catch (StripeFailure e) {
 				throw providerError(e);
@@ -209,13 +222,27 @@ public class PayoutAccountService {
 		return new StripeOnboarding(updated, url);
 	}
 
-	/** Also called for Stripe's account.updated webhook. Unknown accounts are ignored. */
+	/** Also called for Stripe's account webhooks (v1 account.updated, v2 account events). Unknown accounts are ignored. */
 	@Transactional
 	public void refreshByStripeId(String stripeAccountId) {
 		jdbc.sql("SELECT * FROM payout_account WHERE stripe_account_id = :s").param("s", stripeAccountId).query((rs, n) -> map(rs)).optional()
 			.ifPresent(this::refreshFromStripe);
 	}
 
+	/** Stripe accounts still onboarding (made in the last 30 days): the periodic check, so a missed webhook never leaves one waiting. */
+	@Transactional(readOnly = true)
+	public List<String> stillOnboarding() {
+		return jdbc.sql("""
+				SELECT stripe_account_id FROM payout_account WHERE kind = 'STRIPE' AND status IN ('NEEDS_STRIPE_ONBOARDING', 'PENDING_APPROVAL')
+				  AND created_at > :since ORDER BY updated_at LIMIT 100""").param("since", Timestamp.from(clock.instant().minus(Duration.ofDays(30))))
+			.query(String.class).list();
+	}
+
+	/**
+	 * Reads the connected account from Stripe and records its state. Once stripe_transfers is active, an account still onboarding (or
+	 * waiting for staff, from before automatic approval) is APPROVED automatically: Stripe has verified the partner. Must run in a
+	 * transaction.
+	 */
 	private PayoutAccount refreshFromStripe(PayoutAccount account) {
 		StripeGateway.Account remote;
 		try {
@@ -225,15 +252,40 @@ public class PayoutAccountService {
 			log.warn("payout account {}: could not read Stripe account: {}", account.id(), e.getMessage());
 			return account;
 		}
-		String status = account.status();
-		if ("NEEDS_STRIPE_ONBOARDING".equals(status) && remote.detailsSubmitted() && remote.payoutsEnabled()) {
-			status = "PENDING_APPROVAL";
-		}
+		PayoutAccount locked = lock(account.id());
+		Instant now = clock.instant();
 		jdbc.sql("""
-				UPDATE payout_account SET stripe_details_submitted = :d, stripe_payouts_enabled = :p, status = :s, updated_at = :now WHERE id = :id""")
-			.param("d", remote.detailsSubmitted()).param("p", remote.payoutsEnabled()).param("s", status).param("now", Timestamp.from(clock.instant()))
+				UPDATE payout_account SET stripe_details_submitted = :d, stripe_payouts_enabled = :p, stripe_transfers_status = :t, updated_at = :now
+				WHERE id = :id""")
+			.param("d", !remote.requirementsDue()).param("p", remote.payoutsActive()).param("t", remote.transfersStatus()).param("now", Timestamp.from(now))
 			.param("id", account.id()).update();
+		if (remote.transfersActive() && Set.of("NEEDS_STRIPE_ONBOARDING", "PENDING_APPROVAL").contains(locked.status())) {
+			Instant usableFrom = activate(locked, null, "Stripe verified the account and activated transfers", now);
+			log.info("payout account {} (partner {}): Stripe transfers active -> APPROVED, usable from {}", locked.id(), locked.partnerId(), usableFrom);
+		}
 		return find(account.id()).orElseThrow();
+	}
+
+	/**
+	 * APPROVED from now; usable at once, or after the waiting period when the partner is changing where money goes. Becomes the
+	 * default when the partner has none for the currency. Publishes {@link PayoutAccountActivated}. Returns usable_from.
+	 */
+	private Instant activate(PayoutAccount account, UUID decidedBy, String note, Instant now) {
+		// changing where money goes (the partner already had an approved account for this currency): a waiting period
+		Integer before = jdbc.sql("""
+				SELECT count(*) FROM payout_account WHERE partner_id = :p AND currency = :c AND id <> :id AND decided_at IS NOT NULL
+				  AND status IN ('APPROVED', 'DISABLED') AND (decided_by IS NOT NULL OR kind = 'STRIPE')""")
+			.param("p", account.partnerId()).param("c", account.currency()).param("id", account.id()).query(Integer.class).single();
+		Instant usableFrom = before > 0 ? now.plus(Duration.ofHours(props.changedAccountWaitHours())) : now;
+		Integer defaults = jdbc.sql("SELECT count(*) FROM payout_account WHERE partner_id = :p AND currency = :c AND is_default AND status <> 'DISABLED'")
+			.param("p", account.partnerId()).param("c", account.currency()).query(Integer.class).single();
+		jdbc.sql("""
+				UPDATE payout_account SET status = 'APPROVED', status_note = :note, usable_from = :u, decided_by = :by, decided_at = :now,
+				  is_default = :def, updated_at = :now WHERE id = :id""")
+			.param("note", note).param("u", Timestamp.from(usableFrom)).param("by", decidedBy).param("now", Timestamp.from(now))
+			.param("def", defaults == 0).param("id", account.id()).update();
+		events.publishEvent(new PayoutAccountActivated(account.partnerId(), account.currency(), account.id()));
+		return usableFrom;
 	}
 
 	private String onboardingLink(PayoutAccount account) {
@@ -303,20 +355,8 @@ public class PayoutAccountService {
 		}
 		String note = optionalText(body, "note");
 		Instant now = clock.instant();
-		// changing where money goes (the partner already had an approved account for this currency): a waiting period
-		Integer before = jdbc.sql("""
-				SELECT count(*) FROM payout_account WHERE partner_id = :p AND currency = :c AND id <> :id AND decided_at IS NOT NULL
-				  AND status IN ('APPROVED', 'DISABLED') AND decided_by IS NOT NULL""")
-			.param("p", account.partnerId()).param("c", account.currency()).param("id", id).query(Integer.class).single();
-		boolean changed = before > 0;
-		Instant usableFrom = changed ? now.plus(Duration.ofHours(props.changedAccountWaitHours())) : now;
-		Integer defaults = jdbc.sql("SELECT count(*) FROM payout_account WHERE partner_id = :p AND currency = :c AND is_default AND status <> 'DISABLED'")
-			.param("p", account.partnerId()).param("c", account.currency()).query(Integer.class).single();
-		jdbc.sql("""
-				UPDATE payout_account SET status = 'APPROVED', status_note = :note, usable_from = :u, decided_by = :by, decided_at = :now,
-				  is_default = :def, updated_at = :now WHERE id = :id""")
-			.param("note", note).param("u", Timestamp.from(usableFrom)).param("by", actor.id()).param("now", Timestamp.from(now))
-			.param("def", defaults == 0).param("id", id).update();
+		Instant usableFrom = activate(account, actor.id(), note, now);
+		boolean changed = usableFrom.isAfter(now);
 		Map<String, Object> meta = new LinkedHashMap<>();
 		meta.put("partnerId", account.partnerId());
 		meta.put("currency", account.currency());
@@ -398,6 +438,8 @@ public class PayoutAccountService {
 			s.put("accountId", a.stripeAccountId());
 			s.put("detailsSubmitted", a.stripeDetailsSubmitted());
 			s.put("payoutsEnabled", a.stripePayoutsEnabled());
+			s.put("transfersStatus", a.stripeTransfersStatus());
+			s.put("transfersActive", "active".equals(a.stripeTransfersStatus()));
 			out.put("stripe", s);
 		}
 		out.put("createdAt", a.createdAt());
@@ -441,7 +483,8 @@ public class PayoutAccountService {
 
 	static ApiException providerError(StripeFailure e) {
 		log.warn("stripe: {}", e.getMessage());
-		return e.temporary() ? new ApiException(503, "provider_unavailable") : new ApiException(502, "provider_error", Map.of("providerCode", e.code()));
+		return e.temporary() ? new ApiException(503, "provider_unavailable")
+				: new ApiException(502, "provider_error", Map.of("providerCode", e.code(), "providerMessage", e.providerMessage()));
 	}
 
 	private static Map<String, Object> partnerMeta(PartnerMember member) {
@@ -465,7 +508,8 @@ public class PayoutAccountService {
 	private static PayoutAccount map(ResultSet rs) throws SQLException {
 		return new PayoutAccount(rs.getObject("id", UUID.class), rs.getObject("partner_id", UUID.class), rs.getString("currency"), rs.getString("kind"),
 				rs.getObject("bank_id", UUID.class), rs.getString("account_number"), rs.getString("account_holder"), rs.getString("stripe_account_id"),
-				rs.getBoolean("stripe_details_submitted"), rs.getBoolean("stripe_payouts_enabled"), rs.getString("status"), rs.getString("status_note"),
+				rs.getBoolean("stripe_details_submitted"), rs.getBoolean("stripe_payouts_enabled"), rs.getString("stripe_transfers_status"),
+				rs.getString("status"), rs.getString("status_note"),
 				instant(rs, "usable_from"), rs.getBoolean("is_default"), rs.getObject("created_by", UUID.class), rs.getObject("decided_by", UUID.class),
 				instant(rs, "decided_at"), instant(rs, "created_at"), instant(rs, "updated_at"));
 	}

@@ -42,8 +42,11 @@ adera:
     # accepted unless PAYMENT_ALLOW_LIVE_KEYS=true. Never put a key in this file or in the repo: pass it through the environment.
     stripe-secret-key: ${STRIPE_SECRET_KEY:}
     stripe-webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+    # the second destination: v2 thin events about connected accounts, POST /webhooks/stripe/accounts
+    stripe-connect-webhook-secret: ${STRIPE_CONNECT_WEBHOOK_SECRET:}
     stripe-publishable-key: ${STRIPE_PUBLISHABLE_KEY:}
     allow-live-keys: ${PAYMENT_ALLOW_LIVE_KEYS:false}
+    # country of a new connected account when the partner company has none (normally the company's own country is used)
     stripe-connect-country: ${STRIPE_CONNECT_COUNTRY:US}
     # /dev/fake-stripe/** (enter a test card into the fake provider). Only with the fake provider in DEV.
     dev-endpoints: ${PAYMENT_DEV_ENDPOINTS:false}

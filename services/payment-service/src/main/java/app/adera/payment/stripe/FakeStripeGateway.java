@@ -16,8 +16,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * pm_card_chargeDeclinedInsufficientFunds, 4000000000009995 -> declined (insufficient_funds)
  * pm_card_threeDSecure2Required, 4000002500003155        -> requires_action; then authenticate(id, true|false)
  * </pre>
- * Connect: an Express account counts as onboarded once an onboarding link was created for it (like the GoBellMe dev mode).
- * Transfers succeed to known fake accounts and fail (no_such_destination) otherwise.
+ * Connect (Accounts v2): a new account is restricted; it counts as onboarded (stripe_transfers and payouts active) once an
+ * onboarding link was created for it. Transfers succeed to accounts whose stripe_transfers is active and are refused
+ * (insufficient_capabilities_for_transfer) otherwise; unknown destinations are refused (no_such_destination). Tests can switch an
+ * account's transfers on or off ({@link #setTransfersActive}) and make the next transfers fail ({@link #failNextTransfers}).
  */
 public class FakeStripeGateway implements StripeGateway {
 
@@ -51,6 +53,8 @@ public class FakeStripeGateway implements StripeGateway {
 	private final Map<String, String> idempotency = new ConcurrentHashMap<>();
 	private final Map<String, Account> accounts = new ConcurrentHashMap<>();
 	private final Map<String, Map<String, Object>> transfers = new ConcurrentHashMap<>();
+	private final java.util.concurrent.atomic.AtomicInteger failNext = new java.util.concurrent.atomic.AtomicInteger();
+	private volatile StripeFailure failWith;
 
 	@Override
 	public String mode() {
@@ -64,7 +68,7 @@ public class FakeStripeGateway implements StripeGateway {
 		}
 		String id = idempotency.computeIfAbsent("pi:" + idempotencyKey, k -> {
 			String pi = "pi_fake_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
-			intents.put(pi, new Intent(pi, "requires_payment_method", pi + "_secret_fake", amount, currency, null, null, null, null, Map.copyOf(metadata)));
+			intents.put(pi, new Intent(pi, "requires_payment_method", pi + "_secret_fake", amount, currency, null, null, null, null, Map.copyOf(metadata), null));
 			return pi;
 		});
 		return intents.get(id);
@@ -117,21 +121,21 @@ public class FakeStripeGateway implements StripeGateway {
 	}
 
 	@Override
-	public String createExpressAccount(String country, Map<String, String> metadata, String idempotencyKey) {
+	public String createRecipientAccount(NewAccount account, String idempotencyKey) {
+		if (account.country() == null || !account.country().matches("^[A-Za-z]{2}$")) {
+			throw new StripeFailure("invalid_fields", "identity.country must be a 2-letter country code", false, null);
+		}
 		return idempotency.computeIfAbsent("acct:" + idempotencyKey, k -> {
 			String id = "acct_fake_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
-			accounts.put(id, new Account(id, false, false, false, null, null));
+			accounts.put(id, new Account(id, "restricted", "restricted", true));
 			return id;
 		});
 	}
 
 	@Override
 	public String createAccountLink(String accountId, String returnUrl, String refreshUrl) {
-		Account a = accounts.get(accountId);
-		if (a == null) {
-			throw new StripeFailure("resource_missing", "No such account: " + accountId, false, null);
-		}
-		accounts.put(accountId, new Account(accountId, true, true, false, "STRIPE TEST BANK", "6789"));
+		retrieveAccount(accountId);
+		accounts.put(accountId, new Account(accountId, "active", "active", false));
 		return returnUrl + (returnUrl.contains("?") ? "&" : "?") + "fake_onboarding=complete";
 	}
 
@@ -144,15 +148,42 @@ public class FakeStripeGateway implements StripeGateway {
 		return a;
 	}
 
+	/** Tests: the account finished (true) or lost (false) Stripe's verification. */
+	public void setTransfersActive(String accountId, boolean active) {
+		retrieveAccount(accountId);
+		accounts.put(accountId, new Account(accountId, active ? "active" : "restricted", active ? "active" : "restricted", !active));
+	}
+
+	/** Tests: the next {@code n} transfers fail with this (temporary or not); 0 clears it. */
+	public void failNextTransfers(int n, StripeFailure failure) {
+		failWith = failure;
+		failNext.set(n);
+	}
+
 	@Override
-	public String createTransfer(long amount, String currency, String destinationAccountId, Map<String, String> metadata, String idempotencyKey) {
-		return idempotency.computeIfAbsent("tr:" + idempotencyKey, k -> {
-			Account a = accounts.get(destinationAccountId);
-			if (a == null || !a.payoutsEnabled()) {
-				throw new StripeFailure("no_such_destination", "the destination account cannot receive transfers", false, null);
+	public String createTransfer(TransferRequest t) {
+		if (failNext.get() > 0 && failNext.getAndDecrement() > 0) {
+			throw failWith;
+		}
+		return idempotency.computeIfAbsent("tr:" + t.idempotencyKey(), k -> {
+			Account a = accounts.get(t.destination());
+			if (a == null) {
+				throw new StripeFailure("no_such_destination", "No such destination: '" + t.destination() + "'", false, null,
+						"No such destination: '" + t.destination() + "'");
+			}
+			if (!a.transfersActive()) {
+				throw new StripeFailure("insufficient_capabilities_for_transfer", "the destination account cannot receive transfers", false, null,
+						"Your destination account needs to have the configurations.recipient.capabilities.stripe_balance.stripe_transfers capability enabled.");
 			}
 			String id = "tr_fake_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
-			transfers.put(id, Map.of("amount", amount, "currency", currency, "destination", destinationAccountId));
+			Map<String, Object> transfer = new HashMap<>();
+			transfer.put("amount", t.amount());
+			transfer.put("currency", t.currency());
+			transfer.put("destination", t.destination());
+			transfer.put("sourceTransaction", t.sourceTransaction());
+			transfer.put("transferGroup", t.transferGroup());
+			transfer.put("idempotencyKey", t.idempotencyKey());
+			transfers.put(id, transfer);
 			return id;
 		});
 	}
@@ -161,8 +192,14 @@ public class FakeStripeGateway implements StripeGateway {
 		return transfers.get(id);
 	}
 
+	/** Tests: every transfer made so far (id -> fields). */
+	public Map<String, Map<String, Object>> transfers() {
+		return Map.copyOf(transfers);
+	}
+
 	private Intent put(Intent i, String status, String brand, String last4, String errorCode, String errorMessage) {
-		Intent next = new Intent(i.id(), status, i.clientSecret(), i.amount(), i.currency(), brand, last4, errorCode, errorMessage, i.metadata());
+		String charge = "succeeded".equals(status) ? "ch_fake_" + i.id().substring(Math.max(0, i.id().length() - 16)) : i.chargeId();
+		Intent next = new Intent(i.id(), status, i.clientSecret(), i.amount(), i.currency(), brand, last4, errorCode, errorMessage, i.metadata(), charge);
 		intents.put(i.id(), next);
 		return next;
 	}
