@@ -43,7 +43,7 @@
 <tr><td><strong>Your own users only</strong></td><td>You name the user by their alias in your app (<code>u_p_...</code>). Only that user can see and pay the payment.</td></tr>
 <tr><td><strong>30 minutes</strong></td><td>A payment nobody pays expires 30 minutes after it was created; you get <code>payment.failed</code> with status <code>EXPIRED</code>.</td></tr>
 <tr><td><strong>Trust the callback, not the page</strong></td><td>Ship the order only when your backend got a verified <code>payment.succeeded</code>, or <code>GET /v1/payments/{id}</code> says <code>SUCCEEDED</code>.</td></tr>
-<tr><td><strong>Fee</strong></td><td>Adera keeps a fee from each successful payment (a percentage set by staff, 5% on staging, fixed when the payment is created). The callback tells you <code>fee</code> and <code>net</code>. The user pays exactly the amount you asked; no fee is added on top.</td></tr>
+<tr><td><strong>Fee</strong></td><td>Adera keeps a fee from each successful payment (a percentage set by staff, 5% on staging unless Adera agreed another fee for your app, fixed when the payment is created; the portal shows your app's fee). The callback tells you <code>fee</code> and <code>net</code>. The user pays exactly the amount you asked; no fee is added on top.</td></tr>
 </tbody></table></div>
 
 <h2 id="at-a-glance">The API at a glance</h2>

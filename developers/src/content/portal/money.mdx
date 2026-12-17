@@ -33,8 +33,13 @@ each app and currency. Adera moves due money every day, and also each time you o
 
 ## Fees
 
-Adera takes a fee on each successful payment: **5% of the amount** for card payments, rounded to the nearest minor
-unit. The fee is fixed when the payment is created, so a later fee change never changes an old payment.
+Adera takes a fee on each successful payment: **5% of the amount** for card payments (the general fee), rounded to the
+nearest minor unit. Adera may agree a **different fee for one of your mini apps**; fees can differ from app to app. The
+fee is fixed when the payment is created, so a later fee change never changes an old payment.
+
+**Your fee** is shown in the portal for each mini app: on the app's **Money** tab ("Adera's fee on this app's new card
+payments: USD 4.5%, ETB 5%"), on its **Limits & settings** tab (Payment settings, "Adera's fee (card)"), and in the
+**Fee** column of **Money › Balances**. It is the fee your app's new payments get.
 
 | Example | Value |
 | --- | --- |
@@ -42,7 +47,9 @@ unit. The fee is fixed when the payment is created, so a later fee change never 
 | Fee (5%) | 10.00 ETB |
 | Net to you | 190.00 ETB, pending for 7 days, then available |
 
-Adera sets the fee and the holding period for all partners and may change them; the change never applies to payments already made. Each transaction shows its own fee and its own **Available from** date.
+Adera sets the general fee and the holding period for all partners, can set a different fee for one mini app, and may
+change them; a change never applies to payments already made. Each transaction shows its own fee and its own
+**Available from** date.
 
 ## Balances tab
 
@@ -53,6 +60,7 @@ One row per mini app and currency:
 | Available | You can withdraw this now |
 | Pending | Still in the holding period |
 | Next release | When the next pending money becomes available |
+| Fee | Adera's fee on this app's new card payments in this currency |
 | In withdrawal | Waiting to be paid out |
 | Total received | Everything users paid, before fees |
 | Fees | Everything Adera took as fees |

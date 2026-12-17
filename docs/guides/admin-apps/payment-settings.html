@@ -26,7 +26,7 @@
 <li><a href="environments-and-ips.html">Environments and IPs</a></li>
 <li><a href="partner-keys.html">Partner keys</a></li>
 <li><a href="templates.html">Templates</a></li>
-<li><a href="payment-settings.html" class="current">Payment settings</a><ul><li><a href="#overview">Overview</a></li><li><a href="#fields">Fields</a></li><li><a href="#endpoint">Endpoint</a></li><li><a href="#not-built">Not built yet</a></li></ul></li>
+<li><a href="payment-settings.html" class="current">Payment settings</a><ul><li><a href="#overview">Overview</a></li><li><a href="#fields">Fields</a></li><li><a href="#endpoint">Endpoint</a></li><li><a href="#own-fee">This app's fee</a></li><li><a href="#app-money">The app's money</a></li><li><a href="#not-built">Not built yet</a></li></ul></li>
 <li><a href="notification-log-and-usage.html">Notification log and usage</a></li>
 <li><a href="reviews-reports-audit.html">Reviews, reports, audit</a></li>
 <li><a href="runbooks.html">Runbooks</a></li>
@@ -35,16 +35,17 @@
 </ul></nav>
 <main>
 <h1>Payment settings</h1>
-<p class="lead">Which currencies and amounts a mini app may charge (policy only until payments are built).</p>
+<p class="lead">Which currencies and amounts a mini app may charge, the fee Adera takes from its payments, and its money (balances, transactions, withdrawals).</p>
 <h2 id="overview">Overview</h2>
 <p>Payment settings say which currencies a mini app may charge in, whether it may place a <em>hold</em> (reserve money now, charge later), and the smallest and largest single amount it may ask for.</p>
-<div class="callout warn"><span class="label">Policy only for now</span><p>The payment feature itself (the <code>pay.request</code> capability and the flow that asks a user to pay) is <strong>not built yet</strong>. These settings are stored, audited and shown in the backoffice so the policy is already in place when payments ship, but no service enforces them today. Do not promise partners that a limit set here stops anything yet.</p></div>
+<p>The app page's <em>Payment</em> tab in the backoffice shows, top to bottom: <strong>Payment settings</strong> (this form), <strong>Fees for this app</strong> (the general fee and, if you set one, the app's own fee), <strong>Money</strong> (balances per currency and payment counts), <strong>Transactions</strong> (the app's payments; a row opens the payment) and <strong>Withdrawals</strong> (the app's withdrawals, with a link to the withdrawals queue filtered to the app).</p>
+<div class="callout ok"><span class="label">Enforced by payments</span><p>When a mini app asks for a payment (<code>POST /v1/payments</code>, capability <code>pay.request</code>), payment-service refuses a currency that is not allowed here (<code>currency_not_allowed</code>) and an amount outside the minimum and maximum (<code>amount_below_minimum</code>, <code>amount_above_maximum</code>). It reads these settings from the registry with a short cache (about 15 seconds), so a change bites within that time. Holds are not built: <code>allowHold</code> is stored only.</p></div>
 <div class="callout why"><span class="label">Why this exists</span>Money limits belong to the platform, not to the partner: a small pilot partner should be able to charge only in ETB and only between 10 and 5,000, and only a trusted one may use holds. Putting these rules next to the capability decision means they are reviewed by the same people.</div>
 <h2 id="fields">Fields</h2>
 <div class="table-wrap"><table><thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Rules</th><th>Why</th></tr></thead><tbody><tr><td><code>allowedCurrencies</code></td><td>list of strings or null</td><td>no</td><td>Each <code>ETB</code> or <code>USD</code> (any letter case, stored upper case, duplicates removed). An empty list or <code>null</code> means no currency. Omitted: unchanged (empty the first time).</td><td>A partner charging in the wrong currency is a support problem.</td></tr><tr><td><code>allowHold</code></td><td>boolean or null</td><td>no</td><td><code>true</code> allows authorise-now-capture-later; <code>false</code> or <code>null</code> turns holds off; another value is a 400 (it used to be treated as false). Omitted: unchanged (off the first time).</td><td>Holds tie up the user's money; enable them deliberately.</td></tr><tr><td><code>minAmountMinor</code></td><td>integer &ge; 0 or null</td><td>no</td><td>In <strong>minor units</strong> (cents or santim): 1000 = 10.00. <code>null</code> = no minimum. Omitted = unchanged.</td><td>Avoid dust payments.</td></tr><tr><td><code>maxAmountMinor</code></td><td>integer &ge; 0 or null</td><td>no</td><td>Same units. <code>null</code> = no maximum. Omitted = unchanged. <code>minAmountMinor</code> must not exceed it (checked on the values as they will be stored, so raising only the minimum above the stored maximum is refused).</td><td>Cap on a single payment.</td></tr></tbody></table></div>
 <div class="callout ok"><span class="label">Merge since 2026-10-26</span><p>The PUT <strong>merges</strong>: a field you leave out keeps its current value, and an explicit <code>null</code> clears it: <code>allowedCurrencies: null</code> becomes the empty list (no currency), <code>allowHold: null</code> becomes <code>false</code>, <code>minAmountMinor: null</code> / <code>maxAmountMinor: null</code> mean no limit. The first time (<code>payment</code> is <code>null</code> in <code>GET /admin/api/v1/apps/{appId}</code>) omitted fields take those same empty values. Before this change the PUT replaced all four fields, so a one-field PUT silently cleared the others (the backoffice always sends all four, so it was not affected).</p></div>
 <h2 id="endpoint">Endpoint</h2>
-<details class="endpoint" id="ep-payment-set" open><summary><span class="method m-put">PUT</span><span class="path">/admin/api/v1/apps/{appId}/payment-settings</span><span class="sum">Set payment settings</span></summary><div class="body"><dl class="meta"><dt>Who may call</dt><dd>ADMIN or SUPER_ADMIN</dd><dt>Auth</dt><dd>Staff session Bearer token at assurance level aal2 (<code>Authorization: Bearer $TOKEN</code>)</dd><dt>Rate limit</dt><dd>300 requests per minute per client IP at the gateway (HTTP 429 beyond that)</dd><dt>Backoffice</dt><dd>App &gt; <em>Payment</em> (Allowed currencies, "Allow holds", Minimum and Maximum amount in minor units; a note says it is policy only)</dd><dt>Audit name</dt><dd><code>payment.set</code> (meta: currencies, allowHold, minAmountMinor, maxAmountMinor; the merged values)</dd><dt>Reversible</dt><dd>Yes: send the previous values</dd></dl>
+<details class="endpoint" id="ep-payment-set" open><summary><span class="method m-put">PUT</span><span class="path">/admin/api/v1/apps/{appId}/payment-settings</span><span class="sum">Set payment settings</span></summary><div class="body"><dl class="meta"><dt>Who may call</dt><dd>ADMIN or SUPER_ADMIN</dd><dt>Auth</dt><dd>Staff session Bearer token at assurance level aal2 (<code>Authorization: Bearer $TOKEN</code>)</dd><dt>Rate limit</dt><dd>300 requests per minute per client IP at the gateway (HTTP 429 beyond that)</dd><dt>Backoffice</dt><dd>App &gt; <em>Payment</em> &gt; <em>Payment settings</em> card (Allowed currencies, "Allow holds", Minimum and Maximum amount in minor units)</dd><dt>Audit name</dt><dd><code>payment.set</code> (meta: currencies, allowHold, minAmountMinor, maxAmountMinor; the merged values)</dd><dt>Reversible</dt><dd>Yes: send the previous values</dd></dl>
 <p><strong>Purpose.</strong> Creates or updates (merges into) the payment settings of one app. <strong>When to use it.</strong> When you grant <code>pay.request</code> to a partner, or change what it may charge.</p>
 <pre><code>curl -sS -X PUT "$GATEWAY/admin/api/v1/apps/$APP_ID/payment-settings" \
   -H "Authorization: Bearer $TOKEN" \
@@ -92,12 +93,61 @@ HTTP 200  {"allowedCurrencies": [], "allowHold": false, "minAmountMinor": 100, "
 PUT .../payment-settings  {"allowHold": "yes"}
 HTTP 400  {"error": "validation_failed", "fields": {"allowHold": "must be true or false (null = false)"}}</code></pre>
 <h4>Effects, audit</h4>
-<ul><li>Audit: <code>payment.set</code>, meta <code>{"currencies": [...], "allowHold": true, "minAmountMinor": 100, "maxAmountMinor": null}</code> (the merged values that were stored).</li><li>No other service reads these settings yet (see the box above). Reversible: send the previous values.</li><li>Setting payment settings does <strong>not</strong> grant <code>pay.request</code>: that is a separate decision on the <a href="capabilities.html">Capabilities</a> page.</li></ul>
+<ul><li>Audit: <code>payment.set</code>, meta <code>{"currencies": [...], "allowHold": true, "minAmountMinor": 100, "maxAmountMinor": null}</code> (the merged values that were stored).</li><li>payment-service checks new payments against them (see the box above). Reversible: send the previous values.</li><li>Setting payment settings does <strong>not</strong> grant <code>pay.request</code>: that is a separate decision on the <a href="capabilities.html">Capabilities</a> page.</li></ul>
 <h4>Scenario</h4>
 <p>A ticketing partner is approved to take payments. You grant <code>pay.request</code> with the reason "To pay for tickets you choose", then set ETB only, min 1000 (10.00), max 5,000,000 (50,000.00), holds off.</p>
 </div></details>
+<h2 id="own-fee">This app's fee</h2>
+<p>Adera's fee is a percentage of each payment, per currency and payment method (card), in <strong>basis points</strong>: 500 = 5%, 450 = 4.5%. Every mini app pays the <strong>general fee</strong> (Money &gt; Payment settings, "General fee (all mini apps)") unless you give it <strong>its own fee</strong> here. The own fee is set per currency and method; a currency without one keeps the general fee.</p>
+<div class="callout why"><span class="label">Why this exists</span>A launch partner, a charity or a high-volume partner may be agreed a different rate. The general fee stays the rule; an exception is visible on the app's page, on the list "Apps with their own fee" (Money &gt; Payment settings), and in the audit log.</div>
+<ul>
+<li><strong>Frozen per payment.</strong> The fee a payment pays is fixed when the mini app creates it (the app's own fee if it has one, else the general fee). Changing or clearing the fee only affects payments created afterwards; a payment already created keeps its rate (shown as <code>feeBps</code> on the payment).</li>
+<li><strong>Partners see their effective fee.</strong> The partner portal shows the fee their app's new payments get (app &gt; Limits &amp; settings, app &gt; Money, Money &gt; Balances), never which apps have another rate.</li>
+<li><strong>Backoffice.</strong> App &gt; <em>Payment</em> &gt; <em>Fees for this app</em>: one row per currency and method with the general fee, the app's own fee (type it in %, Save), the fee new payments get (tag <em>Own fee</em> or <em>General</em>) and <em>Use general</em> to remove the own fee. VIEWER reads only.</li>
+</ul>
+<details class="endpoint" id="ep-app-money" open><summary><span class="method m-get">GET</span><span class="path">/admin/api/v1/money/apps/{appId}</span><span class="sum">One app's fees, balances and counts</span></summary><div class="body"><dl class="meta"><dt>Who may call</dt><dd>VIEWER and above</dd><dt>Auth</dt><dd>Staff session Bearer token at aal2</dd><dt>Backoffice</dt><dd>App &gt; <em>Payment</em> (Fees for this app, Money)</dd></dl>
+<p>Payments whose holding period is over are released first, so <code>available</code> is current. <code>fees.general</code> is the general fee, <code>fees.overrides</code> only the app's own fees, <code>fees.effective</code> what a new payment of the app gets. <code>balances</code> has one entry per currency the app has money in (minor units; <code>reserved</code> = in a withdrawal not paid yet). <code>counts.failed</code> counts FAILED and EXPIRED payments.</p>
+<pre class="out nocopy"><code>HTTP 200 OK
+
+{
+  "appId": "6f1c...",
+  "fees": {
+    "general":   {"ETB": {"card": 500}, "USD": {"card": 500}},
+    "overrides": {"USD": {"card": 450}},
+    "effective": {"ETB": {"card": 500}, "USD": {"card": 450}}
+  },
+  "balances": [
+    {"currency": "USD", "pending": 19100, "available": 0, "reserved": 0, "paidOut": 0,
+     "lifetimeGross": 20000, "lifetimeFees": 900, "lifetimeNet": 19100, "nextReleaseAt": "2026-12-24T10:00:00Z"}
+  ],
+  "counts": {"payments": 3, "succeeded": 2, "failed": 0}
+}</code></pre>
+</div></details>
+<details class="endpoint" id="ep-app-fee-set"><summary><span class="method m-put">PUT</span><span class="path">/admin/api/v1/money/apps/{appId}/fees</span><span class="sum">Give the app its own fee</span></summary><div class="body"><dl class="meta"><dt>Who may call</dt><dd>ADMIN or SUPER_ADMIN</dd><dt>Auth</dt><dd>Staff session Bearer token at aal2</dd><dt>Audit name</dt><dd><code>payment_fee.app_set</code> on the app (meta: <code>appId</code>, <code>feeBps</code> sent, <code>before</code> = the app's own fees before, <code>general</code>); it shows on the app's Audit tab</dd><dt>Reversible</dt><dd>Yes: set another value, or remove it (below)</dd></dl>
+<p><strong>Merges</strong>: only the currencies and methods you send change. Each value is a whole number of basis points from 0 to 5000 (0% to 50%); currencies USD or ETB; method <code>card</code>. Answers like the GET above.</p>
+<pre><code>curl -sS -X PUT "$GATEWAY/admin/api/v1/money/apps/$APP_ID/fees" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"feeBps": {"USD": {"card": 450}}}'</code></pre>
+<h4>Errors</h4>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th><code>error</code></th><th>When it happens</th></tr></thead><tbody><tr><td>400</td><td><code>validation_failed</code></td><td><code>fields.feeBps</code>: missing or empty, a currency other than USD/ETB, a method other than card, a value that is not a whole number from 0 to 5000; or an unknown field.</td></tr><tr><td>403</td><td><code>insufficient_role</code></td><td>VIEWER.</td></tr><tr><td>503</td><td><code>audit_unavailable</code></td><td>The audit log could not be written: nothing was changed; try again.</td></tr></tbody></table></div>
+</div></details>
+<details class="endpoint" id="ep-app-fee-clear"><summary><span class="method m-delete">DELETE</span><span class="path">/admin/api/v1/money/apps/{appId}/fees/{currency}/{method}</span><span class="sum">Back to the general fee</span></summary><div class="body"><dl class="meta"><dt>Who may call</dt><dd>ADMIN or SUPER_ADMIN</dd><dt>Audit name</dt><dd><code>payment_fee.app_clear</code> (meta: <code>currency</code>, <code>method</code>, <code>before</code> = the removed fee, <code>general</code>); not written when the app had no own fee there</dd></dl>
+<p>Removes the app's own fee for one currency and method (for example <code>/fees/USD/card</code>); new payments pay the general fee again. Calling it when there is nothing to remove is fine (HTTP 200). A bad currency or method is a 400 with <code>fields.currency</code> or <code>fields.method</code>. Answers like the GET above.</p>
+</div></details>
+<details class="endpoint" id="ep-app-fees-list"><summary><span class="method m-get">GET</span><span class="path">/admin/api/v1/money/app-fees</span><span class="sum">Every app with its own fee</span></summary><div class="body"><dl class="meta"><dt>Who may call</dt><dd>VIEWER and above</dd><dt>Backoffice</dt><dd>Money &gt; Payment settings, "Apps with their own fee" (each app links to its Payment tab)</dd></dl>
+<pre class="out nocopy"><code>{"items": [{"appId": "6f1c...", "currency": "USD", "method": "card", "feeBps": 450, "updatedAt": "2026-12-17T10:00:00Z", "updatedBy": "a3b2..."}]}</code></pre>
+</div></details>
+<h4>Scenario</h4>
+<p>The owner agrees 4.5% with a launch partner for card payments in USD. An admin opens the app, <em>Payment</em> tab, types 4.5 in the USD card row and saves: the row shows <em>Own fee</em> 4.5%, the partner's portal shows "USD 4.5%", and the next USD payment pays 4.5%. When the deal ends, <em>Use general</em> puts the app back on the general fee; payments made in between keep 4.5%.</p>
+
+<h2 id="app-money">The app's money</h2>
+<p>The staff payment and withdrawal lists filter by app with <code>?appId=</code> (the backoffice's Transactions and Withdrawals cards use them):</p>
+<ul>
+<li><code>GET /admin/api/v1/payments?appId=&amp;status=&amp;currency=&amp;cursor=&amp;limit=</code>: <code>{"items": [...], "nextCursor": ...}</code>, newest first; each payment has <code>orderRef</code>, <code>userAlias</code>, card brand and last 4, <code>amount</code>, <code>feeBps</code>, <code>fee</code>, <code>net</code>, <code>status</code>, <code>availableAt</code>.</li>
+<li><code>GET /admin/api/v1/withdrawals?appId=&amp;status=&amp;currency=&amp;partnerId=</code>: the app's withdrawals (Money &gt; Withdrawals has an App filter too).</li>
+</ul>
 <h2 id="not-built">Not built yet</h2>
-<ul><li>The payment flow itself (<code>pay.request</code>): nothing reads or enforces these settings yet.</li><li>Currencies other than ETB and USD.</li><li>Clearing the settings (there is no delete; send an empty currency list).</li></ul>
+<ul><li>Holds (<code>allowHold</code> is stored, nothing uses it).</li><li>Fees for payment methods other than card (Apple Pay and Google Pay will come through the card method).</li><li>Currencies other than ETB and USD.</li><li>Clearing the settings (there is no delete; send an empty currency list).</li></ul>
 
 <div class="pager"><a class="prev" href="templates.html"><small>Previous</small>Templates</a><a class="next" href="notification-log-and-usage.html"><small>Next</small>Notification log and usage</a></div>
 <p class="footer">Admin guide: managing mini apps. Examples were captured from a running dev stack (ADERA_ENV=dev) with a throwaway app and a temporary staff account, both removed afterwards. Ids, timestamps and key ids differ on your system.</p>

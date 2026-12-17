@@ -34,7 +34,7 @@
 </ol>
 
 <h2 id="fees">Fees</h2>
-<p>A percentage of each successful payment (5% on staging), fixed when the payment is created and taken from your share, never added to the user's amount. The callback and <code>GET /v1/payments/{id}</code> show <code>fee</code> and <code>net</code>; the portal's transactions and monthly statement (also as CSV) list them.</p>
+<p>A percentage of each successful payment (5% on staging), fixed when the payment is created and taken from your share, never added to the user's amount. Adera may agree a different fee for one of your apps: the portal shows the fee your app's new payments get (app &gt; Limits &amp; settings, app &gt; Money, and Money &gt; Balances). A change applies to payments created afterwards; each payment keeps the fee it was created with. The callback and <code>GET /v1/payments/{id}</code> show <code>fee</code> and <code>net</code>; the portal's transactions and monthly statement (also as CSV) list them.</p>
 
 <h2 id="roles">Who may do what</h2>
 <div class="table-wrap"><table><thead><tr><th>Role</th><th>See balances and transactions</th><th>Withdraw</th><th>Payout accounts</th></tr></thead><tbody>

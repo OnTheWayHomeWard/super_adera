@@ -29,11 +29,13 @@ See [Withdrawals and payout accounts](/portal/withdrawals-and-payout-accounts) f
 
 ## Fees
 
-Adera keeps a percentage of each **successful** payment: **5%** for card payments on the sandbox.
+Adera keeps a percentage of each **successful** payment: **5%** for card payments on the sandbox (the general fee).
 
+- Fees can **differ per mini app**: Adera may agree another fee for one of your apps. The partner portal shows the fee
+  your app's new payments get (the app's **Money** tab, **Limits & settings**, and **Money › Balances**).
 - The fee is taken from **your share**. It is never added to the user's amount: the user pays exactly what you asked.
 - It is rounded to the nearest minor unit (cent or santim).
-- It is fixed when the payment is created. A later fee change never changes an older payment.
+- It is fixed when the payment is created. A later fee change (for all apps or for your app) never changes an older payment.
 - Failed and expired payments cost nothing.
 
 | Example | Value |
@@ -52,7 +54,7 @@ These are the numbers of the real sandbox payment on [Payment callbacks](/paymen
 | Smallest withdrawal | 20 USD, or 500 ETB |
 | A new payout account can be used | 48 hours after Adera approves it |
 
-Adera sets these for all partners and may change them. A change never applies to payments already made.
+Adera sets these for all partners and may change them (the fee can also be set per mini app). A change never applies to payments already made.
 
 ## Who may see and move money
 
@@ -65,7 +67,7 @@ Adera sets these for all partners and may change them. A change never applies to
 
 ## In the partner portal
 
-- **Money › Balances**: available, pending, next release, in withdrawal, per app and currency.
+- **Money › Balances**: available, pending, next release, in withdrawal, and your fee, per app and currency.
 - **Money › Transactions**: every payment with its fee, net and **Available from** date.
 - **Money › Statement**: a monthly statement, also as CSV.
 - **Money › Withdrawals** and **Payout accounts**.
