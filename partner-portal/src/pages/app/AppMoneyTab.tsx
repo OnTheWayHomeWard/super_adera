@@ -13,7 +13,7 @@ export function AppMoneyTab({ appId }: { appId: string }) {
   const fee = appFeeText(summary, appId);
   return (
     <Space direction="vertical" size="large" style={{ width: "100%" }}>
-      <Alert type="info" showIcon message={s.money.holdNote} description={fee ? <span data-testid="app-fee">{fill(s.money.appFee, { fees: fee })}</span> : undefined} />
+      <Alert type="info" showIcon message={s.money.autoNote} description={fee ? <span data-testid="app-fee">{fill(s.money.appFee, { fees: fee })}</span> : undefined} />
       {q.isError ? <ErrorBox error={q.error} retry={() => q.refetch()} compact /> : rows.length ? <BalanceCards rows={rows} /> : <Empty description={s.common.noData} />}
       <Card title={s.money.tabs.transactions}>
         <TransactionsTable appId={appId} />

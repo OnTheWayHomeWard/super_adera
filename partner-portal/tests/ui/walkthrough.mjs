@@ -237,10 +237,10 @@ await step(page, "requests list with filters", async () => {
 });
 
 for (const [name, marker] of [
-  ["Balances", "Card payments stay pending"],
+  ["Balances", "Payouts are automatic"],
   ["Transactions", "Download CSV"],
   ["Statement", "Every movement of money"],
-  ["Withdrawals", "approved by Adera staff by hand"],
+  ["Payouts", "the automatic ones"],
   ["Payout accounts", "Where Adera sends your money"],
 ]) {
   await step(page, `money: ${name}`, async () => {
@@ -252,7 +252,7 @@ for (const [name, marker] of [
 }
 
 await step(page, "withdrawal form says why it cannot be sent (KYC not verified)", async () => {
-  await tab(page, "Withdrawals");
+  await tab(page, "Payouts");
   await page.getByRole("button", { name: "Request a withdrawal" }).click();
   await page.getByText("Withdrawals are possible once your company's KYC is verified").first().waitFor();
   await page.getByText(/Minimum: USD 20\.00/).waitFor();
