@@ -353,6 +353,7 @@ public class MoneyQueries {
 		out.put("cardLast4", rs.getString("card_last4"));
 		out.put("currency", rs.getString("currency"));
 		out.put("amount", rs.getLong("amount"));
+		out.put("feeBps", rs.getInt("fee_bps"));
 		out.put("fee", (Long) rs.getObject("fee", Long.class));
 		out.put("net", (Long) rs.getObject("net", Long.class));
 		out.put("status", rs.getString("status"));
@@ -506,6 +507,42 @@ public class MoneyQueries {
 			row.add(app.adera.payment.common.Csv.money((Long) b.get(k)));
 		}
 		return row;
+	}
+
+	// ---- one app (staff) -------------------------------------------------------------------------------------------------
+
+	/** One app's balances per currency, in the staff shape (paidOut, not lifetimePaidOut; no appId). */
+	@Transactional(readOnly = true)
+	public List<Map<String, Object>> appBalances(UUID appId) {
+		List<Map<String, Object>> out = new ArrayList<>();
+		for (Map<String, Object> r : balanceRows(List.of(appId))) {
+			Map<String, Object> b = new LinkedHashMap<>();
+			b.put("currency", r.get("currency"));
+			b.put("pending", r.get("pending"));
+			b.put("available", r.get("available"));
+			b.put("reserved", r.get("reserved"));
+			b.put("paidOut", r.get("lifetimePaidOut"));
+			b.put("lifetimeGross", r.get("lifetimeGross"));
+			b.put("lifetimeFees", r.get("lifetimeFees"));
+			b.put("lifetimeNet", r.get("lifetimeNet"));
+			b.put("nextReleaseAt", r.get("nextReleaseAt"));
+			out.add(b);
+		}
+		return out;
+	}
+
+	/** How many payments the app has: all, succeeded, failed (FAILED or EXPIRED). */
+	@Transactional(readOnly = true)
+	public Map<String, Object> appCounts(UUID appId) {
+		return jdbc.sql("""
+				SELECT count(*) AS n, count(*) FILTER (WHERE status = 'SUCCEEDED') AS ok, count(*) FILTER (WHERE status IN ('FAILED', 'EXPIRED')) AS bad
+				FROM payment WHERE app_id = :app""").param("app", appId).query((rs, n) -> {
+			Map<String, Object> c = new LinkedHashMap<>();
+			c.put("payments", rs.getLong("n"));
+			c.put("succeeded", rs.getLong("ok"));
+			c.put("failed", rs.getLong("bad"));
+			return c;
+		}).single();
 	}
 
 	// ---- staff overview --------------------------------------------------------------------------------------------------

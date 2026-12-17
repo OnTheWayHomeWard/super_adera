@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -223,6 +224,118 @@ class PaymentFlowTests extends MoneyTestSupport {
 		finally {
 			mvc.perform(asStaff(put("/admin/api/v1/payment-settings"), "ADMIN").content("{\"stripeEnabled\":true}")).andExpect(status().isOk());
 		}
+	}
+
+	// ---- per-app fee -----------------------------------------------------------------------------------------------------
+
+	String paidPayment(long amount, String currency) throws Exception {
+		String paymentId = newPayment(amount, currency);
+		card(checkout(paymentId), "pm_card_visa");
+		assertThat(confirm(paymentId).get("status").asString()).isEqualTo("SUCCEEDED");
+		return paymentId;
+	}
+
+	JsonNode staffPayment(String paymentId) throws Exception {
+		return body(mvc.perform(asStaff(get("/admin/api/v1/payments/" + paymentId), "VIEWER")).andExpect(status().isOk()));
+	}
+
+	@Test
+	void anAppsOwnFeeIsUsedForNewPaymentsFrozenOnThemAndClearedBackToTheGeneralFee() throws Exception {
+		int general = body(mvc.perform(asStaff(get("/admin/api/v1/payment-settings"), "VIEWER"))).get("feeBps").get("USD").get("card").asInt();
+		String base = "/admin/api/v1/money/apps/" + appId;
+		JsonNode none = body(mvc.perform(asStaff(get(base), "VIEWER")).andExpect(status().isOk()));
+		assertThat(none.get("fees").get("overrides").isEmpty()).isTrue();
+		assertThat(none.get("fees").get("effective").get("USD").get("card").asInt()).isEqualTo(general);
+		assertThat(none.get("counts").get("payments").asLong()).isZero();
+
+		// roles and validation
+		mvc.perform(asStaff(put(base + "/fees"), "VIEWER").content("{\"feeBps\":{\"USD\":{\"card\":450}}}")).andExpect(status().isForbidden());
+		mvc.perform(asStaff(delete(base + "/fees/USD/card"), "VIEWER")).andExpect(status().isForbidden());
+		for (String bad : List.of("{\"feeBps\":{\"USD\":{\"card\":5001}}}", "{\"feeBps\":{\"USD\":{\"card\":-1}}}", "{\"feeBps\":{\"GBP\":{\"card\":100}}}",
+				"{\"feeBps\":{\"USD\":{\"paypal\":100}}}", "{\"feeBps\":{\"USD\":{\"card\":4.5}}}", "{\"feeBps\":{}}", "{}", "{\"feeBps\":{\"USD\":{\"card\":450}},\"x\":1}")) {
+			mvc.perform(asStaff(put(base + "/fees"), "ADMIN").content(bad)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("validation_failed"));
+		}
+		mvc.perform(asStaff(delete(base + "/fees/GBP/card"), "ADMIN")).andExpect(status().isBadRequest()).andExpect(jsonPath("$.fields.currency").exists());
+		mvc.perform(asStaff(delete(base + "/fees/USD/paypal"), "ADMIN")).andExpect(status().isBadRequest()).andExpect(jsonPath("$.fields.method").exists());
+		verify(audit, never()).record(any(), any(), eq("payment_fee.app_set"), any(), any(), any(), any());
+
+		// 4.5% for this app, USD only
+		JsonNode set = body(mvc.perform(asStaff(put(base + "/fees"), "ADMIN").content("{\"feeBps\":{\"USD\":{\"card\":450}}}")).andExpect(status().isOk()));
+		assertThat(set.get("fees").get("overrides").get("USD").get("card").asInt()).isEqualTo(450);
+		assertThat(set.get("fees").get("effective").get("USD").get("card").asInt()).isEqualTo(450);
+		assertThat(set.get("fees").get("general").get("USD").get("card").asInt()).isEqualTo(general);
+		assertThat(set.get("fees").get("overrides").has("ETB")).isFalse();
+		verify(audit).record(eq(staffId.toString()), eq("ADMIN"), eq("payment_fee.app_set"), eq("mini_app"), eq(appId.toString()), any(), any());
+		JsonNode list = body(mvc.perform(asStaff(get("/admin/api/v1/money/app-fees"), "VIEWER")).andExpect(status().isOk()));
+		assertThat(list.get("items").toString()).contains(appId.toString());
+
+		String first = paidPayment(10_000, "USD");
+		assertThat(staffPayment(first).get("feeBps").asInt()).isEqualTo(450);
+		assertThat(staffPayment(first).get("fee").asLong()).isEqualTo(450);
+		assertThat(staffPayment(first).get("net").asLong()).isEqualTo(9_550);
+		// ETB has no own fee: the general one
+		String etb = newPayment(10_000, "ETB");
+		assertThat(staffPayment(etb).get("feeBps").asInt()).isEqualTo(body(mvc.perform(asStaff(get("/admin/api/v1/payment-settings"), "VIEWER"))).get("feeBps")
+			.get("ETB").get("card").asInt());
+
+		// a later change does not touch a payment already created
+		String created = newPayment(10_000, "USD");
+		mvc.perform(asStaff(put(base + "/fees"), "ADMIN").content("{\"feeBps\":{\"USD\":{\"card\":300}}}")).andExpect(status().isOk());
+		card(checkout(created), "pm_card_visa");
+		confirm(created);
+		assertThat(staffPayment(created).get("fee").asLong()).isEqualTo(450);
+		assertThat(staffPayment(first).get("fee").asLong()).isEqualTo(450);
+
+		// the partner sees the effective fee
+		Member owner = member(UUID.randomUUID(), true, "VERIFIED", appId, "OWNER");
+		JsonNode summary = body(mvc.perform(asPartner(get("/partner/api/v1/money/summary"), owner)).andExpect(status().isOk()));
+		assertThat(summary.get("fees").get(appId.toString()).get("USD").get("card").asInt()).isEqualTo(300);
+		for (JsonNode row : summary.get("apps")) {
+			if ("USD".equals(row.get("currency").asString())) {
+				assertThat(row.get("feeBps").asInt()).isEqualTo(300);
+			}
+		}
+
+		// the app's money in the backoffice
+		JsonNode money = body(mvc.perform(asStaff(get(base), "VIEWER")).andExpect(status().isOk()));
+		assertThat(money.get("counts").get("payments").asLong()).isEqualTo(3);
+		assertThat(money.get("counts").get("succeeded").asLong()).isEqualTo(2);
+		JsonNode usd = null;
+		for (JsonNode b : money.get("balances")) {
+			if ("USD".equals(b.get("currency").asString())) {
+				usd = b;
+			}
+		}
+		assertThat(usd).isNotNull();
+		assertThat(usd.get("lifetimeGross").asLong()).isEqualTo(20_000);
+		assertThat(usd.get("lifetimeFees").asLong()).isEqualTo(900);
+		assertThat(usd.get("pending").asLong()).isEqualTo(19_100);
+		assertThat(body(mvc.perform(asStaff(get("/admin/api/v1/payments?appId=" + appId), "VIEWER"))).get("items").size()).isEqualTo(3);
+		assertThat(body(mvc.perform(asStaff(get("/admin/api/v1/payments?appId=" + UUID.randomUUID()), "VIEWER"))).get("items").size()).isZero();
+		mvc.perform(asStaff(get("/admin/api/v1/withdrawals?appId=" + appId), "VIEWER")).andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+
+		// back to the general fee
+		JsonNode cleared = body(mvc.perform(asStaff(delete(base + "/fees/USD/card"), "ADMIN")).andExpect(status().isOk()));
+		assertThat(cleared.get("fees").get("overrides").isEmpty()).isTrue();
+		assertThat(cleared.get("fees").get("effective").get("USD").get("card").asInt()).isEqualTo(general);
+		verify(audit).record(eq(staffId.toString()), eq("ADMIN"), eq("payment_fee.app_clear"), eq("mini_app"), eq(appId.toString()), any(), any());
+		mvc.perform(asStaff(delete(base + "/fees/USD/card"), "ADMIN")).andExpect(status().isOk()); // nothing left: fine, not audited again
+		verify(audit).record(any(), any(), eq("payment_fee.app_clear"), any(), any(), any(), any());
+		assertThat(staffPayment(newPayment(10_000, "USD")).get("feeBps").asInt()).isEqualTo(general);
+		assertThat(body(mvc.perform(asStaff(get("/admin/api/v1/money/app-fees"), "VIEWER"))).get("items").toString()).doesNotContain(appId.toString());
+	}
+
+	@Test
+	void anAuditFailureUndoesAnAppFeeChange() throws Exception {
+		auditDown();
+		try {
+			mvc.perform(asStaff(put("/admin/api/v1/money/apps/" + appId + "/fees"), "ADMIN").content("{\"feeBps\":{\"USD\":{\"card\":450}}}"))
+				.andExpect(status().is(503));
+		}
+		finally {
+			auditWorks();
+		}
+		assertThat(body(mvc.perform(asStaff(get("/admin/api/v1/money/apps/" + appId), "VIEWER"))).get("fees").get("overrides").isEmpty()).isTrue();
 	}
 
 	// ---- paying (the super app user) -------------------------------------------------------------------------------------

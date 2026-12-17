@@ -209,7 +209,7 @@ public class WithdrawalService {
 	// ---- staff -----------------------------------------------------------------------------------------------------------
 
 	@Transactional(readOnly = true)
-	public Page listForStaff(String status, String currency, UUID partnerId, String cursor, int limit) {
+	public Page listForStaff(String status, String currency, UUID partnerId, UUID appId, String cursor, int limit) {
 		if (status != null && !STATUSES.contains(status)) {
 			throw ApiException.validation("status", "one of " + String.join(", ", STATUSES));
 		}
@@ -217,10 +217,10 @@ public class WithdrawalService {
 		int size = Math.max(1, Math.min(limit, 200));
 		List<Withdrawal> rows = jdbc.sql("""
 				SELECT * FROM withdrawal WHERE (CAST(:s AS text) IS NULL OR status = :s) AND (CAST(:c AS text) IS NULL OR currency = :c)
-				  AND (CAST(:p AS uuid) IS NULL OR partner_id = :p)
+				  AND (CAST(:p AS uuid) IS NULL OR partner_id = :p) AND (CAST(:app AS uuid) IS NULL OR app_id = :app)
 				  AND (CAST(:at AS timestamptz) IS NULL OR (requested_at, id) < (CAST(:at AS timestamptz), CAST(:cid AS uuid)))
 				ORDER BY requested_at DESC, id DESC LIMIT :lim""")
-			.param("s", status).param("c", currency).param("p", partnerId).param("at", c == null ? null : Timestamp.from(c.at()))
+			.param("s", status).param("c", currency).param("p", partnerId).param("app", appId).param("at", c == null ? null : Timestamp.from(c.at()))
 			.param("cid", c == null ? null : c.id()).param("lim", size + 1).query((rs, n) -> map(rs)).list();
 		String next = null;
 		if (rows.size() > size) {

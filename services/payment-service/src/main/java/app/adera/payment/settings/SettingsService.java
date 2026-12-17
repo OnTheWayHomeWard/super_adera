@@ -92,27 +92,7 @@ public class SettingsService {
 		Map<String, Map<String, Integer>> fees = new LinkedHashMap<>();
 		current.feeBps().forEach((c, m) -> fees.put(c, new LinkedHashMap<>(m)));
 		if (body.containsKey("feeBps")) {
-			if (body.get("feeBps") instanceof Map<?, ?> m) {
-				m.forEach((c, byMethod) -> {
-					String currency = Fields.currency(c);
-					if (currency == null || !(byMethod instanceof Map<?, ?> bm)) {
-						errors.put("feeBps", "must look like {\"USD\": {\"card\": 500}, \"ETB\": {\"card\": 500}}");
-						return;
-					}
-					bm.forEach((method, bps) -> {
-						Long v = Fields.longValue(bps);
-						if (!METHODS.contains(String.valueOf(method)) || v == null || v < 0 || v > 5000) {
-							errors.put("feeBps", "method must be card and basis points 0 to 5000 (500 = 5%)");
-						}
-						else {
-							fees.computeIfAbsent(currency, k -> new LinkedHashMap<>()).put(String.valueOf(method), v.intValue());
-						}
-					});
-				});
-			}
-			else {
-				errors.put("feeBps", "must be an object");
-			}
+			readFeeBps(body.get("feeBps"), errors).forEach((c, m) -> fees.computeIfAbsent(c, k -> new LinkedHashMap<>()).putAll(m));
 		}
 		Map<String, Long> mins = new LinkedHashMap<>(current.minWithdrawalMinor());
 		if (body.containsKey("minWithdrawalMinor")) {
@@ -146,6 +126,35 @@ public class SettingsService {
 		meta.put("after", view(updated));
 		audit.record(actor.id().toString(), actor.role().name(), "payment_settings.set", "payment_settings", "1", meta, actor.ip());
 		return updated;
+	}
+
+	/**
+	 * A fee map from a request body, {"USD": {"card": 500}}: currencies USD/ETB, methods {@link #METHODS}, basis points 0 to 5000
+	 * (0 to 50%). Problems go to {@code errors} under "feeBps"; the valid entries are returned.
+	 */
+	public static Map<String, Map<String, Integer>> readFeeBps(Object raw, Map<String, String> errors) {
+		Map<String, Map<String, Integer>> out = new LinkedHashMap<>();
+		if (!(raw instanceof Map<?, ?> m)) {
+			errors.put("feeBps", "must be an object");
+			return out;
+		}
+		m.forEach((c, byMethod) -> {
+			String currency = Fields.currency(c);
+			if (currency == null || !(byMethod instanceof Map<?, ?> bm)) {
+				errors.put("feeBps", "must look like {\"USD\": {\"card\": 500}, \"ETB\": {\"card\": 500}}");
+				return;
+			}
+			bm.forEach((method, bps) -> {
+				Long v = Fields.longValue(bps);
+				if (!METHODS.contains(String.valueOf(method)) || v == null || v < 0 || v > 5000) {
+					errors.put("feeBps", "method must be card and basis points 0 to 5000 (500 = 5%)");
+				}
+				else {
+					out.computeIfAbsent(currency, k -> new LinkedHashMap<>()).put(String.valueOf(method), v.intValue());
+				}
+			});
+		});
+		return out;
 	}
 
 	public static Map<String, Object> view(PaymentSettings s) {

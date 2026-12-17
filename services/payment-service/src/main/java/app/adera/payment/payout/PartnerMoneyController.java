@@ -13,7 +13,9 @@ import app.adera.payment.common.ApiException;
 import app.adera.payment.common.Csv;
 import app.adera.payment.common.Fields;
 import app.adera.payment.ledger.HoldReleaseService;
+import app.adera.payment.settings.AppFeeService;
 import app.adera.payment.settings.BankService;
+import app.adera.payment.settings.PaymentSettings;
 import app.adera.payment.settings.SettingsService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpHeaders;
@@ -49,9 +51,10 @@ public class PartnerMoneyController {
 	private final BankService banks;
 	private final PayoutAccountService accounts;
 	private final WithdrawalService withdrawals;
+	private final AppFeeService appFees;
 
 	public PartnerMoneyController(PartnerAuthorizer auth, MoneyQueries queries, HoldReleaseService releases, SettingsService settings, BankService banks,
-			PayoutAccountService accounts, WithdrawalService withdrawals) {
+			PayoutAccountService accounts, WithdrawalService withdrawals, AppFeeService appFees) {
 		this.auth = auth;
 		this.queries = queries;
 		this.releases = releases;
@@ -59,6 +62,7 @@ public class PartnerMoneyController {
 		this.banks = banks;
 		this.accounts = accounts;
 		this.withdrawals = withdrawals;
+		this.appFees = appFees;
 	}
 
 	@GetMapping("/summary")
@@ -69,7 +73,19 @@ public class PartnerMoneyController {
 			throw new ApiException(403, "forbidden");
 		}
 		releases.releaseDue(apps);
-		return MoneyQueries.summary(queries.balanceRows(apps), queries.thisMonth(apps), settings.get());
+		PaymentSettings general = settings.get();
+		List<Map<String, Object>> rows = queries.balanceRows(apps);
+		// the fee each app's new payments get: the app's own fee when Adera set one, else the general fee
+		Map<UUID, Map<String, Map<String, Integer>>> fees = appFees.effective(apps, general);
+		for (Map<String, Object> row : rows) {
+			Map<String, Integer> byMethod = fees.getOrDefault((UUID) row.get("appId"), general.feeBps()).get((String) row.get("currency"));
+			row.put("feeBps", byMethod == null ? null : byMethod.get("card"));
+		}
+		Map<String, Object> out = MoneyQueries.summary(rows, queries.thisMonth(apps), general);
+		Map<String, Object> feesOut = new LinkedHashMap<>();
+		fees.forEach((app, f) -> feesOut.put(app.toString(), f));
+		out.put("fees", feesOut);
+		return out;
 	}
 
 	@GetMapping("/transactions")

@@ -26,6 +26,7 @@ import app.adera.payment.common.Fields;
 import app.adera.payment.common.UpstreamUnavailableException;
 import app.adera.payment.config.PaymentProperties;
 import app.adera.payment.ledger.LedgerService;
+import app.adera.payment.settings.AppFeeService;
 import app.adera.payment.settings.PaymentSettings;
 import app.adera.payment.settings.SettingsService;
 import app.adera.payment.stripe.StripeFailure;
@@ -74,6 +75,7 @@ public class PaymentService {
 	private final RegistryClient registry;
 	private final UserDirectoryClient users;
 	private final SettingsService settings;
+	private final AppFeeService appFees;
 	private final StripeGateway stripe;
 	private final LedgerService ledger;
 	private final CallbackOutbox outbox;
@@ -81,13 +83,14 @@ public class PaymentService {
 	private final TransactionTemplate tx;
 	private final Clock clock;
 
-	public PaymentService(JdbcClient jdbc, JsonMapper json, RegistryClient registry, UserDirectoryClient users, SettingsService settings, StripeGateway stripe,
-			LedgerService ledger, CallbackOutbox outbox, PaymentProperties props, TransactionTemplate tx, Clock clock) {
+	public PaymentService(JdbcClient jdbc, JsonMapper json, RegistryClient registry, UserDirectoryClient users, SettingsService settings, AppFeeService appFees,
+			StripeGateway stripe, LedgerService ledger, CallbackOutbox outbox, PaymentProperties props, TransactionTemplate tx, Clock clock) {
 		this.jdbc = jdbc;
 		this.json = json;
 		this.registry = registry;
 		this.users = users;
 		this.settings = settings;
+		this.appFees = appFees;
 		this.stripe = stripe;
 		this.ledger = ledger;
 		this.outbox = outbox;
@@ -176,6 +179,8 @@ public class PaymentService {
 		}
 		UUID userId = users.resolve(caller.appId(), alias).orElseThrow(() -> new ApiException(422, "user_unreachable"));
 
+		// the app's own fee if it has one, else the general fee; frozen on the payment (a later change does not touch it)
+		int feeBps = appFees.effectiveBps(caller.appId(), s, currency, "card");
 		UUID id = UUID.randomUUID();
 		Instant now = clock.instant();
 		try {
@@ -190,7 +195,7 @@ public class PaymentService {
 				.param("id", id).param("app", caller.appId()).param("env", caller.environment()).param("key", caller.keyId()).param("user", userId)
 				.param("alias", alias).param("ref", orderRef).param("desc", desc == null ? null : json.writeValueAsString(desc))
 				.param("meta", meta == null ? null : json.writeValueAsString(meta)).param("amount", amount).param("cur", cur)
-				.param("bps", s.feeBps(cur, "card")).param("idem", idem).param("hash", hash)
+				.param("bps", feeBps).param("idem", idem).param("hash", hash)
 				.param("exp", Timestamp.from(now.plus(Duration.ofMinutes(props.paymentTtlMinutes())))).param("now", Timestamp.from(now)).update());
 		}
 		catch (DuplicateKeyException e) {

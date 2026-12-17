@@ -108,7 +108,8 @@ public class StaffMoneyController {
 
 	@GetMapping("/withdrawals")
 	public Map<String, Object> withdrawals(@RequestParam(required = false) String status, @RequestParam(required = false) String currency,
-			@RequestParam(required = false) UUID partnerId, @RequestParam(required = false) String cursor, @RequestParam(defaultValue = "50") int limit) {
+			@RequestParam(required = false) UUID partnerId, @RequestParam(required = false) UUID appId, @RequestParam(required = false) String cursor,
+			@RequestParam(defaultValue = "50") int limit) {
 		String cur = null;
 		if (currency != null && !currency.isBlank()) {
 			cur = Fields.currency(currency);
@@ -116,7 +117,7 @@ public class StaffMoneyController {
 				throw ApiException.validation("currency", "USD or ETB");
 			}
 		}
-		WithdrawalService.Page page = withdrawals.listForStaff(status == null || status.isBlank() ? null : status.toUpperCase(), cur, partnerId, cursor, limit);
+		WithdrawalService.Page page = withdrawals.listForStaff(status == null || status.isBlank() ? null : status.toUpperCase(), cur, partnerId, appId, cursor, limit);
 		Map<String, Object> out = new LinkedHashMap<>();
 		out.put("items", page.items().stream().map(w -> withdrawals.view(w, true)).toList());
 		out.put("nextCursor", page.nextCursor());

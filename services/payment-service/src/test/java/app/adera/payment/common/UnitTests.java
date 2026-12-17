@@ -5,10 +5,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
+import app.adera.payment.settings.AppFeeService;
 import app.adera.payment.settings.PaymentSettings;
+import app.adera.payment.settings.SettingsService;
 import org.junit.jupiter.api.Test;
 
 class UnitTests {
@@ -22,6 +26,33 @@ class UnitTests {
 		assertThat(PaymentSettings.fee(1, 500)).isZero();
 		assertThat(PaymentSettings.fee(100, 0)).isZero();
 		assertThat(PaymentSettings.fee(100, 10_000)).isEqualTo(100);
+	}
+
+	@Test
+	void anAppsOwnFeeWinsOverTheGeneralFeeOnlyWhereItIsSet() {
+		Map<String, Map<String, Integer>> general = Map.of("USD", Map.of("card", 500), "ETB", Map.of("card", 500));
+		assertThat(AppFeeService.effective(general, Map.of())).isEqualTo(general);
+		assertThat(AppFeeService.effective(general, Map.of("USD", Map.of("card", 450))))
+			.isEqualTo(Map.of("USD", Map.of("card", 450), "ETB", Map.of("card", 500)));
+		assertThat(AppFeeService.effective(general, Map.of("ETB", Map.of("card", 0)))).containsEntry("ETB", Map.of("card", 0));
+		assertThat(general.get("USD").get("card")).isEqualTo(500); // the general map is not changed
+	}
+
+	@Test
+	void feeMapsAreValidatedLikeTheGeneralSettings() {
+		Map<String, String> errors = new LinkedHashMap<>();
+		assertThat(SettingsService.readFeeBps(Map.of("usd", Map.of("card", 450)), errors)).isEqualTo(Map.of("USD", Map.of("card", 450)));
+		assertThat(errors).isEmpty();
+		for (Object bad : List.of(Map.of("USD", Map.of("card", 5001)), Map.of("USD", Map.of("card", -1)), Map.of("GBP", Map.of("card", 1)),
+				Map.of("USD", Map.of("paypal", 1)), Map.of("USD", Map.of("card", 4.5)), Map.of("USD", 450), "5%")) {
+			Map<String, String> e = new LinkedHashMap<>();
+			SettingsService.readFeeBps(bad, e);
+			assertThat(e).as(String.valueOf(bad)).containsKey("feeBps");
+		}
+		Map<String, String> e = new LinkedHashMap<>();
+		assertThat(SettingsService.readFeeBps(Map.of("USD", Map.of("card", 0)), e)).isEqualTo(Map.of("USD", Map.of("card", 0)));
+		assertThat(SettingsService.readFeeBps(Map.of("USD", Map.of("card", 5000)), e)).isEqualTo(Map.of("USD", Map.of("card", 5000)));
+		assertThat(e).isEmpty();
 	}
 
 	@Test
