@@ -1,7 +1,7 @@
 /** Money screens (payment-service): amounts, fees, withdrawals and settings as staff read them. Amounts are in minor units (cents, santim). */
 import dayjs from "dayjs";
 import { i18nText } from "./format";
-import { CURRENCIES, type AppFeeOverride, type AppFees, type Currency, type MoneyAppTotals, type MoneyOverview, type MoneyTotals, type PaymentSettings, type PayoutAccount, type Withdrawal, type WithdrawalStatus } from "./types";
+import { CURRENCIES, type AppFeeOverride, type AppFees, type Currency, type MoneyAppTotals, type MoneyOverview, type MoneyTotals, type Payment, type PaymentSettings, type PayoutAccount, type PayoutQueueCounts, type Withdrawal, type WithdrawalStatus } from "./types";
 
 /** 123456 USD -> "1,234.56 USD". Both currencies have two decimals. */
 export function formatMinor(minor: number | null | undefined, currency?: string | null): string {
@@ -105,23 +105,28 @@ export interface PaymentSettingsForm {
   fee: Partial<Record<Currency, Record<string, number | null>>>;
   /** major units */
   minWithdrawal: Partial<Record<Currency, number | null>>;
+  autoPayout: Partial<Record<Currency, boolean>>;
 }
 
 export function settingsToForm(s: PaymentSettings): PaymentSettingsForm {
   const fee: PaymentSettingsForm["fee"] = {};
   const minWithdrawal: PaymentSettingsForm["minWithdrawal"] = {};
+  const autoPayout: PaymentSettingsForm["autoPayout"] = {};
   for (const c of CURRENCIES) {
     fee[c] = Object.fromEntries(METHODS.map((m) => [m.key, bpsToPercent(s.feeBps?.[c]?.[m.key])]));
     minWithdrawal[c] = minorToMajor(s.minWithdrawalMinor?.[c]);
+    autoPayout[c] = s.autoPayout?.[c] !== false;
   }
-  return { stripeEnabled: !!s.stripeEnabled, paymentsKillAll: !!s.paymentsKillAll, holdDays: s.holdDays, fee, minWithdrawal };
+  return { stripeEnabled: !!s.stripeEnabled, paymentsKillAll: !!s.paymentsKillAll, holdDays: s.holdDays, fee, minWithdrawal, autoPayout };
 }
 
 /** The PUT body. `keepKill` keeps the stored stop-all switch (only a super admin may change it). */
 export function formToSettings(f: PaymentSettingsForm, current: Pick<PaymentSettings, "paymentsKillAll">, mayKill: boolean): Omit<PaymentSettings, "updatedAt" | "updatedBy"> {
   const feeBps: PaymentSettings["feeBps"] = {};
   const minWithdrawalMinor: PaymentSettings["minWithdrawalMinor"] = {};
+  const autoPayout: NonNullable<PaymentSettings["autoPayout"]> = {};
   for (const c of CURRENCIES) {
+    autoPayout[c] = f.autoPayout?.[c] !== false;
     const methods: Record<string, number> = {};
     for (const m of METHODS) {
       const bps = percentToBps(f.fee?.[c]?.[m.key] ?? null);
@@ -137,17 +142,57 @@ export function formToSettings(f: PaymentSettingsForm, current: Pick<PaymentSett
     holdDays: Number(f.holdDays),
     feeBps,
     minWithdrawalMinor,
+    autoPayout,
   };
 }
 
-/** Tabs of the withdrawals queue and the status each one asks the server for. */
-export const WITHDRAWAL_TABS: { key: string; label: string; status: WithdrawalStatus | undefined }[] = [
-  { key: "pending", label: "Pending", status: "REQUESTED" },
+/** Tabs of the payouts queue and what each one asks the server for (status and kind: AUTO = automatic payouts). */
+export const WITHDRAWAL_TABS: { key: string; label: string; status: WithdrawalStatus | undefined; kind?: "AUTO" | "MANUAL" }[] = [
+  { key: "to-pay", label: "To pay by hand (ETB)", status: "PENDING_MANUAL", kind: "AUTO" },
+  { key: "failed", label: "Failed", status: "FAILED", kind: "AUTO" },
+  { key: "pending", label: "Requests", status: "REQUESTED" },
   { key: "approved", label: "Approved", status: "APPROVED" },
+  { key: "sending", label: "Being sent", status: "PENDING", kind: "AUTO" },
   { key: "paid", label: "Paid", status: "PAID" },
+  { key: "automatic", label: "All automatic", status: undefined, kind: "AUTO" },
   { key: "rejected", label: "Rejected", status: "REJECTED" },
   { key: "all", label: "All", status: undefined },
 ];
+
+/** A payout in one line, for staff: "Transferred to Stripe tr_1", "Paid by hand (FT123)", "Waiting for staff to pay by hand" ... */
+export function payoutText(w: Pick<Withdrawal, "status" | "kind" | "provider" | "reference" | "failureReason" | "nextAttemptAt" | "currency">): string {
+  const ref = w.reference ? ` ${w.reference}` : "";
+  const auto = w.kind === "AUTO";
+  switch (w.status) {
+    case "PAID":
+      if (w.provider === "stripe" || (!auto && w.currency === "USD" && w.reference?.startsWith("tr_"))) return `Transferred to Stripe${ref}`;
+      return w.reference ? `Paid (reference ${w.reference})` : "Paid";
+    case "PENDING":
+      return w.failureReason ? `Being sent, ${w.failureReason}` : "Being sent";
+    case "PENDING_MANUAL":
+      return "Waiting for staff to pay by hand, then Mark paid";
+    case "FAILED":
+      return `Failed: ${w.failureReason ?? "no reason given"}${auto ? (w.nextAttemptAt ? " (tried again automatically)" : " (not retried automatically: press Retry)") : ""}`;
+    case "REQUESTED":
+      return "Asked by the partner: approve or reject";
+    case "APPROVED":
+      return "Approved: send the bank transfer, then Mark paid";
+    case "REJECTED":
+      return "Rejected: the money went back to the app's balance";
+    case "CANCELLED":
+      return auto ? `Cancelled${w.failureReason ? `: ${w.failureReason}` : ""}` : "Cancelled by the partner";
+    default:
+      return w.status;
+  }
+}
+
+/** A payment's automatic payout in one line ("Transferred to Stripe tr_1", "Not paid out yet", ...). */
+export function paymentPayoutText(p: Pick<Payment, "status" | "payoutStatus" | "payout" | "currency">): string {
+  if (p.status !== "SUCCEEDED") return "-";
+  if (p.payoutStatus === "WITHDRAWN_BY_HAND") return "Paid out with a withdrawal";
+  if (!p.payout) return "Not paid out yet (in the app's balance)";
+  return payoutText({ status: p.payout.status, kind: "AUTO", provider: p.payout.provider, reference: p.payout.reference, failureReason: p.payout.failureReason, nextAttemptAt: null, currency: p.currency });
+}
 
 /** Pays through Stripe when approved: USD to a Stripe (connected) account. */
 export function paysThroughStripe(w: Pick<Withdrawal, "currency" | "payoutAccount">): boolean {
@@ -217,7 +262,15 @@ export function overviewOf(data: unknown): MoneyOverview {
         return { ...totalsOf(r), appId: String(r.appId ?? ""), partnerId: (r.partnerId as string | null | undefined) ?? null };
       })
     : [];
-  return { totals, apps };
+  const q = (o.payouts ?? {}) as Record<string, unknown>;
+  const payouts: PayoutQueueCounts = {
+    autoPending: num(q, "autoPending"),
+    autoPendingManual: num(q, "autoPendingManual"),
+    autoFailed: num(q, "autoFailed"),
+    manualRequested: num(q, "manualRequested"),
+    manualApproved: num(q, "manualApproved"),
+  };
+  return { totals, apps, payouts };
 }
 
 /** A bank's account number rule must be a working regular expression (empty = any number). */

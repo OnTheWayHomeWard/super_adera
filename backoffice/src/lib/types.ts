@@ -512,9 +512,19 @@ export interface MoneyAppTotals extends MoneyTotals {
   partnerId?: string | null;
 }
 
+/** What needs staff in the payouts queue (counts). */
+export interface PayoutQueueCounts {
+  autoPending: number;
+  autoPendingManual: number;
+  autoFailed: number;
+  manualRequested: number;
+  manualApproved: number;
+}
+
 export interface MoneyOverview {
   totals: MoneyTotals[];
   apps: MoneyAppTotals[];
+  payouts: PayoutQueueCounts;
 }
 
 export type PaymentStatus = "CREATED" | "PROCESSING" | "REQUIRES_ACTION" | "SUCCEEDED" | "FAILED" | "EXPIRED" | "REFUNDED";
@@ -547,9 +557,28 @@ export interface Payment {
   paidAt: string | null;
   availableAt: string | null;
   releasedAt?: string | null;
+  /** The automatic payout carrying this payment's net (null: none yet). */
   withdrawalId: string | null;
+  /** PAID | PENDING | PENDING_MANUAL | FAILED | REJECTED | CANCELLED, WITHDRAWN_BY_HAND (no payout: the money left by a manual withdrawal), or null. */
+  payoutStatus?: string | null;
+  payout?: PaymentPayout | null;
+  providerChargeId?: string | null;
   /** payment-service sends {type, at}; {status, at, note} is read too. */
   timeline?: { type?: string; status?: string; at: string; note?: string | null }[];
+}
+
+/** A payment's automatic payout as the payment lists show it. */
+export interface PaymentPayout {
+  id: string;
+  status: WithdrawalStatus;
+  provider: string | null;
+  amount: number | null;
+  /** Stripe transfer id (tr_...) or the bank reference. */
+  reference: string | null;
+  paidAt: string | null;
+  failureReason: string | null;
+  /** Sent to the partner's Stripe account. */
+  transferred: boolean;
 }
 
 export type PayoutAccountStatus = "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "NEEDS_STRIPE_ONBOARDING" | "DISABLED";
@@ -572,12 +601,24 @@ export interface PayoutAccount {
   statusNote?: string | null;
   usableNow?: boolean;
   createdAt?: string;
+  stripe?: { accountId: string; detailsSubmitted: boolean; payoutsEnabled: boolean; transfersStatus?: string | null; transfersActive?: boolean } | null;
+  stripeAccountId?: string | null;
 }
 
-export type WithdrawalStatus = "REQUESTED" | "APPROVED" | "PAID" | "REJECTED" | "FAILED" | "CANCELLED";
+/** PENDING / PENDING_MANUAL are automatic payouts only (being sent / waiting for staff to pay by hand). */
+export type WithdrawalStatus = "REQUESTED" | "APPROVED" | "PENDING" | "PENDING_MANUAL" | "PAID" | "REJECTED" | "FAILED" | "CANCELLED";
 
 export interface Withdrawal {
   id: string;
+  /** MANUAL: a partner's request; AUTO: made by Adera when a payment succeeded. */
+  kind?: "MANUAL" | "AUTO";
+  /** AUTO: the payment it pays out. */
+  paymentId?: string | null;
+  /** AUTO: stripe, or the local provider (placeholder = staff pay by hand). */
+  provider?: string | null;
+  attempts?: number;
+  nextAttemptAt?: string | null;
+  transferred?: boolean;
   partnerId: string;
   partnerName?: string | null;
   appId: string;
@@ -615,6 +656,8 @@ export interface PaymentSettings {
   /** Fee in basis points per currency and method: 500 = 5%. */
   feeBps: Partial<Record<Currency, Record<string, number>>>;
   minWithdrawalMinor: Partial<Record<Currency, number>>;
+  /** Pay each payment's net out automatically when it succeeds, per currency (default on). */
+  autoPayout?: Partial<Record<Currency, boolean>>;
   updatedAt?: string | null;
   updatedBy?: string | null;
 }

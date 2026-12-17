@@ -39,8 +39,10 @@ export function PayoutAccountsPage() {
     <div>
       <PageHeading title="Payout accounts" subtitle="Where partners want their money sent: their Stripe account for USD, a bank account for ETB" />
       <Typography.Paragraph type="secondary" style={{ maxWidth: 900 }}>
-        Check that the account belongs to the company (the account holder matches the legal name) before you approve. A new or changed account can be used 48 hours after approval, so a
-        stolen sign-in cannot redirect money at once.
+        Payouts are automatic and go to the partner's default approved account for the currency. <b>Bank accounts (ETB)</b>: check that the account belongs to the company (the account
+        holder matches the legal name) before you approve. <b>Stripe accounts (USD)</b> are approved automatically once Stripe has verified the partner and activated transfers; reject one
+        to stop payouts to it. A changed account can be used 48 hours after approval, so a stolen sign-in cannot redirect money at once. Approving an account pays out the money the
+        partner's apps hold in that currency.
       </Typography.Paragraph>
       <Space wrap style={{ marginBottom: 12 }}>
         <Segmented aria-label="Status" value={status} options={FILTERS} onChange={(v) => setFilter("status", String(v))} />
@@ -81,13 +83,13 @@ export function PayoutAccountsPage() {
                       type="primary"
                       title={`Approve ${accountText(a)}?`}
                       okText="Approve"
-                      description="The partner can use it for withdrawals 48 hours from now (when it replaces or adds an account)."
+                      description="Automatic payouts start going to it (48 hours from now when it replaces an earlier account), and what the partner's apps hold in this currency is paid out."
                       reason={NOTE}
                       onConfirm={(note) => act(a, "approve", { note: note || null })}
                     />
                   )}
                   {(a.status === "PENDING_APPROVAL" || a.status === "APPROVED") && (
-                    <ConfirmButton label="Reject" danger title={`Reject ${accountText(a)}?`} okText="Reject" description="The partner cannot withdraw to it and sees your reason." reason={REJECT} onConfirm={(reason) => act(a, "reject", { reason })} />
+                    <ConfirmButton label="Reject" danger title={`Reject ${accountText(a)}?`} okText="Reject" description="No more payouts go to it (automatic or requested); the partner sees your reason. Their money stays in the apps' balance." reason={REJECT} onConfirm={(reason) => act(a, "reject", { reason })} />
                   )}
                 </Space>
               </RoleGate>

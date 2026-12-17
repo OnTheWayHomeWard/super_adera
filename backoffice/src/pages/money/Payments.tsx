@@ -4,7 +4,7 @@ import { CopyButton, ErrorAlert, LoadMore, Mono, PageHeading, StatusTag, Time } 
 import { i18nText } from "../../lib/format";
 import { useApiQuery, useCursorList } from "../../lib/hooks";
 import { useAppLookup, usePartnerLookup } from "../../lib/lookups";
-import { appPaymentTab, formatMinor, percentText } from "../../lib/money";
+import { appPaymentTab, formatMinor, paymentPayoutText, percentText } from "../../lib/money";
 import { CURRENCIES, PAYMENT_STATUSES, type Payment } from "../../lib/types";
 
 function cardText(p: Pick<Payment, "method" | "cardBrand" | "cardLast4">): string {
@@ -34,7 +34,7 @@ export function PaymentListPage() {
 
   return (
     <div>
-      <PageHeading title="Payments" subtitle="Card payments users made to mini apps. Amounts after fees go to the app's balance once the holding period is over. Click an app for its own payments, fee and balances." />
+      <PageHeading title="Payments" subtitle="Card payments users made to mini apps. Each payment's net (after Adera's fee) is paid out to the partner automatically as soon as it succeeds. Click an app for its own payments, fee and balances." />
       <Space wrap style={{ marginBottom: 12 }}>
         <Select aria-label="App" allowClear showSearch optionFilterProp="label" placeholder="All apps" style={{ width: 240 }} value={appId} options={apps.options} onChange={(v) => setFilter("appId", v)} />
         <Select aria-label="Partner" allowClear showSearch optionFilterProp="label" placeholder="All partners" style={{ width: 220 }} value={partnerId} options={partners.options} onChange={(v) => setFilter("partnerId", v)} />
@@ -70,7 +70,7 @@ export function PaymentListPage() {
           { title: "Status", render: (_, r) => <StatusTag value={r.status} /> },
           { title: "Paid with", render: (_, r) => cardText(r) },
           { title: "Paid", render: (_, r) => <Time value={r.paidAt} /> },
-          { title: "Available from", render: (_, r) => <Time value={r.availableAt} /> },
+          { title: "Payout", render: (_, r) => paymentPayoutText(r) },
         ]}
       />
       <LoadMore hasNextPage={!!list.hasNextPage} isFetchingNextPage={list.isFetchingNextPage} fetchNextPage={list.fetchNextPage} />
@@ -139,7 +139,20 @@ export function PaymentShowPage() {
           <Descriptions.Item label="Available from">
             <Time value={p.availableAt} />
           </Descriptions.Item>
-          <Descriptions.Item label="Withdrawal">{p.withdrawalId ? <Mono>{p.withdrawalId}</Mono> : "-"}</Descriptions.Item>
+          <Descriptions.Item label="Payout">
+            {paymentPayoutText(p)}
+            {p.withdrawalId && (
+              <>
+                {" · "}
+                <Link to={`/money/withdrawals?tab=automatic&appId=${p.appId}`}>payout</Link> <Mono>{p.withdrawalId}</Mono>
+              </>
+            )}
+          </Descriptions.Item>
+          {p.providerChargeId && (
+            <Descriptions.Item label="Stripe charge">
+              <Mono>{p.providerChargeId}</Mono>
+            </Descriptions.Item>
+          )}
           {(p.failureReason || p.failureMessage || p.failureCode) && (
             <Descriptions.Item label="Why it failed">{[p.failureMessage ?? p.failureReason, p.failureCode].filter(Boolean).join(" · ")}</Descriptions.Item>
           )}

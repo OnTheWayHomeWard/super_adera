@@ -117,11 +117,28 @@ export function PaymentSettingsPage() {
             <Switch checkedChildren="Stripe on" unCheckedChildren="Stripe off" />
           </Form.Item>
         </Card>
-        <Card size="small" title="Holding period" style={{ marginBottom: 12 }}>
+        <Card size="small" title="Automatic payouts" style={{ marginBottom: 12 }} data-testid="auto-payout-card">
+          <Typography.Paragraph type="secondary">
+            On: when a payment succeeds, Adera keeps its fee and pays the rest to the partner at once: <b>USD</b> as a Stripe transfer to the partner's Stripe account, <b>ETB</b> through the
+            local payout provider (none connected yet: each ETB payout waits in Money &gt; Payouts for you to pay by hand). A partner without an approved payout account keeps the money in
+            the app's balance until one is approved, then it is paid out automatically. Off: the money stays in the app's balance and partners withdraw it by request (with the holding
+            period below). Turning it back on pays out what has piled up.
+          </Typography.Paragraph>
+          <Row gutter={12}>
+            {CURRENCIES.map((c) => (
+              <Col key={c} xs={24} sm={12}>
+                <Form.Item label={c} name={["autoPayout", c]} valuePropName="checked" style={{ marginBottom: 0 }}>
+                  <Switch checkedChildren="automatic" unCheckedChildren="off" aria-label={`Automatic payouts ${c}`} />
+                </Form.Item>
+              </Col>
+            ))}
+          </Row>
+        </Card>
+        <Card size="small" title="Holding period (manual withdrawals only)" style={{ marginBottom: 12 }}>
           <Form.Item
-            label="Days a payment stays pending before it can be withdrawn"
+            label="Days a payment stays pending before it can be withdrawn by request"
             name="holdDays"
-            extra="Gives time for refunds and card disputes. Changing it affects payments from now on."
+            extra="Only for money partners withdraw by request (automatic payouts have no holding period). Gives time for refunds and card disputes. Changing it affects payments from now on."
             rules={[{ required: true, message: "Enter the number of days" }]}
           >
             <InputNumber min={0} max={90} precision={0} addonAfter="days" style={{ width: 180 }} />
@@ -145,7 +162,7 @@ export function PaymentSettingsPage() {
           </Row>
         </Card>
         <AppsWithOwnFee />
-        <Card size="small" title="Minimum withdrawal" style={{ marginBottom: 12 }}>
+        <Card size="small" title="Minimum withdrawal (by request)" style={{ marginBottom: 12 }}>
           <Row gutter={12}>
             {CURRENCIES.map((c) => (
               <Col key={c} xs={24} sm={12}>

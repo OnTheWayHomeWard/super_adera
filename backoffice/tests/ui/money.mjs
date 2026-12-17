@@ -87,7 +87,7 @@ await step(page, "sign in", async () => {
 
 const menu = (name) => page.locator(".ant-layout-sider").getByRole("link", { name, exact: true });
 const openMoneyMenu = async () => {
-  if (!(await menu("Withdrawals").isVisible())) await page.locator(".ant-layout-sider").getByText("Money", { exact: true }).click();
+  if (!(await menu("Payouts").isVisible())) await page.locator(".ant-layout-sider").getByText("Money", { exact: true }).click();
 };
 let appId = process.env.APP_ID ?? null;
 
@@ -132,7 +132,7 @@ const usdRow = feeCard.locator(".ant-table-row").filter({ hasText: "USD" });
 
 await step(page, "app Payment tab: five cards top to bottom", async () => {
   await page.goto(`${BASE}/apps/${appId}?tab=payment`);
-  const titles = ["Payment settings", "Fees for this app", "Money", "Transactions", "Withdrawals"];
+  const titles = ["Payment settings", "Fees for this app", "Money", "Transactions", "Payouts"];
   for (const t of titles) await page.locator(".ant-card-head-title").getByText(t, { exact: true }).first().waitFor();
   const order = await page.locator(".ant-tabs-tabpane-active > .ant-space > .ant-space-item > .ant-card > .ant-card-head .ant-card-head-title").allInnerTexts();
   if (order.join("|") !== titles.join("|")) throw new Error(`cards in this order: ${order.join(", ")}`);
@@ -190,8 +190,8 @@ await step(page, "app transactions: filters, a row opens the payment", async () 
 await step(page, "app withdrawals: list and the link to the queue", async () => {
   const card = page.locator("[data-testid=app-withdrawals-card]");
   await card.locator(".ant-table").waitFor();
-  await card.getByRole("link", { name: "Open the withdrawals queue" }).click();
-  await page.getByRole("heading", { name: "Withdrawals" }).waitFor();
+  await card.getByRole("link", { name: "Open the payouts queue" }).click();
+  await page.getByRole("heading", { name: "Payouts" }).waitFor();
   await page.getByRole("combobox", { name: "App" }).waitFor();
   if (!page.url().includes(`appId=${appId}`)) throw new Error(`queue not filtered by the app: ${page.url()}`);
 });

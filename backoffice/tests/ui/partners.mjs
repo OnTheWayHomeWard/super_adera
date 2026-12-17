@@ -89,7 +89,7 @@ const rand = Math.random().toString(36).slice(2, 8);
 const company = `UI test partner ${rand}`;
 const menu = (name) => page.locator(".ant-layout-sider").getByRole("link", { name, exact: true });
 const openMoneyMenu = async () => {
-  if (!(await menu("Withdrawals").isVisible())) await page.locator(".ant-layout-sider").getByText("Money", { exact: true }).click();
+  if (!(await menu("Payouts").isVisible())) await page.locator(".ant-layout-sider").getByText("Money", { exact: true }).click();
 };
 let partnerUrl = null;
 
@@ -175,7 +175,7 @@ if (writer) {
     await page.getByRole("tab", { name: /^Requests/ }).click();
     await page.getByText("Open in the requests queue").waitFor();
     await page.getByRole("tab", { name: "Money" }).click();
-    await page.getByRole("link", { name: "Withdrawals" }).first().waitFor();
+    await page.getByRole("link", { name: "Payouts" }).first().waitFor();
   });
 } else {
   await step(page, "viewer: a partner opens read only", async () => {
@@ -248,8 +248,8 @@ await step(page, "payments list with filters", async () => {
 
 await step(page, "withdrawals queue: tabs", async () => {
   await openMoneyMenu();
-  await menu("Withdrawals").click();
-  await page.getByRole("heading", { name: "Withdrawals" }).waitFor();
+  await menu("Payouts").click();
+  await page.getByRole("heading", { name: "Payouts" }).waitFor();
   for (const t of ["Pending", "Approved", "Paid", "Rejected", "All"]) await page.getByRole("tab", { name: t, exact: true }).waitFor();
   await page.getByRole("tab", { name: "All", exact: true }).click();
   await page.locator(".ant-table").waitFor();

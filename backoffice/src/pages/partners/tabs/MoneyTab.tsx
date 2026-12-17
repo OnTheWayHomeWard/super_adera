@@ -17,7 +17,7 @@ export function MoneyTab({ partner: p }: PartnerTabProps) {
   };
   const links = [
     { to: `/money/payments?partnerId=${p.id}`, label: "Payments", help: "Every card payment to this partner's apps." },
-    { to: `/money/withdrawals?partnerId=${p.id}&tab=all`, label: "Withdrawals", help: "Money the partner asked to be paid out." },
+    { to: `/money/withdrawals?partnerId=${p.id}&tab=all`, label: "Payouts", help: "Money paid out to the partner: automatic payouts and withdrawal requests." },
     { to: `/money/payout-accounts?partnerId=${p.id}`, label: "Payout accounts", help: "Where the money goes: Stripe for USD, a bank for ETB." },
   ];
   return (

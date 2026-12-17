@@ -1,4 +1,4 @@
-import { Card, Col, Empty, Row, Select, Space, Statistic, Table, Typography } from "antd";
+import { Card, Col, Empty, Row, Select, Space, Statistic, Table, Tag, Typography } from "antd";
 import { Link, useSearchParams } from "react-router";
 import { ErrorAlert, PageHeading } from "../../components/common";
 import { useApiQuery } from "../../lib/hooks";
@@ -10,10 +10,10 @@ const LINES: { key: keyof Omit<MoneyTotals, "currency">; label: string; help: st
   { key: "gross", label: "Gross", help: "Everything users paid" },
   { key: "fees", label: "Fees", help: "Adera's fee" },
   { key: "net", label: "Net", help: "Gross minus fees: the partners' money" },
-  { key: "pending", label: "Pending", help: "Still in the holding period" },
-  { key: "available", label: "Available", help: "Partners can ask to withdraw it" },
-  { key: "reserved", label: "Reserved", help: "In a withdrawal not paid yet" },
-  { key: "paidOut", label: "Paid out", help: "Sent to partners" },
+  { key: "pending", label: "Pending", help: "Not paid out yet and still in the holding period (partners without an approved payout account, or automatic payouts off)" },
+  { key: "available", label: "Available", help: "Not paid out yet; partners can withdraw it by request" },
+  { key: "reserved", label: "Reserved", help: "In a payout being sent or waiting for staff to pay by hand" },
+  { key: "paidOut", label: "Paid out", help: "Sent to partners (automatic payouts and withdrawals)" },
 ];
 
 export function MoneyOverviewPage() {
@@ -29,8 +29,24 @@ export function MoneyOverviewPage() {
 
   return (
     <div>
-      <PageHeading title="Money" subtitle="Card payments to mini apps, Adera's fees and what partners can withdraw. Card payments run through Stripe (test mode for now)." />
+      <PageHeading title="Money" subtitle="Card payments to mini apps, Adera's fees and the payouts to partners (automatic: each payment's net is paid out when it succeeds). Card payments run through Stripe (test mode for now)." />
       <ErrorAlert error={q.error} title="Could not load the money overview" />
+      {!q.isLoading && !q.error && (
+        <Space wrap style={{ marginBottom: 12 }} data-testid="payout-queue">
+          <Link to="/money/withdrawals?tab=to-pay">
+            <Tag color={data.payouts.autoPendingManual ? "orange" : undefined}>{data.payouts.autoPendingManual} ETB payout(s) to pay by hand</Tag>
+          </Link>
+          <Link to="/money/withdrawals?tab=failed">
+            <Tag color={data.payouts.autoFailed ? "red" : undefined}>{data.payouts.autoFailed} failed payout(s)</Tag>
+          </Link>
+          <Link to="/money/withdrawals?tab=sending">
+            <Tag>{data.payouts.autoPending} being sent</Tag>
+          </Link>
+          <Link to="/money/withdrawals?tab=pending">
+            <Tag color={data.payouts.manualRequested ? "blue" : undefined}>{data.payouts.manualRequested} withdrawal request(s)</Tag>
+          </Link>
+        </Space>
+      )}
       <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
         {data.totals.map((t) => (
           <Col key={t.currency} xs={24} xl={12}>

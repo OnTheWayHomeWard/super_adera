@@ -4,7 +4,7 @@ import { Link, useNavigate } from "react-router";
 import { applyApiError, ConfirmButton, ErrorAlert, LoadMore, Mono, RoleGate, StatusTag, Time, useCan } from "../../../components/common";
 import { api } from "../../../lib/client";
 import { useApiQuery, useCursorList, useRefreshKeys } from "../../../lib/hooks";
-import { accountText, appFeeBody, feePercentProblem, feeRows, formatMinor, percentText, type FeeRow } from "../../../lib/money";
+import { accountText, appFeeBody, feePercentProblem, feeRows, formatMinor, paymentPayoutText, payoutText, percentText, type FeeRow } from "../../../lib/money";
 import { CURRENCIES, PAYMENT_STATUSES, type AppMoney, type AppMoneyBalance, type Payment, type Withdrawal } from "../../../lib/types";
 import type { TabProps } from "./types";
 
@@ -231,6 +231,10 @@ function MoneyCard({ money, loading, error }: { money: AppMoney | undefined; loa
   return (
     <Card title="Money" size="small" loading={loading} data-testid="app-money-card">
       <ErrorAlert error={error} title="Could not load this app's money" />
+      <Typography.Paragraph type="secondary">
+        Payouts are automatic: each payment's net goes to the partner as soon as it succeeds (USD to their Stripe account, ETB to their bank). Money stays here as a balance only while
+        the partner has no approved payout account, automatic payouts are switched off for the currency, or a payout failed.
+      </Typography.Paragraph>
       {money && (
         <>
           <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
@@ -328,7 +332,7 @@ function TransactionsCard({ appId }: { appId: string }) {
           },
           { title: "Net", align: "right", render: (_, r) => formatMinor(r.net, r.currency) },
           { title: "Status", render: (_, r) => <StatusTag value={r.status} /> },
-          { title: "Available on", render: (_, r) => <Time value={r.availableAt} /> },
+          { title: "Payout", render: (_, r) => <span style={{ whiteSpace: "normal" }}>{paymentPayoutText(r)}</span> },
         ]}
       />
       <LoadMore hasNextPage={!!list.hasNextPage} isFetchingNextPage={list.isFetchingNextPage} fetchNextPage={list.fetchNextPage} />
@@ -340,12 +344,12 @@ function WithdrawalsCard({ appId }: { appId: string }) {
   const list = useCursorList<Withdrawal>(["withdrawals", "list"], "withdrawals", { appId, limit: 20 });
   return (
     <Card
-      title="Withdrawals"
+      title="Payouts"
       size="small"
       data-testid="app-withdrawals-card"
-      extra={<Link to={`/money/withdrawals?tab=all&appId=${appId}`}>Open the withdrawals queue</Link>}
+      extra={<Link to={`/money/withdrawals?tab=all&appId=${appId}`}>Open the payouts queue</Link>}
     >
-      <ErrorAlert error={list.error} title="Could not load the withdrawals" />
+      <ErrorAlert error={list.error} title="Could not load the payouts" />
       <Table<Withdrawal>
         size="small"
         rowKey="id"
@@ -353,12 +357,14 @@ function WithdrawalsCard({ appId }: { appId: string }) {
         pagination={false}
         dataSource={list.rows}
         scroll={{ x: "max-content" }}
-        locale={{ emptyText: "The partner has not asked to withdraw this app's money yet." }}
+        locale={{ emptyText: "Nothing paid out for this app yet." }}
         columns={[
-          { title: "Asked", render: (_, w) => <Time value={w.requestedAt} /> },
+          { title: "Created", render: (_, w) => <Time value={w.requestedAt} /> },
+          { title: "Kind", render: (_, w) => (w.kind === "AUTO" ? "Automatic" : "Request") },
           { title: "Amount", align: "right", render: (_, w) => <Typography.Text strong>{formatMinor(w.amount, w.currency)}</Typography.Text> },
           { title: "To", render: (_, w) => accountText(w.payoutAccount) },
           { title: "Status", render: (_, w) => <StatusTag value={w.status} /> },
+          { title: "Where it stands", render: (_, w) => <span style={{ whiteSpace: "normal", display: "inline-block", maxWidth: 320 }}>{payoutText(w)}</span> },
           { title: "Decided", render: (_, w) => <Time value={w.decidedAt} /> },
           { title: "Paid", render: (_, w) => <Time value={w.paidAt} /> },
         ]}

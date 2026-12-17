@@ -40,7 +40,7 @@ export function partnerAppName(a: PartnerApp): string {
 
 export const KYC_HELP: Record<KycStatus, string> = {
   PENDING: "Not checked yet. The partner cannot withdraw money until KYC is verified.",
-  VERIFIED: "Staff checked the company's documents. Withdrawals are possible.",
+  VERIFIED: "Staff checked the company's documents. Payouts (automatic and withdrawals) are possible.",
   REJECTED: "The documents were not acceptable. Withdrawals stay blocked; the note tells the partner why.",
 };
 

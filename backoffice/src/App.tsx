@@ -108,7 +108,7 @@ export function App() {
               { name: "money", meta: { label: "Money", icon: icon(<BankOutlined />) } },
               { name: "money-overview", list: "/money", meta: { label: "Overview", parent: "money" } },
               { name: "payments", list: "/money/payments", show: "/money/payments/:id", meta: { label: "Payments", parent: "money" } },
-              { name: "withdrawals", list: "/money/withdrawals", meta: { label: "Withdrawals", parent: "money" } },
+              { name: "withdrawals", list: "/money/withdrawals", meta: { label: "Payouts", parent: "money" } },
               { name: "payout-accounts", list: "/money/payout-accounts", meta: { label: "Payout accounts", parent: "money" } },
               { name: "banks", list: "/money/banks", meta: { label: "Banks", parent: "money" } },
               { name: "payment-settings", list: "/money/settings", meta: { label: "Payment settings", parent: "money" } },

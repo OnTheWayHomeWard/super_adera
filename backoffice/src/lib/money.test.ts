@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appFeeBody, appFeesByApp, appPaymentTab, approveText, bpsToPercent, feePercentProblem, feeRows, percentText, formatMinor, formToSettings, majorToMinor, overviewOf, paysThroughStripe, percentToBps, settingsToForm, usableFromText } from "./money";
+import { appFeeBody, appFeesByApp, appPaymentTab, approveText, bpsToPercent, feePercentProblem, feeRows, percentText, formatMinor, formToSettings, majorToMinor, overviewOf, paymentPayoutText, payoutText, paysThroughStripe, percentToBps, settingsToForm, usableFromText } from "./money";
 import type { PaymentSettings } from "./types";
 
 describe("money helpers", () => {
@@ -20,8 +20,10 @@ describe("money helpers", () => {
     expect(percentToBps(null)).toBeNull();
   });
   it("round-trips payment settings; only a super admin changes the stop-all switch", () => {
-    const s: PaymentSettings = { stripeEnabled: true, paymentsKillAll: false, holdDays: 7, feeBps: { USD: { card: 500 }, ETB: { card: 450 } }, minWithdrawalMinor: { USD: 2000, ETB: 50000 } };
+    const s: PaymentSettings = { stripeEnabled: true, paymentsKillAll: false, holdDays: 7, feeBps: { USD: { card: 500 }, ETB: { card: 450 } }, minWithdrawalMinor: { USD: 2000, ETB: 50000 }, autoPayout: { USD: true, ETB: false } };
     const f = settingsToForm(s);
+    expect(f.autoPayout).toEqual({ USD: true, ETB: false });
+    expect(settingsToForm({ ...s, autoPayout: undefined }).autoPayout).toEqual({ USD: true, ETB: true }); // on unless switched off
     expect(f.fee.ETB?.card).toBe(4.5);
     expect(f.minWithdrawal.ETB).toBe(500);
     expect(formToSettings(f, s, false)).toEqual(s);
@@ -47,7 +49,8 @@ describe("money helpers", () => {
     expect(keyed.totals[0]).toMatchObject({ currency: "USD", gross: 1000, fees: 50 });
     expect(keyed.apps[0]).toMatchObject({ appId: "a1", gross: 1000, net: 0 });
     expect(overviewOf({ totals: [{ currency: "ETB", lifetimeNet: 7 }] }).totals[0]).toMatchObject({ currency: "ETB", net: 7 });
-    expect(overviewOf(null)).toEqual({ totals: [], apps: [] });
+    expect(overviewOf(null)).toEqual({ totals: [], apps: [], payouts: { autoPending: 0, autoPendingManual: 0, autoFailed: 0, manualRequested: 0, manualApproved: 0 } });
+    expect(overviewOf({ payouts: { autoFailed: 2, autoPendingManual: 1 } }).payouts).toMatchObject({ autoFailed: 2, autoPendingManual: 1, autoPending: 0 });
   });
 });
 
@@ -106,5 +109,20 @@ describe("per-app fees", () => {
     ]);
     expect(appFeesByApp(undefined)).toEqual([]);
     expect(appPaymentTab("a1")).toBe("/apps/a1?tab=payment");
+  });
+  it("says where an automatic payout stands", () => {
+    const base = { kind: "AUTO" as const, currency: "USD" as const, failureReason: null, nextAttemptAt: null };
+    expect(payoutText({ ...base, status: "PAID", provider: "stripe", reference: "tr_1" })).toBe("Transferred to Stripe tr_1");
+    expect(payoutText({ ...base, currency: "ETB", status: "PAID", provider: "placeholder", reference: "FT1" })).toBe("Paid (reference FT1)");
+    expect(payoutText({ ...base, currency: "ETB", status: "PENDING_MANUAL", provider: "placeholder", reference: null })).toContain("pay by hand");
+    expect(payoutText({ ...base, status: "FAILED", provider: "stripe", reference: null, failureReason: "balance_insufficient: x", nextAttemptAt: "2026-12-17T12:00:00Z" })).toBe(
+      "Failed: balance_insufficient: x (tried again automatically)",
+    );
+    expect(payoutText({ ...base, status: "FAILED", provider: "stripe", reference: null, failureReason: "x" })).toContain("press Retry");
+    expect(paymentPayoutText({ status: "SUCCEEDED", currency: "USD", payoutStatus: null, payout: null })).toBe("Not paid out yet (in the app's balance)");
+    expect(paymentPayoutText({ status: "SUCCEEDED", currency: "USD", payoutStatus: "PAID", payout: { id: "w", status: "PAID", provider: "stripe", amount: 950, reference: "tr_9", paidAt: null, failureReason: null, transferred: true } })).toBe(
+      "Transferred to Stripe tr_9",
+    );
+    expect(paymentPayoutText({ status: "FAILED", currency: "USD", payoutStatus: null, payout: null })).toBe("-");
   });
 });

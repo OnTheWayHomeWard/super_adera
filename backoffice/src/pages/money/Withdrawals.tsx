@@ -5,7 +5,7 @@ import { ConfirmButton, ErrorAlert, LoadMore, Mono, PageHeading, RoleGate, Statu
 import { api } from "../../lib/client";
 import { useCursorList } from "../../lib/hooks";
 import { useAppLookup, usePartnerLookup } from "../../lib/lookups";
-import { accountText, appPaymentTab, approveText, formatMinor, paysThroughStripe, WITHDRAWAL_TABS } from "../../lib/money";
+import { accountText, appPaymentTab, approveText, formatMinor, payoutText, paysThroughStripe, WITHDRAWAL_TABS } from "../../lib/money";
 import { CURRENCIES, type Withdrawal } from "../../lib/types";
 
 const REJECT = { label: "Reason (the partner reads this)", minLength: 3, required: true, maxLength: 500 };
@@ -13,31 +13,33 @@ const NOTE = { label: "Note (optional)", minLength: 3, required: false, maxLengt
 
 export function WithdrawalsPage() {
   const [params, setParams] = useSearchParams();
-  const tabKey = params.get("tab") ?? "pending";
+  const tabKey = params.get("tab") ?? "to-pay";
   const tab = WITHDRAWAL_TABS.find((t) => t.key === tabKey) ?? WITHDRAWAL_TABS[0];
   const currency = params.get("currency") ?? undefined;
   const partnerId = params.get("partnerId") ?? undefined;
   const appId = params.get("appId") ?? undefined;
   const apps = useAppLookup();
   const partners = usePartnerLookup();
-  const list = useCursorList<Withdrawal>(["withdrawals", "list"], "withdrawals", { status: tab.status, currency, partnerId, appId });
+  const list = useCursorList<Withdrawal>(["withdrawals", "list"], "withdrawals", { status: tab.status, kind: tab.kind, currency, partnerId, appId });
   const setFilter = (key: string, value: string | undefined) => {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
     else next.delete(key);
     setParams(next, { replace: true });
   };
-  const act = async (w: Withdrawal, action: "approve" | "reject" | "mark-paid", body: Record<string, unknown>) => {
+  const act = async (w: Withdrawal, action: "approve" | "reject" | "mark-paid" | "retry", body: Record<string, unknown>) => {
     await api(`withdrawals/${w.id}/${action}`, { method: "POST", body });
     await list.refetch();
   };
 
   return (
     <div>
-      <PageHeading title="Withdrawals" subtitle="Money partners asked to be paid out. Every withdrawal needs an admin's approval." />
+      <PageHeading title="Payouts" subtitle="Money going to partners. Payouts are automatic: each payment's net is paid out as soon as the payment succeeds." />
       <Typography.Paragraph type="secondary" style={{ maxWidth: 900 }}>
-        <b>USD</b> goes to the partner's Stripe account: approving pays it through Stripe at once. <b>ETB</b> goes to a bank account: approve it, send the money by bank transfer yourself,
-        then press <b>Mark paid</b> with the bank's reference. Rejecting puts the money back in the app's available balance.
+        <b>Automatic, USD</b>: transferred to the partner's Stripe account at once (the Stripe transfer id is shown); Stripe then pays their bank. If Stripe refuses, the payout is{" "}
+        <b>Failed</b> with Stripe's message, the money stays in the app's balance and it is tried again automatically; <b>Retry</b> sends it now. <b>Automatic, ETB</b>: no local payout
+        provider is connected yet, so each one waits in <b>To pay by hand</b>: send the bank transfer yourself, then press <b>Mark paid</b> with the bank's reference (or reject it: the
+        money goes back to the app's balance). <b>Requests</b> are manual withdrawals partners can still ask for (the fallback): approve or reject them.
       </Typography.Paragraph>
       <Tabs activeKey={tab.key} onChange={(k) => setFilter("tab", k)} items={WITHDRAWAL_TABS.map((t) => ({ key: t.key, label: t.label }))} />
       <Space wrap style={{ marginBottom: 12 }}>
@@ -53,9 +55,20 @@ export function WithdrawalsPage() {
         pagination={false}
         dataSource={list.rows}
         scroll={{ x: "max-content" }}
-        locale={{ emptyText: tab.key === "pending" ? "No withdrawals waiting. Nothing needs you." : "No withdrawals here." }}
+        locale={{ emptyText: ["to-pay", "failed", "pending"].includes(tab.key) ? "Nothing waiting. Nothing needs you." : "No payouts here." }}
         columns={[
-          { title: "Asked", render: (_, w) => <Time value={w.requestedAt} /> },
+          { title: "Created", render: (_, w) => <Time value={w.requestedAt} /> },
+          {
+            title: "Kind",
+            render: (_, w) =>
+              w.kind === "AUTO" ? (
+                <span title={w.paymentId ? `Payment ${w.paymentId}` : undefined}>
+                  Automatic{w.paymentId && <> · <Link to={`/money/payments/${w.paymentId}`}>payment</Link></>}
+                </span>
+              ) : (
+                "Request"
+              ),
+          },
           { title: "Amount", align: "right", render: (_, w) => <Typography.Text strong>{formatMinor(w.amount, w.currency)}</Typography.Text> },
           { title: "Partner", render: (_, w) => <Link to={`/partners/${w.partnerId}?tab=money`}>{partners.nameOf(w.partnerId, w.partnerName)}</Link> },
           { title: "App", render: (_, w) => <Link to={appPaymentTab(w.appId)}>{apps.nameOf(w.appId)}</Link> },
@@ -64,12 +77,13 @@ export function WithdrawalsPage() {
           {
             title: "Notes",
             render: (_, w) => (
-              <div style={{ maxWidth: 260, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-                {w.requestedBy?.name && <div>By {w.requestedBy.name}</div>}
+              <div style={{ maxWidth: 320, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                {w.kind === "AUTO" && <div data-testid="payout-text">{payoutText(w)}</div>}
+                {w.kind !== "AUTO" && w.requestedBy?.name && <div>By {w.requestedBy.name}</div>}
                 {w.note && <div>Partner: {w.note}</div>}
                 {w.rejectReason && <div>Rejected: {w.rejectReason}</div>}
                 {w.decisionNote && <div>Staff: {w.decisionNote}</div>}
-                {w.failureReason && <div>Failed: {w.failureReason}</div>}
+                {w.kind !== "AUTO" && w.failureReason && <div>Failed: {w.failureReason}</div>}
                 {w.transferId && (
                   <div>
                     Stripe transfer <Mono>{w.transferId}</Mono>
@@ -77,7 +91,7 @@ export function WithdrawalsPage() {
                 )}
                 {w.reference && (
                   <div>
-                    Reference <Mono>{w.reference}</Mono>
+                    {w.provider === "stripe" || w.reference.startsWith("tr_") ? "Stripe transfer" : "Reference"} <Mono>{w.reference}</Mono>
                   </div>
                 )}
               </div>
@@ -104,7 +118,15 @@ export function WithdrawalsPage() {
                       <ConfirmButton label="Reject" danger title="Reject this withdrawal?" description="The money goes back to the app's available balance." reason={REJECT} onConfirm={(reason) => act(w, "reject", { reason })} />
                     </>
                   )}
-                  {w.status === "APPROVED" && !paysThroughStripe(w) && <MarkPaidButton withdrawal={w} onDone={(reference, note) => act(w, "mark-paid", { reference, note: note || null })} />}
+                  {((w.status === "APPROVED" && !paysThroughStripe(w)) || w.status === "PENDING_MANUAL") && (
+                    <MarkPaidButton withdrawal={w} onDone={(reference, note) => act(w, "mark-paid", { reference, note: note || null })} />
+                  )}
+                  {w.status === "PENDING_MANUAL" && (
+                    <ConfirmButton label="Reject" danger title="Reject this payout?" description="Could not pay it: the money goes back to the app's available balance (the partner can withdraw it)." reason={REJECT} onConfirm={(reason) => act(w, "reject", { reason })} />
+                  )}
+                  {w.kind === "AUTO" && w.status === "FAILED" && (
+                    <ConfirmButton label="Retry" type="primary" title={`Send ${formatMinor(w.amount, w.currency)} again now?`} okText="Retry now" description="Tries the payout again at once (Stripe transfer or the local provider)." onConfirm={() => act(w, "retry", {})} />
+                  )}
                 </Space>
               </RoleGate>
             ),
