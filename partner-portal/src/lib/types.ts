@@ -259,10 +259,17 @@ export interface BalanceRow {
   lifetimeNet?: number;
   lifetimePaidOut?: number;
   nextReleaseAt?: string | null;
+  /** Adera's card fee for this app's NEW payments in this currency, in basis points (450 = 4.5%). */
+  feeBps?: number | null;
 }
+
+/** Fee in basis points per currency and payment method: {USD: {card: 450}}. */
+export type FeeMap = Partial<Record<Currency, Record<string, number>>>;
 
 export interface MoneySummary {
   apps: BalanceRow[];
+  /** Per app id: the fee its new payments get (the app's own fee when Adera set one, else the general fee). */
+  fees?: Record<string, FeeMap>;
   totals: BalanceRow[];
   thisMonth?: { count: number; gross: number; fees: number; net: number; currency?: Currency } | Record<string, { count: number; gross: number; fees: number; net: number }> | null;
   minWithdrawalMinor?: Partial<Record<Currency, number>>;

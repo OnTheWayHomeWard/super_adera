@@ -184,6 +184,14 @@ for (const [name, marker] of [
   });
 }
 
+await step(page, "app: Adera's fee for this app (money tab, and limits when payments are set up)", async () => {
+  await tab(page, "Money");
+  await page.getByText(/Adera's fee on this app's new card payments: (USD|ETB) \d+(\.\d+)?%/).first().waitFor();
+  await tab(page, "Limits & settings");
+  await page.getByText("Notification limits").first().waitFor();
+  if (await page.getByText("Allowed currencies").count()) await page.getByText("Adera's fee (card)").first().waitFor();
+});
+
 await step(page, "capability Request button opens the form filled in", async () => {
   await tab(page, "Capabilities & permissions");
   await page.locator("button", { hasText: /^Request$/ }).first().click();

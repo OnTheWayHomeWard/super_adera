@@ -4,10 +4,17 @@ import { RequestButton } from "../../components/RequestButton";
 import { s } from "../../i18n";
 import { formatMoney, limitText } from "../../lib/format";
 import type { NotificationLimit, NotificationUsage } from "../../lib/types";
+import { useMe } from "../../auth/MeContext";
+import { can } from "../../lib/abilities";
+import { useApiQuery } from "../../lib/hooks";
+import { appFeeText, normalizeSummary } from "../../lib/money";
 import { useAppConfig } from "./OverviewTab";
 
 export function LimitsTab({ appId }: { appId: string }) {
   const q = useAppConfig(appId);
+  const { me } = useMe();
+  // the fee comes with the money summary (members who may read money)
+  const summary = useApiQuery<unknown>(["money", "summary"], "money/summary", undefined, { enabled: can(me, appId, "money.read") });
   const l = s.apps.limits;
   const yesNo = (v: boolean | undefined) => (v ? s.common.yes : s.common.no);
   return (
@@ -17,6 +24,7 @@ export function LimitsTab({ appId }: { appId: string }) {
         const a = cfg.activitySettings;
         const p = cfg.paymentSettings;
         const cur = p?.allowedCurrencies?.[0] ?? "USD";
+        const fee = summary.data !== undefined ? appFeeText(normalizeSummary(summary.data), appId, p?.allowedCurrencies) : null;
         return (
           <Space direction="vertical" size="large" style={{ width: "100%" }}>
             <Card title={l.notifications} extra={<RequestButton appId={appId} type="NOTIFICATION_LIMITS" size="small" />}>
@@ -63,6 +71,12 @@ export function LimitsTab({ appId }: { appId: string }) {
                   </Field>
                   <Field name={l.minAmount}>{p.minAmountMinor === null || p.minAmountMinor === undefined ? s.common.unlimited : formatMoney(p.minAmountMinor, cur)}</Field>
                   <Field name={l.maxAmount}>{p.maxAmountMinor === null || p.maxAmountMinor === undefined ? s.common.unlimited : formatMoney(p.maxAmountMinor, cur)}</Field>
+                  {fee ? (
+                    <Field name={l.fee}>
+                      <span data-testid="app-fee">{fee}</span>
+                      <div className="muted">{l.feeHelp}</div>
+                    </Field>
+                  ) : null}
                 </>
               ) : (
                 <span className="muted">{s.common.notSet}</span>

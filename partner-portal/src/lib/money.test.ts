@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { thisMonthLines, amountProblem, isUsable, minimumFor, normalizeSummary, totalsByCurrency, usableAccounts, withdrawalBlocker, withRunningBalance } from "./money";
+import { appFeeLines, appFeeText, feePercent, thisMonthLines, amountProblem, isUsable, minimumFor, normalizeSummary, totalsByCurrency, usableAccounts, withdrawalBlocker, withRunningBalance } from "./money";
 import type { PayoutAccount } from "./types";
 
 const row = (appId: string | null, currency: "USD" | "ETB", available: number, pending = 0, reserved = 0, nextReleaseAt: string | null = null) => ({ appId, currency, available, pending, reserved, nextReleaseAt });
@@ -80,5 +80,32 @@ describe("this month", () => {
     expect(thisMonthLines({ count: 1, net: 5 }, "USD")).toEqual({ count: 1, perCurrency: [{ currency: "USD", net: 5 }] });
     expect(thisMonthLines({ USD: { count: 1, net: 5 }, ETB: { count: 2, net: 7 } })).toEqual({ count: 3, perCurrency: [{ currency: "USD", net: 5 }, { currency: "ETB", net: 7 }] });
     expect(thisMonthLines(null)).toEqual({ count: null, perCurrency: [] });
+  });
+});
+
+describe("Adera's fee per app", () => {
+  it("reads the effective fee from the summary", () => {
+    const summary = normalizeSummary({
+      apps: [{ ...row("a", "USD", 1), feeBps: 450 }, { ...row("a", "ETB", 1), feeBps: 500 }],
+      fees: { a: { USD: { card: 450 }, ETB: { card: 500 } }, b: { USD: { card: 500 }, ETB: { card: 500 } } },
+    });
+    expect(summary.apps[0].feeBps).toBe(450);
+    expect(appFeeText(summary, "a")).toBe("ETB 5%, USD 4.5%");
+    expect(appFeeText(summary, "a", ["USD"])).toBe("USD 4.5%");
+    expect(appFeeText(summary, "b", [])).toBe("ETB 5%, USD 5%");
+    expect(appFeeText(summary, "c")).toBeNull();
+    expect(appFeeText(undefined, "a")).toBeNull();
+  });
+  it("falls back to the balance rows when the summary has no fee map", () => {
+    const summary = normalizeSummary({ apps: [{ ...row("a", "USD", 1), feeBps: 325 }] });
+    expect(summary.fees).toBeUndefined();
+    expect(appFeeLines(summary, "a")).toEqual([{ currency: "USD", method: "card", bps: 325 }]);
+    expect(normalizeSummary({ apps: [row("a", "USD", 1)] }).apps[0].feeBps).toBeNull();
+  });
+  it("writes basis points as a percent", () => {
+    expect(feePercent(450)).toBe("4.5%");
+    expect(feePercent(500)).toBe("5%");
+    expect(feePercent(0)).toBe("0%");
+    expect(feePercent(null)).toBe("-");
   });
 });

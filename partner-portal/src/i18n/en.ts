@@ -304,6 +304,8 @@ export const en = {
       allowedCurrencies: "Allowed currencies",
       minAmount: "Minimum amount",
       maxAmount: "Maximum amount",
+      fee: "Adera's fee (card)",
+      feeHelp: "Taken from each payment when it succeeds. Set by Adera for your app; a payment keeps the fee it was made with.",
       killedByAdera: "Activities are stopped by Adera for this app.",
     },
     users: {
@@ -447,6 +449,8 @@ export const en = {
     lifetimeFees: "Fees",
     lifetimeNet: "Net",
     lifetimePaidOut: "Paid out",
+    fee: "Adera's fee",
+    appFee: "Adera's fee on this app's new card payments: {fees}. A payment keeps the fee it was made with.",
     holdNote: "Card payments stay pending for the holding period (normally 7 days) and then become available to withdraw.",
     tx: {
       searchRef: "Search order reference",

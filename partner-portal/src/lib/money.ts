@@ -1,6 +1,6 @@
 import { fill, s } from "../i18n";
 import { formatMoney } from "./format";
-import type { BalanceRow, Currency, KycStatus, MoneySummary, PayoutAccount } from "./types";
+import type { BalanceRow, Currency, FeeMap, KycStatus, MoneySummary, PayoutAccount } from "./types";
 
 /** The contract's defaults; the server's values win when the summary carries them. */
 export const DEFAULT_MIN_WITHDRAWAL: Record<Currency, number> = { USD: 2000, ETB: 50000 };
@@ -21,6 +21,7 @@ function row(raw: Record<string, unknown>): BalanceRow {
     lifetimeNet: num(raw.lifetimeNet),
     lifetimePaidOut: num(raw.lifetimePaidOut),
     nextReleaseAt: (raw.nextReleaseAt as string | null | undefined) ?? null,
+    feeBps: typeof raw.feeBps === "number" ? raw.feeBps : null,
   };
 }
 
@@ -51,6 +52,7 @@ export function normalizeSummary(raw: unknown): MoneySummary {
   let totals: Record<string, unknown>[] | null = null;
   let thisMonth: MoneySummary["thisMonth"] = null;
   let minWithdrawalMinor: MoneySummary["minWithdrawalMinor"];
+  let fees: MoneySummary["fees"];
   if (Array.isArray(raw)) {
     rows = raw as Record<string, unknown>[];
   } else if (raw && typeof raw === "object") {
@@ -61,10 +63,41 @@ export function normalizeSummary(raw: unknown): MoneySummary {
     if (Array.isArray(t)) totals = t as Record<string, unknown>[];
     thisMonth = (body.thisMonth as MoneySummary["thisMonth"]) ?? null;
     minWithdrawalMinor = body.minWithdrawalMinor as MoneySummary["minWithdrawalMinor"];
+    if (body.fees && typeof body.fees === "object" && !Array.isArray(body.fees)) fees = body.fees as MoneySummary["fees"];
   }
   const perApp = rows.filter((r) => r.appId).map(row);
   const totalRows = totals ? totals.map(row) : rows.some((r) => !r.appId) ? rows.filter((r) => !r.appId).map(row) : totalsByCurrency(perApp);
-  return { apps: perApp, totals: totalRows, thisMonth, minWithdrawalMinor };
+  return { apps: perApp, totals: totalRows, thisMonth, minWithdrawalMinor, fees };
+}
+
+/** 450 -> "4.5%", 500 -> "5%"; "-" when unknown. */
+export function feePercent(bps: number | null | undefined): string {
+  if (typeof bps !== "number" || !Number.isFinite(bps)) return "-";
+  return `${Number((bps / 100).toFixed(2))}%`;
+}
+
+/**
+ * Adera's fee on this app's new payments, one line per currency (card): from the summary's fees, else from the app's balance
+ * rows. `currencies` limits it (for example to the app's allowed currencies). Empty when the server sent none.
+ */
+export function appFeeLines(summary: MoneySummary | undefined, appId: string, currencies?: string[]): { currency: string; method: string; bps: number }[] {
+  const fees: FeeMap | undefined = summary?.fees?.[appId];
+  const out: { currency: string; method: string; bps: number }[] = [];
+  if (fees) {
+    for (const [currency, methods] of Object.entries(fees)) {
+      for (const [method, bps] of Object.entries(methods ?? {})) if (typeof bps === "number") out.push({ currency, method, bps });
+    }
+  } else {
+    for (const r of summary?.apps ?? []) if (r.appId === appId && typeof r.feeBps === "number") out.push({ currency: r.currency, method: "card", bps: r.feeBps });
+  }
+  return out.filter((l) => !currencies || currencies.length === 0 || currencies.includes(l.currency)).sort((a, b) => a.currency.localeCompare(b.currency));
+}
+
+/** "USD 4.5%, ETB 5%" (card), or null when there is nothing to say. */
+export function appFeeText(summary: MoneySummary | undefined, appId: string, currencies?: string[]): string | null {
+  const lines = appFeeLines(summary, appId, currencies);
+  if (!lines.length) return null;
+  return lines.map((l) => `${l.currency} ${feePercent(l.bps)}${l.method === "card" ? "" : ` (${l.method})`}`).join(", ");
 }
 
 export function minimumFor(summary: MoneySummary | undefined, currency: Currency): number {

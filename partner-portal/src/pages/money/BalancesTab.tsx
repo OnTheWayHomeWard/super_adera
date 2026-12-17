@@ -3,7 +3,7 @@ import { AppName, Loadable, Money } from "../../components/common";
 import { s } from "../../i18n";
 import { formatDate } from "../../lib/format";
 import { useApiQuery } from "../../lib/hooks";
-import { normalizeSummary } from "../../lib/money";
+import { feePercent, normalizeSummary } from "../../lib/money";
 import type { BalanceRow } from "../../lib/types";
 import { BalanceCards } from "../Home";
 
@@ -36,6 +36,7 @@ export function BalancesTab() {
                   { title: m.nextRelease, render: (_, r) => formatDate(r.nextReleaseAt), responsive: ["md"] },
                   { title: m.inWithdrawal, render: (_, r) => <Money minor={r.reserved} currency={r.currency} /> },
                   { title: m.lifetimeGross, render: (_, r) => <Money minor={r.lifetimeGross} currency={r.currency} />, responsive: ["lg"] },
+                  { title: m.fee, render: (_, r) => feePercent(r.feeBps), responsive: ["md"] },
                   { title: m.lifetimeFees, render: (_, r) => <Money minor={r.lifetimeFees} currency={r.currency} />, responsive: ["lg"] },
                   { title: m.lifetimePaidOut, render: (_, r) => <Money minor={r.lifetimePaidOut} currency={r.currency} />, responsive: ["lg"] },
                 ]}
