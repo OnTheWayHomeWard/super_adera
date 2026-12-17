@@ -55,7 +55,7 @@ Links: always from the site root, `[Signing](/server-api/signing#the-three-heade
 
 All components are available in every page without an import.
 
-```mdx
+~~~mdx
 <Callout type="info|tip|warning|danger" title="Optional title">Markdown here.</Callout>
 
 <Steps>
@@ -117,7 +117,7 @@ POST /v1/notifications HTTP/1.1
 
 <Placeholder name="ADERA_API" />
 (the selected environment's value; in code blocks write the literal $ADERA_API)
-```
+~~~
 
 Leave a blank line between a component's opening tag and a fenced block or table inside it. `<Hero>` exists for the
 home page only.
