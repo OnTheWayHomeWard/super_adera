@@ -1,0 +1,559 @@
+---
+title: "Signing requests (ADERA-SIG-1)"
+description: "How every call to the Server API is signed with your private key, how to check Adera's signed answers, and complete code in Node.js, Python, Java and curl."
+order: 40
+group: Basics
+---
+
+Every request your server sends to the Server API is **signed** with your private RSA key. The signature proves
+three things: the request comes from you, nobody changed it on the way, and it is fresh. Adera keeps only your
+**public** key, so nobody at Adera (or anybody who steals Adera's copy) can send requests as you.
+
+The scheme is called **ADERA-SIG-1**. It uses RS256: an RSA signature (PKCS#1 v1.5) over a SHA-256 hash. Adera signs
+its answers and its callbacks the same way, with its own key.
+
+You need a key pair and a key id first: see [Keys](/server-api/keys).
+
+## The three headers
+
+Every request carries these headers:
+
+<Params>
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `X-Adera-Key-Id` | string | yes | Your key id, like `ak_dev_b05f96cc4740e2a118a55282`. `ak_dev_…` for the sandbox, `ak_prod_…` for live. |
+| `X-Adera-Timestamp` | string | yes | The current Unix time in **whole seconds**, like `1793000000`. |
+| `X-Adera-Signature` | string | yes | Base64 of the RS256 signature of the canonical string (below). Standard base64 with padding. |
+| `Content-Type` | string | with a body | `application/json`. Not part of the signature. |
+
+</Params>
+
+## The canonical string
+
+You sign a **canonical string**: exactly five lines joined by a line feed (`\n`), with **no** newline at the end.
+
+```text title="Canonical string"
+ADERA-SIG-1
+{timestamp}
+{METHOD}
+{path?query}
+{base64(sha256(body))}
+```
+
+| Line | Rule |
+| --- | --- |
+| 1 | The text `ADERA-SIG-1`. |
+| 2 | The same digits you put in `X-Adera-Timestamp`. |
+| 3 | The HTTP method in capitals: `GET` or `POST`. |
+| 4 | The path and query exactly as sent, starting with `/`. No scheme, no host. For example `/v1/notifications` or `/v1/users/u_p_…/profile?fields=user.full_name`. |
+| 5 | Standard base64 (with padding) of the SHA-256 hash of the raw body bytes. With no body (every `GET`) it is the hash of zero bytes: `47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=`. |
+
+## Step by step
+
+<Steps>
+  <Step title="Turn the body into bytes once">
+    Serialize your JSON to a byte string. You will hash these bytes **and** send these same bytes.
+  </Step>
+  <Step title="Hash the body">
+    SHA-256 of the bytes, then standard base64. No body: use the hash of zero bytes.
+  </Step>
+  <Step title="Take the time">
+    The current Unix time in whole seconds, as text.
+  </Step>
+  <Step title="Build the canonical string">
+    `ADERA-SIG-1`, timestamp, method, path with query, body hash, joined with `\n`, no newline at the end.
+  </Step>
+  <Step title="Sign it">
+    RSASSA-PKCS1-v1_5 with SHA-256 over the UTF-8 bytes of the canonical string, with your private key. Base64 the result.
+  </Step>
+  <Step title="Send">
+    Add the three headers and send the exact body bytes from step 1.
+  </Step>
+  <Step title="Check Adera's answer">
+    Verify the signature on the answer (see [Verify Adera's answers](#verify-aderas-answers)).
+  </Step>
+</Steps>
+
+## Test vector
+
+Check your code against this. Body (one line, 148 bytes, no newline at the end):
+
+```json title="Body"
+{"externalId":"job-1","userId":"u_p_0123456789abcdef0123456789abcdef","templateId":"ef3c8771-df6c-477c-b5a8-7ba94c2fded3","params":{"name":"Abebe"}}
+```
+
+With timestamp `1793000000`, method `POST` and path `/v1/notifications`:
+
+```text title="Expected results"
+body hash         7sxkQQvLi9R1R8MaP5HHBwUYp8pVDWFjFc3pfp4bQ+Y=
+canonical string  ADERA-SIG-1\n1793000000\nPOST\n/v1/notifications\n7sxkQQvLi9R1R8MaP5HHBwUYp8pVDWFjFc3pfp4bQ+Y=
+```
+
+RS256 with PKCS#1 v1.5 is deterministic: the same key and the same string always give the same signature. You can
+compare your result with `openssl` (below) using your own test key.
+
+## Complete code
+
+Each client signs requests, checks the signature of every answer and has a function to verify callbacks. They read
+three settings:
+
+```bash title="Settings"
+export ADERA_API=https://…                        # the base URL of the environment (see Environments)
+export ADERA_KEY_ID=ak_dev_b05f96cc4740e2a118a55282  # your key id
+export ADERA_PRIVATE_KEY_FILE=$PWD/partner.pem      # your PRIVATE key (PEM)
+```
+
+<CodeTabs>
+
+```js title="Node.js"
+// adera-client.js: Node 18 or newer, no dependencies.
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+
+const API = process.env.ADERA_API.replace(/\/$/, "");
+const KEY_ID = process.env.ADERA_KEY_ID;
+const PRIVATE_KEY = crypto.createPrivateKey(fs.readFileSync(process.env.ADERA_PRIVATE_KEY_FILE));
+
+const sha256b64 = (buf) => crypto.createHash("sha256").update(buf).digest("base64");
+const rs256Sign = (text) => crypto.sign("sha256", Buffer.from(text), PRIVATE_KEY).toString("base64"); // PKCS#1 v1.5
+
+// path includes the query string exactly as it goes on the wire
+async function call(method, path, body) {
+  const raw = body === undefined ? Buffer.alloc(0) : Buffer.from(JSON.stringify(body)); // serialize ONCE
+  const ts = String(Math.floor(Date.now() / 1000));
+  const canonical = ["ADERA-SIG-1", ts, method.toUpperCase(), path, sha256b64(raw)].join("\n");
+  const signature = rs256Sign(canonical);
+  const res = await fetch(API + path, {
+    method,
+    body: raw.length ? raw : undefined, // the same bytes that were hashed
+    headers: {
+      "X-Adera-Key-Id": KEY_ID,
+      "X-Adera-Timestamp": ts,
+      "X-Adera-Signature": signature,
+      "Content-Type": "application/json",
+    },
+  });
+  const text = Buffer.from(await res.arrayBuffer());
+  await verifyResponse(res, text, signature);
+  return { status: res.status, body: text.length ? JSON.parse(text.toString()) : null };
+}
+
+// ---- checking what Adera sends you (answers and callbacks)
+const jwkCache = new Map(); // kid -> { key, at }
+async function aderaPublicKey(kid) {
+  let entry = jwkCache.get(kid);
+  if (!entry || Date.now() - entry.at > 3600_000) {
+    const { keys } = await (await fetch(API + "/.well-known/jwks.json")).json();
+    for (const k of keys) jwkCache.set(k.kid, { key: crypto.createPublicKey({ key: k, format: "jwk" }), at: Date.now() });
+    entry = jwkCache.get(kid);
+  }
+  if (!entry) throw new Error("unknown Adera key id " + kid);
+  return entry.key;
+}
+
+async function check(canonical, h) { // h: (lower-case header name) => value
+  if (!h("x-adera-signature")) throw new Error("no Adera signature");
+  if (Math.abs(Date.now() / 1000 - Number(h("x-adera-timestamp"))) > 300) throw new Error("stale timestamp");
+  const key = await aderaPublicKey(h("x-adera-key-id"));
+  if (!crypto.verify("sha256", Buffer.from(canonical), key, Buffer.from(h("x-adera-signature"), "base64"))) {
+    throw new Error("bad Adera signature");
+  }
+}
+
+async function verifyResponse(res, rawBody, requestSignature) {
+  if (!res.headers.get("x-adera-signature")) {
+    throw new Error(`unsigned answer, HTTP ${res.status}: not produced by the API itself`);
+  }
+  const canonical = ["ADERA-SIG-1-RESPONSE", res.headers.get("x-adera-timestamp"), String(res.status),
+    sha256b64(rawBody), sha256b64(Buffer.from(requestSignature))].join("\n");
+  await check(canonical, (n) => res.headers.get(n));
+}
+
+// in your callback endpoint: rawBody is the unparsed body (Buffer), headers are Node's lower-cased request headers
+async function verifyCallback(pathAndQuery, rawBody, headers) {
+  const canonical = ["ADERA-SIG-1", headers["x-adera-timestamp"], "POST", pathAndQuery, sha256b64(rawBody)].join("\n");
+  await check(canonical, (n) => headers[n]);
+}
+
+module.exports = { call, verifyCallback };
+
+// try it: node adera-client.js GET /v1/templates
+if (require.main === module) {
+  const [method, path, body] = process.argv.slice(2);
+  call(method, path, body ? JSON.parse(body) : undefined).then((r) => console.log(JSON.stringify(r, null, 2)));
+}
+```
+
+```python title="Python"
+"""adera_client.py: Python 3.9+. Needs: pip install cryptography requests
+Try it: python adera_client.py GET /v1/templates"""
+import base64, hashlib, json, os, sys, time
+import requests
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+API = os.environ["ADERA_API"].rstrip("/")
+KEY_ID = os.environ["ADERA_KEY_ID"]
+with open(os.environ["ADERA_PRIVATE_KEY_FILE"], "rb") as f:
+    PRIVATE_KEY = serialization.load_pem_private_key(f.read(), password=None)
+
+
+def b64(data: bytes) -> str:
+    return base64.b64encode(data).decode()
+
+
+def sha256_b64(data: bytes) -> str:
+    return b64(hashlib.sha256(data).digest())
+
+
+def call(method: str, path: str, body: dict | None = None) -> requests.Response:
+    """One signed request. `path` includes the query string exactly as it goes on the wire."""
+    raw = json.dumps(body, separators=(",", ":")).encode() if body is not None else b""  # serialize ONCE
+    ts = str(int(time.time()))
+    canonical = "\n".join(["ADERA-SIG-1", ts, method.upper(), path, sha256_b64(raw)])
+    signature = b64(PRIVATE_KEY.sign(canonical.encode(), padding.PKCS1v15(), hashes.SHA256()))
+    response = requests.request(
+        method, API + path, data=raw if raw else None, timeout=15,   # the same bytes that were hashed
+        headers={"X-Adera-Key-Id": KEY_ID, "X-Adera-Timestamp": ts, "X-Adera-Signature": signature,
+                 "Content-Type": "application/json"})
+    verify_response(response, signature)
+    return response
+
+
+# ---- checking what Adera sends you (answers and callbacks)
+_jwks: dict = {}
+
+
+def adera_public_key(kid: str):
+    """Adera's public key from the JWKS, cached for one hour (refetched once for an unknown kid)."""
+    entry = _jwks.get(kid)
+    if entry is None or time.time() - entry[1] > 3600:
+        keys = requests.get(API + "/.well-known/jwks.json", timeout=10).json()["keys"]
+        for k in keys:
+            n = int.from_bytes(base64.urlsafe_b64decode(k["n"] + "=" * (-len(k["n"]) % 4)), "big")
+            e = int.from_bytes(base64.urlsafe_b64decode(k["e"] + "=" * (-len(k["e"]) % 4)), "big")
+            _jwks[k["kid"]] = (rsa.RSAPublicNumbers(e, n).public_key(), time.time())
+        entry = _jwks.get(kid)
+    if entry is None:
+        raise ValueError("unknown Adera key id " + kid)
+    return entry[0]
+
+
+def _check(canonical: str, headers) -> None:
+    if not headers.get("X-Adera-Signature"):
+        raise ValueError("no Adera signature")
+    if abs(time.time() - int(headers["X-Adera-Timestamp"])) > 300:
+        raise ValueError("stale timestamp")
+    key = adera_public_key(headers["X-Adera-Key-Id"])
+    key.verify(base64.b64decode(headers["X-Adera-Signature"]), canonical.encode(),
+               padding.PKCS1v15(), hashes.SHA256())   # raises InvalidSignature if wrong
+
+
+def verify_response(response: requests.Response, request_signature: str) -> None:
+    if "X-Adera-Signature" not in response.headers:
+        raise RuntimeError(f"unsigned answer, HTTP {response.status_code}: not produced by the API itself")
+    canonical = "\n".join(["ADERA-SIG-1-RESPONSE", response.headers["X-Adera-Timestamp"], str(response.status_code),
+                           sha256_b64(response.content), sha256_b64(request_signature.encode())])
+    _check(canonical, response.headers)
+
+
+def verify_callback(path_and_query: str, raw_body: bytes, headers) -> None:
+    """Call this in your callback endpoint with the raw (unparsed) body and the request headers."""
+    canonical = "\n".join(["ADERA-SIG-1", headers["X-Adera-Timestamp"], "POST", path_and_query, sha256_b64(raw_body)])
+    _check(canonical, headers)
+
+
+if __name__ == "__main__":
+    r = call(sys.argv[1], sys.argv[2], json.loads(sys.argv[3]) if len(sys.argv) > 3 else None)
+    print(r.status_code, json.dumps(r.json(), indent=2))
+```
+
+```java title="Java"
+// AderaClient.java: Java 17 or newer. Needs Jackson (com.fasterxml.jackson.core:jackson-databind) to read the JWKS.
+// The private key must be PKCS#8 ("BEGIN PRIVATE KEY"). If yours says "BEGIN RSA PRIVATE KEY", convert it once:
+//   openssl pkcs8 -topk8 -nocrypt -in partner.pem -out partner-pkcs8.pem
+// Try it: java -cp "jackson-databind.jar:jackson-core.jar:jackson-annotations.jar" AderaClient.java GET /v1/templates
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.math.BigInteger;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyFactory;
+import java.security.MessageDigest;
+import java.security.PrivateKey;
+import java.security.PublicKey;
+import java.security.Signature;
+import java.security.spec.PKCS8EncodedKeySpec;
+import java.security.spec.RSAPublicKeySpec;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.Function;
+
+public class AderaClient {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private final HttpClient http = HttpClient.newHttpClient();
+    private final String api;
+    private final String keyId;
+    private final PrivateKey privateKey;
+    private Map<String, PublicKey> aderaKeys = new HashMap<>();
+    private long aderaKeysLoadedAt = 0;
+
+    public AderaClient(String api, String keyId, Path privateKeyPem) throws Exception {
+        this.api = api.replaceAll("/$", "");
+        this.keyId = keyId;
+        String b64 = Files.readString(privateKeyPem).replaceAll("-----[A-Z ]+-----", "").replaceAll("\\s", "");
+        this.privateKey = KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(Base64.getDecoder().decode(b64)));
+    }
+
+    static String sha256b64(byte[] data) throws Exception {
+        return Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(data));
+    }
+
+    /** One signed request. pathAndQuery includes the query string exactly as sent; jsonBody may be null. */
+    public HttpResponse<byte[]> call(String method, String pathAndQuery, String jsonBody) throws Exception {
+        byte[] raw = jsonBody == null ? new byte[0] : jsonBody.getBytes(StandardCharsets.UTF_8); // hash and send these bytes
+        String ts = String.valueOf(Instant.now().getEpochSecond());
+        String canonical = String.join("\n", "ADERA-SIG-1", ts, method.toUpperCase(), pathAndQuery, sha256b64(raw));
+        Signature signer = Signature.getInstance("SHA256withRSA"); // RSASSA-PKCS1-v1_5 with SHA-256
+        signer.initSign(privateKey);
+        signer.update(canonical.getBytes(StandardCharsets.UTF_8));
+        String signature = Base64.getEncoder().encodeToString(signer.sign());
+
+        HttpRequest request = HttpRequest.newBuilder(URI.create(api + pathAndQuery))
+                .header("X-Adera-Key-Id", keyId)
+                .header("X-Adera-Timestamp", ts)
+                .header("X-Adera-Signature", signature)
+                .header("Content-Type", "application/json")
+                .method(method.toUpperCase(), raw.length == 0
+                        ? HttpRequest.BodyPublishers.noBody()
+                        : HttpRequest.BodyPublishers.ofByteArray(raw))
+                .build();
+        HttpResponse<byte[]> response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        verifyResponse(response, signature);
+        return response;
+    }
+
+    // ---- checking what Adera sends you (answers and callbacks)
+
+    private synchronized PublicKey aderaKey(String kid) throws Exception {
+        if (!aderaKeys.containsKey(kid) || System.currentTimeMillis() - aderaKeysLoadedAt > 3_600_000) {
+            HttpResponse<String> res = http.send(HttpRequest.newBuilder(URI.create(api + "/.well-known/jwks.json")).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            Map<String, PublicKey> fresh = new HashMap<>();
+            for (JsonNode k : JSON.readTree(res.body()).path("keys")) {
+                BigInteger n = new BigInteger(1, Base64.getUrlDecoder().decode(k.path("n").asText()));
+                BigInteger e = new BigInteger(1, Base64.getUrlDecoder().decode(k.path("e").asText()));
+                fresh.put(k.path("kid").asText(), KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(n, e)));
+            }
+            aderaKeys = fresh;
+            aderaKeysLoadedAt = System.currentTimeMillis();
+        }
+        PublicKey key = aderaKeys.get(kid);
+        if (key == null) throw new SecurityException("unknown Adera key id " + kid);
+        return key;
+    }
+
+    private void check(String canonical, Function<String, String> header) throws Exception {
+        String sig = header.apply("X-Adera-Signature");
+        String ts = header.apply("X-Adera-Timestamp");
+        if (sig == null || ts == null) throw new SecurityException("no Adera signature");
+        if (Math.abs(Instant.now().getEpochSecond() - Long.parseLong(ts)) > 300) throw new SecurityException("stale timestamp");
+        Signature verifier = Signature.getInstance("SHA256withRSA");
+        verifier.initVerify(aderaKey(header.apply("X-Adera-Key-Id")));
+        verifier.update(canonical.getBytes(StandardCharsets.UTF_8));
+        if (!verifier.verify(Base64.getDecoder().decode(sig))) throw new SecurityException("bad Adera signature");
+    }
+
+    private void verifyResponse(HttpResponse<byte[]> res, String requestSignature) throws Exception {
+        HttpHeaders h = res.headers();
+        if (h.firstValue("X-Adera-Signature").isEmpty()) {
+            throw new SecurityException("unsigned answer, HTTP " + res.statusCode() + ": not produced by the API itself");
+        }
+        String canonical = String.join("\n", "ADERA-SIG-1-RESPONSE", h.firstValue("X-Adera-Timestamp").orElse(""),
+                String.valueOf(res.statusCode()), sha256b64(res.body()),
+                sha256b64(requestSignature.getBytes(StandardCharsets.UTF_8)));
+        check(canonical, name -> h.firstValue(name).orElse(null));
+    }
+
+    /** In your callback endpoint: the path and query as received, the raw body, and a header lookup. */
+    public void verifyCallback(String pathAndQuery, byte[] rawBody, Function<String, String> header) throws Exception {
+        String canonical = String.join("\n", "ADERA-SIG-1", String.valueOf(header.apply("X-Adera-Timestamp")), "POST",
+                pathAndQuery, sha256b64(rawBody));
+        check(canonical, header);
+    }
+
+    public static void main(String[] args) throws Exception {
+        AderaClient client = new AderaClient(System.getenv("ADERA_API"), System.getenv("ADERA_KEY_ID"),
+                Path.of(System.getenv("ADERA_PRIVATE_KEY_FILE")));
+        HttpResponse<byte[]> r = client.call(args[0], args[1], args.length > 2 ? args[2] : null);
+        System.out.println(r.statusCode() + " " + new String(r.body(), StandardCharsets.UTF_8));
+    }
+}
+```
+
+```bash title="curl"
+#!/usr/bin/env bash
+# adera_call.sh: a signed call with only curl and openssl (Linux and macOS).
+# usage: ./adera_call.sh METHOD PATH [BODY_FILE]      e.g. ./adera_call.sh POST /v1/notifications body.json
+set -euo pipefail
+method=$(printf '%s' "$1" | tr a-z A-Z); path=$2; body_file=${3:-}
+b64() { base64 | tr -d '\n'; }                       # one line, standard alphabet, with padding
+ts=$(date +%s)
+if [ -n "$body_file" ]; then body_hash=$(openssl dgst -sha256 -binary "$body_file" | b64)
+else                          body_hash=$(openssl dgst -sha256 -binary </dev/null | b64); fi
+# five lines joined by \n, no newline at the end
+canonical=$(printf 'ADERA-SIG-1\n%s\n%s\n%s\n%s' "$ts" "$method" "$path" "$body_hash")
+signature=$(printf '%s' "$canonical" | openssl dgst -sha256 -sign "$ADERA_PRIVATE_KEY_FILE" | b64)
+args=(-sS -i -X "$method" "$ADERA_API$path"
+      -H "X-Adera-Key-Id: $ADERA_KEY_ID" -H "X-Adera-Timestamp: $ts" -H "X-Adera-Signature: $signature"
+      -H "Content-Type: application/json")
+[ -n "$body_file" ] && args+=(--data-binary "@$body_file")   # --data-binary: curl must not change a byte
+curl "${args[@]}"
+```
+
+</CodeTabs>
+
+The curl script does not check Adera's answer signature. Use it to try things out and to debug, and use one of the
+clients in your server.
+
+## A real signed request
+
+This request was sent with the curl script above. It sends a notification (see [Notifications](/notifications)).
+
+<Exchange title="Real request and answer from the sandbox" status="202">
+
+```http
+POST $ADERA_API/v1/notifications
+Content-Type: application/json
+X-Adera-Key-Id: ak_dev_b05f…
+X-Adera-Timestamp: <unix seconds>
+X-Adera-Signature: <RS256 signature>
+
+{"externalId":"doc-curl","userId":"u_p_639f…","templateId":"ef3c8771-…","params":{"name":"Abebe"}}
+```
+
+```json
+{
+  "notificationId": "2bcc0003-4d6d-441d-bf38-dc806b34b8d9",
+  "externalId": "doc-curl",
+  "status": "QUEUED",
+  "channel": "SMS",
+  "environment": "DEV",
+  "createdAt": "2026-10-26T10:53:17.671849Z",
+  "expiresAt": "2026-10-27T10:53:17.661603Z"
+}
+```
+
+</Exchange>
+
+The answer came with these headers (signature shortened):
+
+```http title="Answer headers"
+HTTP/1.1 202
+Content-Type: application/json
+X-RateLimit-Limit: 600
+X-RateLimit-Remaining: 593
+X-Adera-Key-Id: adera-sig-202610
+X-Adera-Timestamp: 1793011997
+X-Adera-Signature: N1aXYvFF5F9VfxZcU3ylQdNH0Swjein…
+X-Request-Id: 35cbc641-2916-4f2f-993b-0e59fb90d99b
+```
+
+## Clock skew
+
+`X-Adera-Timestamp` must be within **5 minutes** of Adera's clock, in either direction. Otherwise the answer is
+`401 stale_timestamp`.
+
+- Keep your server clock in sync with NTP.
+- Make the timestamp when you sign, not when you queue a job.
+- Sign again (new timestamp) on every retry.
+- A timestamp that is not whole seconds (for example milliseconds, or with a dot) is `401 invalid_timestamp`.
+
+There is no nonce: a signed request could be sent again within its 5 minutes. That is why sending uses ids such as
+`externalId` (a repeat does nothing twice) and why you must only call over HTTPS.
+
+## Verify Adera's answers
+
+Every answer of the Server API, errors included, carries Adera's own three headers:
+
+| Header | Value |
+| --- | --- |
+| `X-Adera-Key-Id` | Adera's key id (the `kid` in the JWKS), for example `adera-sig-202610` |
+| `X-Adera-Timestamp` | When Adera signed the answer, in Unix seconds |
+| `X-Adera-Signature` | Base64 RS256 signature of the response canonical string |
+
+```text title="Response canonical string"
+ADERA-SIG-1-RESPONSE
+{timestamp}
+{HTTP status code}
+{base64(sha256(response body bytes))}
+{base64(sha256(the X-Adera-Signature text you sent))}
+```
+
+The last line ties the answer to **your** request, so an old answer cannot be replayed for a different request. Hash
+the signature text you sent (the base64 characters), not the decoded bytes. Verify with Adera's public key from
+[`/.well-known/jwks.json`](/mini-app/launch#aderas-public-keys-jwks), picked by `kid`, and allow 5 minutes of clock
+difference. The clients above do all of this.
+
+**Not signed:** answers made by the network edge in front of the API (the `429` rate limit, and `502`, `503`, `504`
+when Adera is unreachable). Treat a missing signature on a normal answer as "not from the API": do not mark anything
+as done, and retry the same request later.
+
+## Common mistakes
+
+| Mistake | Result | Fix |
+| --- | --- | --- |
+| Hashing `JSON.stringify(x)` but letting the HTTP library serialize `x` again | `401 invalid_signature` | Serialize once; hash and send the same bytes. |
+| Signing the path without the query (or adding a query after signing) | `401 invalid_signature` | Sign `path?query` exactly as sent. |
+| A newline at the end of the canonical string, or `\r\n` | `401 invalid_signature` | Join with `\n` only, nothing at the end. |
+| Method in lower case | `401 invalid_signature` | `GET`, `POST`. |
+| Signing with PSS, SHA-1 or ECDSA | `401 invalid_signature` | RSASSA-PKCS1-v1_5 with SHA-256. |
+| Key id of a different key pair | `401 invalid_signature` | Use the key id Adera gave you for **this** public key. |
+| Timestamp in milliseconds | `401 invalid_timestamp` | Whole seconds. |
+| Server clock off by minutes | `401 stale_timestamp` | Use NTP. |
+| `curl -d` instead of `--data-binary` | `401 invalid_signature` | `-d` strips newlines. Use `--data-binary @file`. |
+| A proxy that rewrites the URL or the body | `401 invalid_signature` | Sign what actually leaves your machine. |
+| A sandbox key on the live URL, or the reverse | `403 wrong_environment` | Use the key and base URL of the same environment. |
+| Calling from a server not on your IP list | `403 ip_not_allowed` | Add the address in the partner portal (see [Environments](/server-api/environments#allowed-server-addresses)). |
+
+<Callout type="tip" title="Debugging with curl">
+Print what you sign: `printf '%s' "$canonical" | cat -A` shows `$` at each line end and reveals a stray `\r` or a
+newline at the end. Compare line 5 with `openssl dgst -sha256 -binary body.json | base64`.
+</Callout>
+
+## In which order Adera checks a request
+
+The first check that fails decides the error:
+
+1. Rate limit (`429`, not signed).
+2. Body size, at most 64 KiB (`413 request_too_large`).
+3. The three headers are there (`401 missing_signature`).
+4. The timestamp is a number and fresh (`401 invalid_timestamp`, `401 stale_timestamp`).
+5. The key id exists and is active (`401 unknown_key`, `401 key_revoked_or_expired`).
+6. The signature is right (`401 invalid_signature`).
+7. The key belongs to this environment (`403 wrong_environment`).
+8. Your mini app may be called here (`401 unknown_app`, `403 app_draft`, `app_paused`, `app_killed`).
+9. Your server's IP address is allowed (`403 ip_not_allowed`).
+10. The endpoint's own checks.
+
+All codes are on [Errors](/server-api/errors).
+
+## Checklist
+
+- [ ] You sign with RS256 (PKCS#1 v1.5, SHA-256) and your private key stays on your server.
+- [ ] You hash and send the same body bytes.
+- [ ] The path line includes the query.
+- [ ] The timestamp is whole seconds and your clock uses NTP.
+- [ ] You verify the signature of every answer.
+- [ ] The test vector gives the same body hash and canonical string.

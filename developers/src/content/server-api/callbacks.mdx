@@ -1,0 +1,266 @@
+---
+title: "Callbacks"
+description: "How Adera calls your server: the callback URL, verifying the signature, de-duplicating with Idempotency-Key, retries, timeouts, and the list of events."
+order: 70
+group: Callbacks and ids
+---
+
+A **callback** is a request Adera sends to **your** server when something happens: a notification is finished, a
+user changes a permission, a payment succeeds. You do not need to poll. Every callback is signed by Adera, so you can
+prove it is real.
+
+## Your callback URL
+
+All callbacks of your mini app go to one **callback URL** per environment, for example
+`https://api.example.com/adera/events`.
+
+- Set it in the [partner portal](/portal/change-requests): your app, **Overview**, **Request URL change**.
+- It must be `https://` (the sandbox also accepts `http://` for testing), at most 300 characters, with no user name
+  or password in it, on a public address.
+- Without a callback URL you get no callbacks. You can still poll the status of notifications and payments.
+
+A query string is allowed (for example `?source=adera`). It is part of what Adera signs.
+
+## The events
+
+Branch on the `X-Adera-Event` header. Ignore events you do not know: more may be added.
+
+| `X-Adera-Event` | When | Main body fields | Guide |
+| --- | --- | --- | --- |
+| `notification.status` | A notification reached its final status. | `notificationId`, `externalId`, `status`, `channel`, `reason`, `at`, `environment` | [Notification statuses](/notifications/statuses-and-callbacks) |
+| `user.consent_changed` | A user allowed or took back a permission for your app. | `alias`, `capability`, `state`, `at`, `environment` | [Permissions](/mini-app/permissions#tell-your-server-consent-callbacks) |
+| `user.disconnected` | A user pressed Disconnect. Delete what you kept about them. | `alias`, `capabilities`, `at`, `environment` | [Permissions](/mini-app/permissions#tell-your-server-consent-callbacks) |
+| `payment.succeeded` | A payment was charged. Deliver the order. | `paymentId`, `orderRef`, `amount`, `currency`, `status`, `fee`, `net`, `at`, `environment` | [Payments](/payments) |
+| `payment.failed` | A payment was declined, cancelled or expired. | `paymentId`, `orderRef`, `amount`, `currency`, `status`, `failureCode`, `at`, `environment` | [Payments](/payments) |
+
+Every body also has `event`, the same name as the header. Only users who opened your app are reported.
+
+## What a callback looks like
+
+```http title="Real callback from the sandbox (signature shortened)"
+POST /adera/hook?src=capture HTTP/1.1
+Content-Type: application/json
+User-Agent: Adera-Callbacks/1
+X-Adera-Event: notification.status
+X-Adera-Key-Id: adera-sig-202610
+X-Adera-Timestamp: 1793012822
+X-Adera-Signature: Nye4HJjS38Q5X30uwrETT4REQSg4CMwqsmNdyXwVCEsPn+uYd0Hr7mc93Viy…
+Idempotency-Key: 09efa312-8940-4609-89e0-8c80162087cc
+
+{"at": "2026-10-26T11:07:01.743063014Z", "event": "notification.status", "reason": null, "status": "SENT", "channel": "EMAIL", "externalId": "doc-capture", "environment": "DEV", "notificationId": "f18ccf87-86f1-443e-bb59-24024909fc1e"}
+```
+
+| Header | Meaning |
+| --- | --- |
+| `X-Adera-Event` | The event name. |
+| `X-Adera-Key-Id`, `X-Adera-Timestamp`, `X-Adera-Signature` | Adera's signature. Verify it. |
+| `Idempotency-Key` | A UUID for this callback. The **same** on every retry of it. Use it to ignore repeats. |
+| `User-Agent` | `Adera-Callbacks/1` |
+
+The order of keys in the JSON is not fixed and there may be spaces. Verify the raw bytes first, then parse.
+
+## Verify the signature
+
+A callback is signed like a request you send, but with **Adera's** key:
+
+```text title="Callback canonical string"
+ADERA-SIG-1
+{X-Adera-Timestamp}
+POST
+{path?query of your callback URL, as received}
+{base64(sha256(raw body bytes))}
+```
+
+<Steps>
+  <Step title="Read the raw body">
+    Do not let a framework parse and re-serialize it first. You need the exact bytes.
+  </Step>
+  <Step title="Check the timestamp">
+    Refuse it if it is more than 5 minutes away from your clock. Retries are signed again, so they are fresh too.
+  </Step>
+  <Step title="Build the canonical string">
+    Use the path and query **as Adera sent them**. If a proxy in front of you rewrites the path, use the original.
+  </Step>
+  <Step title="Verify with Adera's public key">
+    Take the key named by `X-Adera-Key-Id` from the [JWKS](/mini-app/launch#aderas-public-keys-jwks) (cached) and
+    verify RS256 over the canonical string.
+  </Step>
+  <Step title="Wrong? Answer 401">
+    Do nothing with it. A real callback that you wrongly refused will be retried.
+  </Step>
+</Steps>
+
+## What your endpoint must do
+
+1. Verify the signature. Refuse with `401` if it is wrong.
+2. **De-duplicate** on `Idempotency-Key`. Store the keys you processed (for at least a few days).
+3. Apply the change in a way that is harmless if it happens twice ("set status to SENT", not "add one").
+4. Answer **any 2xx quickly**. Do slow work after answering (in a queue). The answer body is ignored.
+
+## Timeouts and retries
+
+- Adera waits at most **5 seconds** to connect and **8 seconds** for your answer.
+- Anything that is not a `2xx` (an error, a redirect, a timeout, a refused connection) is retried.
+- Waits between attempts: 1 min, 2 min, 4 min, 8 min, 16 min, 32 min, 1 h, 2 h, then every 4 h, each up to 10 %
+  shorter, for **24 hours**. Then the callback is given up.
+- A `Retry-After` header on your error answer can make a wait longer (up to 4 hours), never shorter.
+- Callbacks are delivered **at least once** and can arrive **out of order**. Order events by their `at` field.
+- There is no way to ask Adera to send old callbacks again. If you were down for longer than 24 hours, read the
+  status with `GET /v1/notifications/{externalId}` or `GET /v1/payments/{paymentId}`.
+
+Observed in the sandbox with a receiver that answered `500` twice and then `204`:
+
+```text title="Real retries from the sandbox"
+14:06:17 attempt 1  Idempotency-Key 1050c4be-34de-4425-bcd2-0569f7caad96   (answered 500)
+14:07:14 attempt 2  Idempotency-Key 1050c4be-34de-4425-bcd2-0569f7caad96   (answered 500)
+14:09:26 attempt 3  Idempotency-Key 1050c4be-34de-4425-bcd2-0569f7caad96   (answered 204)
+```
+
+## Complete receivers
+
+Each receiver verifies the signature, ignores repeats and answers `204`. They use the clients from
+[Signing](/server-api/signing#complete-code).
+
+<CodeTabs>
+
+```js title="Node.js"
+// callback-receiver.js: node callback-receiver.js 8098
+const http = require("node:http");
+const { verifyCallback } = require("./adera-client");
+
+const seen = new Set(); // use your database or a cache with expiry in production
+
+http.createServer((req, res) => {
+  const chunks = [];
+  req.on("data", (c) => chunks.push(c));
+  req.on("end", async () => {
+    const raw = Buffer.concat(chunks);                 // the raw bytes: verify BEFORE parsing
+    try {
+      await verifyCallback(req.url, raw, req.headers); // req.url = path + query exactly as received
+    } catch (e) {
+      console.log("REJECTED:", e.message);
+      return res.writeHead(401).end();
+    }
+    const key = req.headers["idempotency-key"];
+    if (!seen.has(key)) {
+      seen.add(key);
+      const event = JSON.parse(raw);
+      handle(req.headers["x-adera-event"], event);     // keep it fast; queue slow work
+    }
+    res.writeHead(204).end();                          // any 2xx means "received"
+  });
+}).listen(Number(process.argv[2] || 8098));
+
+function handle(type, event) {
+  switch (type) {
+    case "notification.status": console.log("notification", event.externalId, event.status); break;
+    case "user.consent_changed": console.log("consent", event.alias, event.capability, event.state); break;
+    case "user.disconnected": console.log("disconnected, delete data of", event.alias); break;
+    case "payment.succeeded": console.log("paid", event.orderRef); break;
+    case "payment.failed": console.log("payment failed", event.orderRef, event.failureCode); break;
+    default: console.log("unknown event, ignored:", type);
+  }
+}
+```
+
+```python title="Python"
+"""callback_receiver.py: python callback_receiver.py 8099"""
+import json, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from adera_client import verify_callback
+
+seen = set()  # use your database or a cache with expiry in production
+
+
+class Hook(BaseHTTPRequestHandler):
+    def do_POST(self):
+        raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        try:
+            verify_callback(self.path, raw, self.headers)   # self.path = path + query exactly as received
+        except Exception as e:
+            print("REJECTED:", e)
+            self.send_response(401); self.end_headers(); return
+        key = self.headers["Idempotency-Key"]
+        if key not in seen:
+            seen.add(key)
+            event = json.loads(raw)
+            print("callback", self.headers["X-Adera-Event"], json.dumps(event))  # keep it fast; queue slow work
+        self.send_response(204); self.end_headers()        # any 2xx means "received"
+
+    def log_message(self, *args):
+        pass
+
+
+HTTPServer(("0.0.0.0", int(sys.argv[1]) if len(sys.argv) > 1 else 8099), Hook).serve_forever()
+```
+
+```java title="Java"
+// CallbackReceiver.java: Java 17+, uses AderaClient.java from the Signing page (and Jackson).
+// Build: javac -cp "jackson-databind.jar:jackson-core.jar:jackson-annotations.jar" AderaClient.java CallbackReceiver.java
+// Run:   java -cp "jackson-databind.jar:jackson-core.jar:jackson-annotations.jar:." CallbackReceiver 8097
+import com.sun.net.httpserver.HttpServer;
+
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+public class CallbackReceiver {
+    public static void main(String[] args) throws Exception {
+        AderaClient adera = new AderaClient(System.getenv("ADERA_API"), System.getenv("ADERA_KEY_ID"),
+                Path.of(System.getenv("ADERA_PRIVATE_KEY_FILE")));
+        Set<String> seen = ConcurrentHashMap.newKeySet(); // use your database in production
+
+        HttpServer server = HttpServer.create(new InetSocketAddress(args.length > 0 ? Integer.parseInt(args[0]) : 8097), 0);
+        server.createContext("/", exchange -> {
+            byte[] raw = exchange.getRequestBody().readAllBytes();       // the raw bytes: verify BEFORE parsing
+            String pathAndQuery = exchange.getRequestURI().getRawPath()
+                    + (exchange.getRequestURI().getRawQuery() == null ? "" : "?" + exchange.getRequestURI().getRawQuery());
+            try {
+                adera.verifyCallback(pathAndQuery, raw, name -> exchange.getRequestHeaders().getFirst(name));
+            } catch (Exception e) {
+                System.out.println("REJECTED: " + e.getMessage());
+                exchange.sendResponseHeaders(401, -1);
+                exchange.close();
+                return;
+            }
+            String key = exchange.getRequestHeaders().getFirst("Idempotency-Key");
+            if (seen.add(key)) {
+                System.out.println("callback " + exchange.getRequestHeaders().getFirst("X-Adera-Event") + " "
+                        + new String(raw, StandardCharsets.UTF_8));  // keep it fast; queue slow work
+            }
+            exchange.sendResponseHeaders(204, -1);                   // any 2xx means "received"
+            exchange.close();
+        });
+        server.start();
+    }
+}
+```
+
+</CodeTabs>
+
+The Python receiver run against the sandbox printed this for real callbacks, and refused forged ones:
+
+```text title="Real output from the sandbox"
+callback notification.status {"at": "2026-10-26T10:54:28.691981738Z", "event": "notification.status", "reason": null, "status": "SENT", "channel": "SMS", "externalId": "doc-cb1", "environment": "DEV", "notificationId": "1d09ca65-…"}
+callback user.consent_changed {"at": "2026-11-04T21:27:54.950071243Z", "alias": "u_p_5496f0de1378750142d148c9ea19b2c9", "event": "user.consent_changed", "state": "GRANTED", "capability": "user.basic", "environment": "DEV"}
+REJECTED: (missing headers)        -> HTTP 401
+REJECTED: (invalid signature)      -> HTTP 401
+```
+
+## Testing callbacks
+
+- In the sandbox your callback URL may be `http://`. To reach a laptop, use a TLS tunnel or a staging host.
+- Live requires a public `https://` URL.
+- [Bridge Lab](/testing/bridge-lab) shows the callbacks a test mini app receives.
+
+## Checklist
+
+- [ ] Your callback URL is set for each environment.
+- [ ] You verify the signature on the raw body, with the path and query as received.
+- [ ] You refuse timestamps more than 5 minutes off.
+- [ ] You de-duplicate on `Idempotency-Key`.
+- [ ] You answer `2xx` within a few seconds and queue slow work.
+- [ ] You ignore unknown events and unknown fields.
+- [ ] On `user.disconnected` you delete the user's personal data.

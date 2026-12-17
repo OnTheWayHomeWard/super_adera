@@ -1,0 +1,75 @@
+---
+title: "Rate limits"
+description: "How many requests your servers can send, the rate limit headers, and what to do when you get 429."
+order: 60
+group: Answers
+---
+
+Adera limits how many requests one server address can send per minute. This protects Adera and every partner from
+a bug that loops or a stolen key. Separate from this, sending notifications has per-app **quotas** (how many
+messages per day).
+
+## The limits
+
+| What | Limit | Counted per |
+| --- | --- | --- |
+| Server API under `/v1/` (notifications, templates, profile) | 600 requests per minute | Your server's IP address |
+| Payments (`/v1/payments`) | 600 requests per minute, counted on their own | Your server's IP address |
+| Adera's public keys (`/.well-known/jwks.json`) | 120 requests per minute | IP address |
+| Body size | 64 KiB per request | Request |
+| `requestPermission` from your page | 30 per minute | Mini app, in the super app |
+
+Notification quotas (per user per day, per day, total) are on
+[Limits and quotas](/notifications/limits-and-quotas).
+
+## Rate limit headers
+
+Answers carry headers that show where you are:
+
+```http title="Real answer headers from the sandbox"
+X-RateLimit-Limit: 600
+X-RateLimit-Remaining: 593
+X-RateLimit-Reset: 7.99
+```
+
+| Header | Meaning |
+| --- | --- |
+| `X-RateLimit-Limit` | Requests allowed in the current window. |
+| `X-RateLimit-Remaining` | Requests left in the current window. |
+| `X-RateLimit-Reset` | Seconds until the window starts again. |
+
+## When you get 429
+
+Over the limit you get `429`. This answer comes from the network edge in front of the API: it is **not signed** and
+has no `{"error": …}` body from Adera.
+
+<Steps>
+  <Step title="Stop sending for a moment">
+    Wait at least the seconds in `X-RateLimit-Reset` if it is there, otherwise a few seconds.
+  </Step>
+  <Step title="Retry the same request">
+    Same ids (`externalId`, `idempotencyKey`), a new signature.
+  </Step>
+  <Step title="Back off if it repeats">
+    Double the wait each time (1 s, 2 s, 4 s …) with a little randomness, up to a minute.
+  </Step>
+</Steps>
+
+A `429` **with** `{"error": "quota_exceeded"}` is different: a notification quota is used up. Waiting a few seconds
+does not help. See [Limits and quotas](/notifications/limits-and-quotas).
+
+## Stay under the limits
+
+- **Cache the JWKS** for an hour. Do not fetch it for each launch token or callback.
+- **Do not poll** notification or payment status in a tight loop. Use [callbacks](/server-api/callbacks) and poll
+  only as a safety net (for example after 5 s, 15 s, 1 min, then every few minutes).
+- **Spread batch jobs** over time instead of sending everything at once.
+- **Read the profile when you need it**, not on every page view.
+- With several servers behind one NAT address, they share one counter.
+
+## Checklist
+
+- [ ] You retry `429` with backoff and the same ids.
+- [ ] You tell an edge `429` apart from `429 quota_exceeded`.
+- [ ] You cache Adera's public keys.
+- [ ] You use callbacks instead of tight polling.

@@ -1,0 +1,119 @@
+---
+title: "Server API basics"
+description: "What your server calls at Adera, the base URL, JSON, amounts in minor units, idempotency and signed answers."
+order: 10
+group: Basics
+---
+
+The **Server API** is what your backend calls at Adera: send notifications, read the profile a user allowed, ask a
+user to pay. Every request is signed with your private key and must come from one of your registered server
+addresses. Every answer is signed by Adera, so you can trust it.
+
+Your page never calls the Server API. Your page talks to the super app through the [bridge](/mini-app/bridge).
+
+<Flow steps={["Your server", "Signed request (ADERA-SIG-1)", "Adera", "Signed answer"]} />
+
+## Base URL
+
+| Environment | Base URL |
+| --- | --- |
+| Current | <Placeholder name="ADERA_API" /> |
+
+In code we write `$ADERA_API`. Sandbox and live have different base URLs and different keys. See
+[Environments](/server-api/environments).
+
+## What your server can call
+
+| Method and path | What it does | Guide |
+| --- | --- | --- |
+| `GET /.well-known/jwks.json` | Adera's public keys (no signature needed). | [Launch token](/mini-app/launch#aderas-public-keys-jwks) |
+| `GET /v1/users/{alias}/profile` | Read what the user allowed: name, contact, address. | [Profile](/mini-app/profile) |
+| `GET /v1/templates` | List your approved notification templates. | [Notifications](/notifications) |
+| `GET /v1/templates/{id}` | One template. | [Notifications](/notifications) |
+| `POST /v1/notifications` | Send a notification to one user. | [Notifications](/notifications) |
+| `GET /v1/notifications/{externalId}` | The status of a notification. | [Notifications](/notifications/statuses-and-callbacks) |
+| `POST /v1/payments` | Ask a user to pay. | [Payments](/payments) |
+| `GET /v1/payments/{paymentId}` | The status of a payment. | [Payments](/payments) |
+
+And Adera calls **your** server: callbacks for notification statuses, consent changes and payments
+([Callbacks](/server-api/callbacks)). For Activities, the super app calls your feed directly
+([Activities](/activities)).
+
+## JSON
+
+- Requests with a body send `Content-Type: application/json` and a JSON **object**. A POST without that header gets
+  `415 unsupported_media_type`.
+- Unknown fields are refused with `400 validation_failed`, so typos do not go unnoticed.
+- The body can be at most 64 KiB.
+- Answers are JSON objects. Errors look like `{"error": "code", …}` (see [Errors](/server-api/errors)).
+- Times are ISO 8601 in UTC, like `2026-10-26T10:52:46.960692Z`.
+- Ignore fields you do not know. New fields can be added to answers at any time.
+
+## Amounts in minor units
+
+Money is always an **integer in minor units**: the smallest unit of the currency.
+
+| Currency | Minor unit | 25.00 is sent as |
+| --- | --- | --- |
+| `USD` | cent | `2500` |
+| `ETB` | santim | `2500` |
+
+Never send decimals like `25.00`. The currency is a separate field with a three-letter code in capitals.
+
+## Idempotency
+
+Networks fail. You must be able to send the same request again without doing the thing twice. Each sending call has
+its own id that you choose:
+
+| Call | Your id | A repeat with the same id and the same body | Same id, different body |
+| --- | --- | --- | --- |
+| `POST /v1/notifications` | `externalId` | Answers `200` with `"replayed": true` and the current status. Nothing is sent twice. | `409 external_id_reused` |
+| `POST /v1/payments` | `idempotencyKey` | Answers `200` with `"replayed": true`. One payment. | `409 idempotency_key_reused` |
+
+So on a timeout, a network error or a `5xx`, send **exactly the same request again** (same id, same body, new
+signature). Use a new id only for a new message or a new payment.
+
+When Adera calls you, each callback has an `Idempotency-Key` header. It stays the same on every retry. Use it to
+ignore repeats (see [Callbacks](/server-api/callbacks)).
+
+## Signed answers
+
+Every answer under `/v1/`, errors included, has Adera's signature in `X-Adera-Key-Id`, `X-Adera-Timestamp` and
+`X-Adera-Signature`. Check it before you trust the answer. The clients on [Signing](/server-api/signing) do it for
+you.
+
+Each answer also has an `X-Request-Id` header. Keep it in your logs: Adera support can find your request with it.
+
+## Before your first call
+
+<Steps>
+  <Step title="Make a key pair">
+    Generate an RSA key on your server and give Adera the public key. See [Keys](/server-api/keys).
+  </Step>
+  <Step title="Register your server addresses">
+    Add the public IP addresses your server calls from, in the partner portal. See
+    [Environments](/server-api/environments#allowed-server-addresses).
+  </Step>
+  <Step title="Get the capabilities you need">
+    For example `notify.sms` or `pay.request`, requested in the partner portal. See
+    [Permissions](/mini-app/permissions#step-1-adera-grants-the-capability).
+  </Step>
+  <Step title="Sign a first request">
+    Call `GET /v1/templates` with one of the clients on [Signing](/server-api/signing).
+  </Step>
+  <Step title="Set a callback URL">
+    So Adera can tell you about results. See [Callbacks](/server-api/callbacks).
+  </Step>
+</Steps>
+
+## Pages in this section
+
+<Cards>
+  <Card title="Environments" href="/server-api/environments" icon="flask">Sandbox and live, base URLs, server addresses.</Card>
+  <Card title="Signing" href="/server-api/signing" icon="key">ADERA-SIG-1 step by step, with complete code.</Card>
+  <Card title="Keys" href="/server-api/keys" icon="shield">Create your key pair, give Adera the public key, rotate it.</Card>
+  <Card title="Errors" href="/server-api/errors" icon="book">Every error code and what to do.</Card>
+  <Card title="Rate limits" href="/server-api/rate-limits" icon="bolt">How many requests you can send.</Card>
+  <Card title="Callbacks" href="/server-api/callbacks" icon="bell">How Adera calls your server, and how to verify it.</Card>
+  <Card title="User ids" href="/server-api/user-ids" icon="users">The private id of each user in your app.</Card>
+</Cards>

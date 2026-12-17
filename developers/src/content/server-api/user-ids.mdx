@@ -1,0 +1,71 @@
+---
+title: "User ids"
+description: "The private id Adera gives each user in your mini app: pseudonymous, different in every mini app, and stable."
+order: 80
+group: Callbacks and ids
+---
+
+Adera never tells you a user's real account id, phone number or email to identify them. Instead each user has a
+**private id for your app**, also called the **alias**, like `u_p_639f130c5885168c50d6eecf129cf633`. You get it in
+the launch token (`sub`) and you use it in every call about that user.
+
+## What it looks like
+
+`u_p_` followed by 32 lowercase hexadecimal characters.
+
+Treat it as an opaque string: do not parse it, do not assume its length, store it as text. When you send an id,
+Adera accepts `u_p_` plus 1 to 60 letters, digits or `_` (so the sandbox test ids like `u_p_test_ok` fit).
+
+## Its properties
+
+| Property | What it means for you |
+| --- | --- |
+| **Pseudonymous** | It does not say who the person is. Only Adera can link it to an account. You cannot turn a phone number into an id, or an id into a phone number. |
+| **Different in every mini app** | The same person has a different id in each mini app. Ids cannot be linked across apps. An id from another app is unknown to yours (`422 user_unreachable`). |
+| **Stable** | The same person in your app always has the same id, every time they open it. Use it as your user key. |
+| **Exists after the first launch** | An id exists once the user has opened your mini app. A made-up id looks the same as a deleted user: `422 user_unreachable`. |
+| **Only active users** | If the user is suspended or deletes their Adera account, every call answers `422 user_unreachable`. Adera does not say which reason. |
+
+Why: if your database ever leaks, the ids in it cannot be linked to a person, to the same person in another mini
+app, or to Adera's records. And nobody can use the API to find out who is on Adera.
+
+## Where you get it and where you use it
+
+| Where | Field |
+| --- | --- |
+| Launch token | `sub` (see [Launch token](/mini-app/launch)) |
+| Profile call | path: `/v1/users/{alias}/profile` (see [Profile](/mini-app/profile)) |
+| Send a notification | `userId` (see [Notifications](/notifications)) |
+| Ask to pay | `userAlias` (see [Payments](/payments)) |
+| Consent callbacks | `alias` (see [Callbacks](/server-api/callbacks)) |
+
+## Store it
+
+```sql title="Example: your users table"
+CREATE TABLE users (
+  id           BIGSERIAL PRIMARY KEY,
+  adera_alias  TEXT UNIQUE NOT NULL,   -- u_p_..., from the launch token's sub
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+```
+
+On every launch: find the user by `adera_alias`, or create them. That is your whole "sign-up".
+
+## Personal data on your side
+
+The id alone does not identify a person to others. Together with your own records it identifies a person to you.
+Protect it like any user id, and delete your records for it when your agreement says so (for example after
+`user.disconnected`).
+
+## Test ids in the sandbox
+
+The sandbox has fixed test ids that need no real user: `u_p_test_ok`, `u_p_test_noconsent`, `u_p_test_denied`,
+`u_p_test_blocked`, `u_p_test_unreachable` and more. They are refused in live. See
+[Profile](/mini-app/profile#test-users-in-the-sandbox) and [Testing](/testing/test-data).
+
+## Checklist
+
+- [ ] You take the id only from a verified launch token (or from Adera's callbacks).
+- [ ] You store it as text, unique per user.
+- [ ] You never try to parse it or link it across apps.
+- [ ] You stop using an id that answers `422 user_unreachable`.

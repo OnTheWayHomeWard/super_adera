@@ -1,0 +1,136 @@
+---
+title: "Environments"
+description: "Sandbox and live: base URLs, keys, allowed server addresses, and what works in each."
+order: 20
+group: Basics
+---
+
+Adera has two separate **environments**: the **sandbox** for building and testing, and **live** for real users.
+Each has its own base URL, its own keys, its own list of allowed server addresses and its own data. A key of one
+environment never works in the other.
+
+## Sandbox and live
+
+| | Sandbox | Live |
+| --- | --- | --- |
+| Base URL | <Placeholder name="ADERA_API" /> (switch the environment at the top of this site) | Coming soon |
+| Key ids | `ak_dev_…` | `ak_prod_…` |
+| `env` claim in launch tokens | `dev` | `prod` |
+| `environment` in answers and callbacks | `DEV` | `PROD` |
+| Your mini app's status | Works while your app is a draft (not yet live), and while it is paused | Works only when your app is live |
+| Messages | SMS and email never reach a real phone or inbox. | Real SMS, email and push to real users. |
+| Payments | Test cards only. | Real money. |
+| Test users `u_p_test_…` | Available | Refused (`422 synthetic_user_not_allowed`) |
+| Data, quotas and counters | Separate | Separate |
+
+Every notification answer says `"environment": "DEV"` or `"PROD"`. Check it in your tests so you always know where
+you are talking.
+
+<Callout type="info" title="Live is coming">
+The live environment's public base URL is not published yet. Build and test everything in the sandbox now. The
+calls, the signing and the answers are the same in live.
+</Callout>
+
+## Keep two sets of settings
+
+Keep one set of settings per environment in your server, and never mix them:
+
+```bash title="Sandbox"
+ADERA_API=…sandbox base URL…
+ADERA_KEY_ID=ak_dev_…
+ADERA_PRIVATE_KEY_FILE=/secrets/adera-sandbox.pem
+ADERA_ENV=dev
+ADERA_APP_ID=4e831b72-…
+```
+
+```bash title="Live"
+ADERA_API=…live base URL…
+ADERA_KEY_ID=ak_prod_…
+ADERA_PRIVATE_KEY_FILE=/secrets/adera-live.pem
+ADERA_ENV=prod
+ADERA_APP_ID=4e831b72-…
+```
+
+Your app id is the same in both. Use a **different key pair** for each environment.
+
+A sandbox key on the live URL, or a live key on the sandbox URL, gets:
+
+```json title="403"
+{"error": "wrong_environment"}
+```
+
+## Allowed server addresses
+
+Adera accepts Server API calls only from IP addresses you registered for that environment. Even with a stolen
+private key, an attacker cannot call from another machine.
+
+- Up to 50 entries per environment: single addresses or ranges (CIDR), IPv4 or IPv6, for example `203.0.113.10`,
+  `198.51.100.0/24`, `2001:db8::/32`.
+- Give your **public egress address**: the address your requests leave from, not your server's private address.
+  Behind a NAT gateway or load balancer, give the NAT's address. For several servers, give all of them or the range.
+- Serverless platforms with changing addresses need a fixed egress address first.
+- A range that matches every address (`/0`) is refused in live.
+- An empty list refuses every call.
+- Headers like `X-Forwarded-For` are ignored. Adera uses the address of the connection.
+
+Set the list in the [partner portal](/portal/change-requests): your app, **Overview**, **Request IP change**. Adera
+applies it after review. A change takes effect within about 15 seconds after it is applied.
+
+A call from another address gets:
+
+<Exchange title="Real request and answer from the sandbox" status="403">
+
+```http
+POST $ADERA_API/v1/notifications
+Content-Type: application/json
+X-Adera-Key-Id: ak_dev_…
+X-Adera-Timestamp: <unix seconds>
+X-Adera-Signature: <RS256 signature>
+
+{"externalId":"doc-first","userId":"u_p_639f…","templateId":"ef3c8771-…","params":{"name":"Abebe"}}
+```
+
+```json
+{
+  "error": "ip_not_allowed"
+}
+```
+
+</Exchange>
+
+<Callout type="tip" title="Find your egress address">
+Run `curl -s https://checkip.amazonaws.com` (or any "what is my IP" service) **on the server** that will call Adera.
+</Callout>
+
+## Your mini app's status
+
+Adera sets the status of your mini app. You can ask for a change in the partner portal.
+
+| Status | Sandbox | Live |
+| --- | --- | --- |
+| Draft (not yet live) | Works | `403 app_draft` |
+| Live | Works | Works |
+| Paused (a temporary stop) | Works | `403 app_paused` |
+| Stopped (an emergency stop) | `403 app_killed` | `403 app_killed` |
+
+So you can build and test in the sandbox long before your app goes live. A status change takes effect within about
+15 seconds.
+
+## Test and live keys
+
+| | Sandbox key | Live key |
+| --- | --- | --- |
+| Key id | `ak_dev_…` | `ak_prod_…` |
+| Where it works | Sandbox base URL only | Live base URL only |
+| Who generates the key pair | You | You (always on your own machine) |
+| Active keys at once | Up to 5 | Up to 5 |
+
+How to create and register keys: [Keys](/server-api/keys).
+
+## Checklist
+
+- [ ] One set of settings per environment, never mixed.
+- [ ] A separate key pair for sandbox and live.
+- [ ] Your egress IP addresses are registered for each environment.
+- [ ] Your tests check `"environment"` in answers.
+- [ ] Your launch token check uses `ADERA_ENV` (`dev` or `prod`).

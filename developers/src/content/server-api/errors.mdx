@@ -1,0 +1,162 @@
+---
+title: "Errors"
+description: "The error shape, every error code your server can get from the Server API, what each means, and what to do."
+order: 50
+group: Answers
+---
+
+When something is wrong, the Server API answers with an HTTP status and a small JSON object. Branch on the **status**
+and the **`error` code**. Never match on human text.
+
+## The error shape
+
+```json title="Every error"
+{ "error": "consent_required", "capability": "user.full_name", "state": "DENIED" }
+```
+
+| Field | When | Meaning |
+| --- | --- | --- |
+| `error` | always | A stable code in `snake_case`. |
+| `fields` | validation errors | An object `{"fieldName": "what is wrong"}`. All problems are listed together. The texts are for people. |
+| `capability` | consent and capability errors | The capability concerned, like `notify.sms`. |
+| `state` | `consent_required` | `NOT_ASKED`, `DENIED` or `BLOCKED`. |
+| `limit`, `channel` | `quota_exceeded` | Which limit and which channel. |
+| `minimum`, `maximum` | payment amount errors | The limit in minor units. |
+
+Errors from the API are **signed** like successful answers, so you can check them too. A refused request stores
+nothing and uses no quota.
+
+## HTTP statuses
+
+| Status | Meaning | Retry? |
+| --- | --- | --- |
+| `200`, `201`, `202` | Success. A repeat of an earlier identical request is also a success. | No |
+| `400` | The request is wrong. | No: fix it first. |
+| `401` | Signature, timestamp or key problem. | Only after fixing it, with a new signature. |
+| `403` | Not allowed: environment, address, app status, capability or the user's consent. | Only after the cause changes. |
+| `404` | Not found (or not yours). | No |
+| `405`, `415` | Wrong method, or no `Content-Type: application/json`. | No: fix the call. |
+| `409` | Conflict with an earlier request (an id reused with a different body). | No: use a new id for a new thing. |
+| `413` | Body over 64 KiB. | No: send less. |
+| `422` | Valid request, but it cannot be done (unreachable user, expired template). | No |
+| `429` | Too many requests or a quota is used up. | Yes, later. See [Rate limits](/server-api/rate-limits). |
+| `5xx` | A problem on Adera's side. | Yes: the same request, with backoff. |
+
+**Rule of thumb:** a `4xx` means your request must change before you send it again (except `429`, which means
+wait). A `5xx` or a network error means send the same request again later.
+
+## Signature, key, environment and address
+
+These can come from **every** endpoint. Adera checks them in this order, and the first failure wins.
+
+| Status | `error` | Cause | What to do |
+| --- | --- | --- | --- |
+| 413 | `request_too_large` | Body larger than 64 KiB. | Send a smaller body. |
+| 401 | `missing_signature` | `X-Adera-Key-Id`, `X-Adera-Timestamp` or `X-Adera-Signature` is missing or empty. | Send all three on every request. |
+| 401 | `invalid_timestamp` | The timestamp is not whole seconds. | Unix seconds, digits only. |
+| 401 | `stale_timestamp` | More than 5 minutes from Adera's clock. | Sync your clock (NTP). Sign right before sending. |
+| 401 | `unknown_key` | No such key id in this environment. | Use the key id exactly as given; check the environment. |
+| 401 | `key_revoked_or_expired` | The key was revoked or has expired. | Use another active key, or register a new one. |
+| 401 | `invalid_signature` | The signature does not match the request. | See [common mistakes](/server-api/signing#common-mistakes). |
+| 403 | `wrong_environment` | A sandbox key on live, or the reverse. | Use the key and URL of the same environment. |
+| 401 | `unknown_app` | The key's mini app no longer exists. | Contact Adera. |
+| 403 | `app_draft` | Live, and your app is not live yet. | Test in the sandbox, or ask to go live. |
+| 403 | `app_paused` | Live, and Adera paused your app. | Contact Adera. |
+| 403 | `app_killed` | Adera stopped your app. | Contact Adera. |
+| 403 | `app_not_active` | Your app cannot be called right now (fallback). | Contact Adera. |
+| 403 | `ip_not_allowed` | Your server's address is not on the list for this environment. | [Add your egress address](/server-api/environments#allowed-server-addresses). |
+| 503 | `service_unavailable` | A part of Adera is down. | Retry the same request later, with backoff. |
+
+## Request errors (any endpoint)
+
+| Status | `error` | Cause | What to do |
+| --- | --- | --- | --- |
+| 400 | `validation_failed` + `fields` | A field is missing, unknown or has a wrong value. | Fix every field named. Do not retry unchanged. |
+| 400 | `invalid_request` | The body is not valid JSON, is empty, or is not a JSON object; or a path value has the wrong type. | Send a JSON object. |
+| 404 | `not_found` | The path does not exist (a trailing `/` counts), or the thing is not yours. | Check the path and the id. |
+| 405 | `method_not_allowed` | Wrong method for this path. | Use the documented method. |
+| 415 | `unsupported_media_type` | A POST without `Content-Type: application/json`. | Send the header. |
+| 500 | `internal_error` | An unexpected failure at Adera. | Retry later. If it stays, send Adera the `X-Request-Id`. |
+
+## User, consent and capability
+
+| Status | `error` | Cause | What to do |
+| --- | --- | --- | --- |
+| 403 | `consent_required` + `capability`, `state` | The user has not allowed this capability for your app. | Your page asks with [`requestPermission`](/mini-app/permissions). Never retry in a loop. |
+| 403 | `capability_not_granted` + `capability` | Adera has not granted your app this capability. | Request it in the partner portal. |
+| 422 | `user_unreachable` | Unknown id (or an id of another app), deleted or suspended user, or no phone and no email for a direct message. Always the same answer, on purpose. | Stop using this id. Do not retry. |
+| 422 | `synthetic_user_not_allowed` | A test id `u_p_test_…` in live. | Use test ids only in the sandbox. |
+
+What to do for each `state` of `consent_required`:
+
+| `state` | What to do |
+| --- | --- |
+| `NOT_ASKED` | The user was never asked. Your page calls `requestPermission`, then you try again. |
+| `DENIED` | The user said no once. Your page may explain and ask once more. |
+| `BLOCKED` | The user said no twice. Do not ask. Only the user can change it in the menu. |
+
+## Notifications
+
+| Status | `error` | Cause | What to do |
+| --- | --- | --- | --- |
+| 404 | `template_not_found` | The template id does not exist or is not yours. | Use an id from `GET /v1/templates`. |
+| 404 | `not_found` | `GET /v1/notifications/{externalId}`: no such notification for your app in this environment. | Check the id and the environment. |
+| 409 | `external_id_reused` | This `externalId` was used before with a different request. | A new message needs a new `externalId`. |
+| 422 | `param_invalid` + `fields` | A template value breaks the template's rules. | Fix the values named. |
+| 422 | `template_inactive` | The template is switched off. | Use another template or ask Adera. |
+| 422 | `template_not_yet_valid` | The template is not valid yet. | Wait, or ask Adera. |
+| 422 | `template_expired` | The template's end date has passed. | Ask Adera for a new template. |
+| 429 | `quota_exceeded` + `limit`, `channel` | A sending limit is used up. | See [Limits and quotas](/notifications/limits-and-quotas). |
+
+Details: [Notifications](/notifications).
+
+## Payments
+
+| Status | `error` | Cause | What to do |
+| --- | --- | --- | --- |
+| 400 | `currency_not_allowed` | Your app may not take this currency. | Use an allowed currency, or request it in the portal. |
+| 400 | `amount_below_minimum` + `minimum` | Below your app's minimum. | Raise the amount. |
+| 400 | `amount_above_maximum` + `maximum` | Above your app's maximum. | Split the order, or ask Adera. |
+| 403 | `provider_disabled` | Card payments are switched off for now. | Tell the user payments are not available; try later. |
+| 403 | `unknown_app` | Your app is not set up for payments. | Ask Adera. |
+| 404 | `not_found` | No such payment, or not yours. | Check the id. |
+| 409 | `idempotency_key_reused` | The `idempotencyKey` was used before with a different body. | Use a new key for a new payment. |
+| 503 | `payments_disabled` | All payments are stopped for now. | Try later. |
+
+Details: [Payments](/payments).
+
+## Profile
+
+The profile call can answer `consent_required`, `capability_not_granted`, `user_unreachable`,
+`synthetic_user_not_allowed` and `validation_failed` (a bad alias, or an unknown key in `fields`). Details:
+[Profile](/mini-app/profile#errors).
+
+## Answers that are not from the API
+
+A few answers come from the network edge in front of the API. They are **not signed** and may not have the usual
+JSON body:
+
+| Status | Cause | What to do |
+| --- | --- | --- |
+| 429 | More than the rate limit from your address. | Slow down. See [Rate limits](/server-api/rate-limits). |
+| 502, 503, 504 | Adera cannot be reached. | Retry later with backoff, with the same ids. |
+
+## Retry guide
+
+| Answer | Retry? |
+| --- | --- |
+| Network error, timeout, no answer | Yes: the same request, same ids, new signature, with backoff. |
+| `5xx`, edge `429` | Yes, with backoff (for example 1 s, 2 s, 4 s … up to a few minutes). |
+| `401 stale_timestamp` | Yes, after fixing your clock. |
+| `429 quota_exceeded` | Daily limits: after 00:00 UTC. Total limit: only after Adera raises it. |
+| `403 capability_not_granted`, `app_*`, `ip_not_allowed` | Only after the setup changes (allow about 15 seconds). |
+| `403 consent_required` | Only after the user allows it. Never in a loop. |
+| Any other `4xx` | No. Change the request. |
+
+## Checklist
+
+- [ ] You branch on status and `error`, never on text.
+- [ ] You log the `X-Request-Id` of failed calls.
+- [ ] Retries reuse the same ids and sign again.
+- [ ] You never retry `4xx` answers unchanged.
+- [ ] `consent_required` goes back to your page so it can ask the user.
