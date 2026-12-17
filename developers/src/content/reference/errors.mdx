@@ -1,0 +1,149 @@
+---
+title: Error codes
+description: One table of every error code a partner can meet, across the server API, notifications, payments, activities and the bridge.
+order: 20
+group: Reference
+---
+
+Every error from Adera's API is JSON with an `error` code, plus details when there are some:
+
+```json title="Error shape"
+{ "error": "consent_required", "capability": "notify.sms", "state": "DENIED" }
+```
+
+Branch on the HTTP status and the `error` code. Details you may get: `fields` (an object of field name to a message for
+people), `capability`, `state`, `limit`, `channel`, `minimum`, `maximum`.
+
+Errors from the API are signed like successes, so you can verify them. Answers from the gateway in front of it (a 429 rate
+limit page, 502, 503, 504) are not signed and not in this shape.
+
+<Callout type="tip" title="Rule of thumb">
+4xx: change the request before you try again (except 429: wait). 5xx and network errors: retry the same request later,
+with backoff. A refused request stores nothing and uses no quota.
+</Callout>
+
+## All codes
+
+**Where**: *Signed calls* = every call your server makes to `/v1/…`. *Bridge* = the `error.code` of a rejected
+`window.adera` Promise in your page. *Your activity endpoints* = codes **you** return to the Adera app.
+
+| Code | HTTP | Where | Meaning | What to do |
+|---|---|---|---|---|
+| `account_not_active` | - | Bridge | The user's account was suspended or deleted. | Stop; the Adera app handles the user. |
+| `already_answered` | 409 | Your activity endpoints | This user already answered this card with another `answerId`. | Return it; the Adera app refetches your feed. |
+| `amount_above_maximum` | 400 | `POST /v1/payments` | Above your app's maximum amount (`maximum`, `fields.amount`). | Ask for less, or ask for a higher maximum in the portal. |
+| `amount_below_minimum` | 400 | `POST /v1/payments` | Below the minimum (`minimum`, `fields.amount`). | Ask for more. |
+| `app_draft` | 403 | Signed calls | Production, and your app is still Draft. | Ask Adera to set it Live (the sandbox accepts Draft). |
+| `app_killed` | 403 | Signed calls | Adera stopped your app. | Contact Adera. |
+| `app_not_active` | 403 | Signed calls | Your app is not active (no specific reason). | Contact Adera. |
+| `app_not_live` | - | Bridge | Your app was paused or stopped while open. | Show that the service is unavailable. |
+| `app_paused` | 403 | Signed calls | Production, and your app is paused. | Contact Adera; the pause is deliberate. Your own pause: a Status change request. |
+| `bad_request` | 400 | Your activity endpoints | The answer body is not a JSON object. | Return it; the Adera app refetches your feed. |
+| `busy` | - | Bridge | A permission dialog or a payment screen is already open. | Wait for the first call to finish. One at a time. |
+| `capability_not_granted` | 403 | Signed calls | Your app lacks the capability named in `capability` (for example `notify.sms`, `pay.request`, `user.contact`). | Ask for it with a "Grant a capability" change request. |
+| `consent_required` | 403 | Notifications, profile | The user has not allowed `capability`. `state` is `NOT_ASKED`, `DENIED` or `BLOCKED`. Nothing was sent or stored. | Do not retry in a loop. Ask in your page with the bridge, or go on without. |
+| `currency_not_allowed` | 400 | `POST /v1/payments` | Your app may not take this currency (`fields.currency`). | Use an allowed currency, or ask for it in the portal. |
+| `dialog_dismissed` | - | Bridge | The user closed the permission dialog without Allow or Deny. | Treat as "not now". You may ask again later. |
+| `expired` | 410 | Your activity endpoints | The card expired, was closed, or you do not know it. | Return it; the Adera app removes the card. |
+| `external_id_reused` | 409 | `POST /v1/notifications` | Same `externalId`, different request. | A new message needs a new `externalId`. |
+| `idempotency_key_reused` | 409 | `POST /v1/payments` | Same idempotency key, different body. | Use a new key for a new payment. |
+| `internal_error` | 500 / - | Signed calls, bridge | Something unexpected failed. | Retry later. If it persists, contact Adera with the `X-Request-Id`. |
+| `invalid_answer` | 422 | Your activity endpoints | The answer does not fit the card offered to this user. | Return it; the Adera app shows your current card. |
+| `invalid_message` | - | Bridge | The bridge message is malformed (not JSON, no `"adera": 1`, id missing or over 64 characters, params over 1 KB). | Use `window.adera`, not hand-made messages. |
+| `invalid_params` | - | Bridge | A bad argument, for example a capability that is not a key, or an unknown `paymentId`. | Fix the call. |
+| `invalid_request` | 400 | Signed calls | The body is not JSON or not a JSON object, or a path id has the wrong form. | Send a JSON object; check the id. |
+| `invalid_signature` | 401 | Signed calls | The signature does not match: wrong key, or method, path, query, timestamp or body differ from what you signed. | See [Signing](/server-api/signing). Sign the exact bytes you send. |
+| `invalid_ticket` | 401 | Your activity endpoints | The activity ticket failed a check. | Return it; the Adera app gets a new ticket and tries again. |
+| `invalid_timestamp` | 401 | Signed calls | `X-Adera-Timestamp` is not whole Unix seconds. | Send digits only, in seconds. |
+| `ip_not_allowed` | 403 | Signed calls | Your server's address is not on your app's list for this environment. | Add it with a "Server IPs" change request. |
+| `key_revoked_or_expired` | 401 | Signed calls | The key was revoked or has expired. | Use another active key, or register a new one. |
+| `method_not_allowed` | 405 | Signed calls | Wrong HTTP method for this path. | Check the method. |
+| `missing_signature` | 401 | Signed calls | One of the three `X-Adera-…` headers is missing or empty. | Send all three on every call. |
+| `not_found` | 404 | Signed calls | Unknown path, or no such notification or payment for your app in this environment. | Check the path, the id and the environment. |
+| `param_invalid` | 422 | `POST /v1/notifications` | A template value breaks a rule; `fields` names each one. | Fix the values. See [Templates](/notifications/templates). |
+| `payments_disabled` | 503 | `POST /v1/payments` | Adera stopped all payments for now. | Try again later. |
+| `prompt_expired` | - | Bridge | The user answered the dialog after more than 5 minutes. | Call `requestPermission` again. |
+| `provider_disabled` | 403 | `POST /v1/payments` | Card payments are switched off. | Try again later. |
+| `quota_exceeded` | 429 | `POST /v1/notifications` | A limit of your app is used up (`limit`, `channel`). | See [Limits and quotas](/notifications/limits-and-quotas). |
+| `request_too_large` | 413 | Signed calls | Body over 64 KiB. | Send less. |
+| `service_unavailable` | 503 / - | Signed calls, bridge | Something Adera depends on is down, or no network. | Retry later with backoff (same `externalId` or idempotency key). |
+| `session_expired` | - | Bridge | The user's session ended. | The Adera app signs the user in again; then retry. |
+| `stale_timestamp` | 401 | Signed calls | Your timestamp is more than 5 minutes from Adera's clock. | Sync your clock (NTP). Sign at send time. |
+| `synthetic_user_not_allowed` | 422 | Notifications, profile | A `u_p_test_…` id in production. | Test ids work only in the sandbox. |
+| `template_expired` | 422 | `POST /v1/notifications` | The template's `expiresAt` has passed. | Ask Adera to extend it, or use another. |
+| `template_inactive` | 422 | `POST /v1/notifications` | Adera switched the template off. | Use another, or contact Adera. |
+| `template_not_found` | 404 | Notifications, templates | No such template for your app. | Use an id from `GET /v1/templates`. |
+| `template_not_yet_valid` | 422 | `POST /v1/notifications` | Before the template's `validFrom`. | Wait, or contact Adera. |
+| `too_many_requests` | - | Bridge | Too many bridge calls in a short time. | Slow down. |
+| `unknown_app` | 401 / 403 | Signed calls | Your key's app is unknown (to payments: not set up for payments). | Contact Adera. |
+| `unknown_key` | 401 | Signed calls | No key with this id on this environment. | Check the key id and the environment. |
+| `unknown_method` | - | Bridge | The method does not exist. | Check the method name, and that the Adera app supports it. |
+| `unsupported_media_type` | 415 | Signed calls | A POST without `Content-Type: application/json`. | Send the header. |
+| `user_unreachable` | 422 | Notifications, profile, payments | Adera cannot reach this person: unknown id, an id of another app, deleted or suspended account, no phone or email. Deliberately vague. | Stop using this id. Do not retry. |
+| `validation_failed` | 400 | Signed calls | One or more fields are missing, unknown or malformed; all are listed in `fields`. | Fix every field named. |
+| `wrong_environment` | 403 | Signed calls | A sandbox key on production, or the reverse. | Use the key and base URL of the same environment. |
+| (no body) | 429 | Gateway | More than 600 requests per minute from your address. | Slow down; retry with backoff. |
+| (gateway page) | 502, 503, 504 | Gateway | The API could not be reached. | Retry later with backoff. |
+
+## Not errors, but final answers
+
+| Where | Value | Meaning |
+|---|---|---|
+| `POST /v1/notifications` | `200` with `replayed: true` | A repeat of an earlier identical request. Success. |
+| `POST /v1/notifications` | `200` with status `SUPPRESSED` | The user switched the channel off. Final. |
+| Bridge | `denied`, `blocked`, `not_asked`, `not_available` | Permission states, not errors. See [Permissions](/mini-app/permissions). |
+| `adera.requestPayment` | `{"status": "cancelled"}` | The user closed the payment screen. |
+
+## Reasons in notification statuses
+
+`reason` in a status answer or a `notification.status` callback:
+
+| reason | With status | Meaning |
+|---|---|---|
+| `recipient_opted_out` | `SUPPRESSED` | The user switched the channel off. |
+| `user_unreachable` | `UNREACHABLE` | The account was deleted or suspended before delivery. |
+| `no_phone`, `no_email` | `UNREACHABLE` | The user removed the phone number or the email before delivery. |
+| `max_attempts:…` | `FAILED` | All 8 attempts failed; the last error follows the colon. |
+| a provider error, such as `twilio_http_400` | `FAILED`, `RETRYING` | The provider refused or failed. |
+| `expired` or the last error | `EXPIRED` | Time ran out before delivery succeeded. |
+
+## Failure codes in payment.failed
+
+| failureCode | Meaning |
+|---|---|
+| `generic_decline`, `insufficient_funds`, `expired_card`, … | The card was declined (Stripe's codes). |
+| `canceled` | The charge was cancelled. |
+| `expired` | Nobody paid within 30 minutes. |
+
+See [Payments](/payments).
+
+## Activity cards the Adera app hides
+
+The Adera app checks your cards and counts the ones it drops. These are reasons, not HTTP answers:
+
+| Reason | Meaning |
+|---|---|
+| `type_not_allowed` | The card type is not approved for your app. |
+| `expiry_too_long` | `expiresAt` is later than your app's maximum hours. |
+| `too_large` | The card is bigger than your app's maximum card size. |
+| `over_max_cards` | More valid cards than your app's maximum. |
+| `invalid_card` | Any other rule broken. |
+| `feed_error` | Your feed answered with an error or a wrong body. |
+| `feed_timeout` | Your feed did not answer within 1.5 seconds. |
+
+See [Activities](/activities).
+
+## Retry guide
+
+| Answer | Retry? |
+|---|---|
+| 2xx (also `200 replayed`) | No: success. |
+| Network error, timeout | Yes: the same request, same `externalId` or idempotency key, with backoff. |
+| 5xx, gateway 429 | Yes, with backoff. |
+| `401 stale_timestamp` | Yes, after fixing your clock. Sign again with a new timestamp. |
+| `429 quota_exceeded` | Daily limits: after 00:00 UTC. `max_total`: not until the limit is raised. |
+| `403 capability_not_granted`, `app_…`, `ip_not_allowed` | Only after Adera changed your app's setup (takes about 15 seconds). |
+| `403 consent_required` | No. Only after the user allows it. |
+| Other 400, 404, 409, 422 | No. Change the request. |
+
+More on the common errors of signed calls: [Server API errors](/server-api/errors).

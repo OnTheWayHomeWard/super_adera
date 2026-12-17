@@ -1,0 +1,169 @@
+---
+title: FAQ
+description: Short answers to the questions partner developers ask most.
+order: 40
+group: Reference
+---
+
+## Getting started
+
+### Do I get an API token or OAuth client?
+
+No. There is no login and no token. Your server signs every call with its private key (ADERA-SIG-1), and Adera checks the
+signature with your public key and your server's address. See [Signing](/server-api/signing).
+
+### Is there a separate sandbox API?
+
+The sandbox is a full environment with the same endpoints, signing and checks as production. Only the base URL and your
+key differ. Nothing in the sandbox reaches a real person or moves real money. See [Testing](/testing).
+
+### Why do I get 403 ip_not_allowed?
+
+Your server's public address is not on your app's list for this environment. Add it with a "Server IPs" change request
+in the portal. Changes apply within about 15 seconds.
+
+### Why do I get 401 invalid_signature?
+
+The bytes you signed differ from the bytes you sent, or the key does not match the key id. Common causes: your HTTP
+library re-serializes the JSON after you hashed it, the path in the signature lacks the query string, or you used the key
+of the other environment. See [Signing](/server-api/signing).
+
+### Why do I get 401 stale_timestamp?
+
+Your server's clock is more than 5 minutes off, or you signed long before sending (for example when the job was queued).
+Turn on NTP, and sign right before each attempt.
+
+## Users and permissions
+
+### How do I get a user's id?
+
+From the launch token when the user opens your mini app: its `sub` is the user's id for your app. See
+[Launch and sign-in](/mini-app/launch).
+
+### Can I get the user's phone number or email to message them myself?
+
+Only if your app has the capability and the user allows it, through the profile endpoint. For messages you do not need
+it: Adera delivers to the user without giving you their contact details. See [Notifications](/notifications).
+
+### Can my server ask the user for a permission?
+
+No. Only your mini app's page can, with `adera.requestPermission(...)`. Adera shows its own dialog. Your server only sees
+the result. See [Permissions](/mini-app/permissions).
+
+### A user said no. Can I ask again?
+
+After one "no" (`denied`) you may ask once more. After a second "no" it is `blocked`: no dialog appears, and only the user
+can change it in your app's settings in the Adera app. Do not nag.
+
+### What do I do when I get user.disconnected?
+
+Stop using that user's data and delete what you kept about them (name, contact, address). When they open your app again,
+basic access comes back by itself.
+
+## Notifications
+
+### Why can I not write my own message text?
+
+Messages arrive as coming from Adera. Approved templates stop phishing and spam and keep SMS costs low. You fill in
+values; Adera writes the rest. See [Templates](/notifications/templates).
+
+### How do I get a new template?
+
+Send the wording to your Adera contact. Adera creates and approves it, and you read its id with `GET /v1/templates`.
+
+### Can I choose SMS instead of in-app?
+
+Not per request. The template's kind decides: `IN_APP` goes to the inbox with a push, `DIRECT` goes by SMS or email.
+Ask Adera for a template of the kind you need.
+
+### I got 202. Did the user get the message?
+
+Not yet. 202 means Adera accepted and stored it. Wait for the `notification.status` callback or poll the status.
+Even `SENT` means "handed to the provider", not "read".
+
+### My request timed out. Can I send it again?
+
+Yes. Send the exact same request with the same `externalId`. If Adera already has it, you get `200` with
+`replayed: true` and nothing is sent twice.
+
+### Why did I get SUPPRESSED?
+
+The user switched that channel off for your app just after you sent. It is final. Do not resend on another channel.
+
+### Why did I get 403 consent_required?
+
+The user has not allowed this channel for your app (`NOT_ASKED`, `DENIED` or `BLOCKED`). Nothing was sent. Ask through
+your page at a good moment, or go on without.
+
+### Why does user_unreachable not say why?
+
+On purpose. If Adera said "deleted" or "suspended", anyone could probe who uses Adera. Stop sending to that id.
+
+### How many notifications can I send?
+
+It depends on your app's limits per channel. The default starts at 3 SMS, 5 emails and 20 in-app messages per user per
+day. See and change them in the portal. See [Limits and quotas](/notifications/limits-and-quotas).
+
+### Can I send to many users at once?
+
+Not in one call. Send one request per user. Keep the general rate limit (600 requests per minute) and your daily limits
+in mind.
+
+### In which language does the user get the message?
+
+In the language they chose in the Adera app, at delivery time. If the template lacks that language, the English text is
+used. You never send a language. Your values are not translated.
+
+### Can I cancel a notification?
+
+No. There is no cancel endpoint. Use a short `ttlSeconds` for messages that lose value quickly.
+
+## Callbacks
+
+### My callback URL was accepted, but no callback arrives. Why?
+
+Check that it is public `https` on port 443 or 8443, that its host resolves to a public address, and that it does not
+redirect. A host that resolves to a private address is refused later, silently. Poll the status meanwhile.
+
+### Can the same callback arrive twice?
+
+Yes. Retries and rare crashes can repeat a callback. Drop duplicates by `Idempotency-Key`. Callbacks can also arrive in
+any order: order consent events by `at`.
+
+### How fast must my callback endpoint answer?
+
+Within 8 seconds, but aim for under a second or two. Store the event, answer 2xx, then do the work.
+
+## Payments and activities
+
+### Can I test payments without real money?
+
+Yes. The sandbox uses Stripe test mode. Use `4242 4242 4242 4242` for success, `4000 0000 0000 0002` for a decline and
+`4000 0025 0000 3155` for 3-D Secure. See [Test data](/testing/test-data#stripe-test-cards).
+
+### Should I trust the result of adera.requestPayment in my page?
+
+Only as a hint for the screen. Trust the signed `payment.succeeded` callback or `GET /v1/payments/{paymentId}` on your
+server before you deliver anything. See [Payments](/payments).
+
+### Does Adera store my activity cards or answers?
+
+No. Your server hosts the feed and the answers. The Adera app calls you directly with an activity ticket. See
+[Activities](/activities).
+
+## Testing and going live
+
+### What are u_p_test_ users?
+
+Built-in sandbox user ids with a fixed behaviour, such as `u_p_test_ok` (accepted) or `u_p_test_muted` (suppressed). Use
+them from your server without anybody opening your app. See [Test data](/testing/test-data).
+
+### Can I use my sandbox key in production?
+
+No. Make a new key pair for production. A sandbox key on production gives `403 wrong_environment`.
+See [Going live](/testing/going-live).
+
+### Where do I see what my app receives in the Adera app?
+
+Open [Bridge Lab](/testing/bridge-lab) in the sandbox Adera app. Its logs show the launch token, every bridge message,
+every signed call and every callback.

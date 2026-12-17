@@ -1,0 +1,50 @@
+---
+title: Glossary
+description: Every term used on this site, explained in one or two sentences.
+order: 30
+group: Reference
+---
+
+| Term | Meaning |
+|---|---|
+| **Activity** | A small interactive card (a question, a rating, a status) that your server hosts and the Adera app shows on its Activity tab. See [Activities](/activities). |
+| **Activity ticket** | A short-lived signed token the Adera app sends to your activity feed and answer endpoints. It says which user is asking. |
+| **ADERA-SIG-1** | The way your server signs its calls: an RS256 signature over the method, path, timestamp and body hash. Adera signs its answers and callbacks the same way. See [Signing](/server-api/signing). |
+| **Adera app** | The app on the user's phone, also called the super app. Your mini app runs inside it. |
+| **Alias** | The user's id for your app, such as `u_p_5496f0de…`. Each app gets a different alias for the same person, so apps cannot match users. Also called `userId` or `sub`. |
+| **`$ADERA_API`** | The base URL of the environment you use. In the sandbox it is <Placeholder name="ADERA_API" />. |
+| **Bridge** | `window.adera`: the JavaScript methods your page calls to ask for permissions, the location or a payment. See [Bridge](/mini-app/bridge). |
+| **Bridge Lab** | Adera's reference test mini app. See [Bridge Lab](/testing/bridge-lab). |
+| **Callback** | A signed `POST` that Adera sends to your server when something happens: a notification finished, a user changed a permission, a payment succeeded. |
+| **Callback URL** | Your HTTPS address that receives callbacks. |
+| **Capability** | Something your app is allowed to do or ask for, such as `notify.sms`, `user.contact` or `pay.request`. Adera grants capabilities to your app; then each user decides. |
+| **Category** | The type of a template: `TRANSACTIONAL`, `REMINDER` or `PROMOTIONAL`. |
+| **Change request** | How you ask Adera to change your app's setup in the partner portal. See [Change requests](/portal/change-requests). |
+| **Channel** | How a notification reaches the user: `IN_APP`, `SMS` or `EMAIL`. Adera chooses it. |
+| **Consent** | A user's answer for one capability of your app: `GRANTED`, `DENIED`, `BLOCKED` or `NOT_ASKED`. |
+| **DEV / PROD** | The two environments, as they appear in answers. `DEV` is the sandbox, `PROD` is production. |
+| **DIRECT** | A template kind delivered by SMS, or by email when SMS is not possible. |
+| **Disconnect** | The user removes your app's access. You get `user.disconnected` and must delete what you kept about them. |
+| **Entry URL** | The address the Adera app opens when the user taps your mini app. |
+| **externalId** | Your own id for a notification. Makes the request safe to retry, and is how you poll its status. |
+| **Final status** | A notification status that never changes again: `SENT`, `FAILED`, `UNREACHABLE`, `SUPPRESSED` or `EXPIRED`. |
+| **IN_APP** | A template kind delivered to the inbox in the Adera app, with a push. |
+| **Idempotency-Key** | A header on every callback. The same on every retry of that callback, so you can drop duplicates. |
+| **Inbox** | The list behind the bell icon in the Adera app. Each in-app notification becomes one entry. |
+| **JWKS** | JSON Web Key Set: Adera's public keys, at `$ADERA_API/.well-known/jwks.json`. |
+| **Key id** | The name of your registered public key, such as `ak_dev_…` or `ak_prod_…`. You send it in `X-Adera-Key-Id`. |
+| **Kind** | The type of a template that decides its channel: `DIRECT` or `IN_APP`. |
+| **Launch token** | A short-lived signed token the Adera app adds to your entry URL (`?launch=`). It tells your server who opened your app. See [Launch and sign-in](/mini-app/launch). |
+| **Mini app** | Your web app, shown inside the Adera app. |
+| **Muting** | A user switching off a notification channel for your app. It is the same as withdrawing the `notify.*` permission. |
+| **Params** | The values you fill into a template's placeholders, such as `{"name": "Abebe"}`. |
+| **Partner** | Your company. |
+| **Partner portal** | Adera's website for partners: your apps, team, settings, money and change requests. See [Partner portal](/portal). |
+| **Payment** | A request for a user to pay your app, created by your server and paid in Adera's payment screen. See [Payments](/payments). |
+| **Push** | A phone notification for an in-app message. Best effort: the inbox entry is what counts. |
+| **Quota** | A limit on how many notifications your app may send per channel. See [Limits and quotas](/notifications/limits-and-quotas). |
+| **Sandbox** | The test environment. Same API, but nothing reaches real people and no real money moves. See [Testing](/testing). |
+| **Super app** | The Adera app. |
+| **Template** | An approved message with placeholders, in up to three languages. See [Templates](/notifications/templates). |
+| **Test user** | A sandbox user id starting with `u_p_test_`, with a fixed behaviour. See [Test data](/testing/test-data). |
+| **ttlSeconds** | How long Adera keeps trying to deliver a notification before it becomes `EXPIRED`. |

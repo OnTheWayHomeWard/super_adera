@@ -1,0 +1,32 @@
+---
+title: Changelog
+description: What changed in the Adera partner platform and on this site.
+order: 50
+group: Reference
+---
+
+New entries come first. Changes that could break your integration are marked <Badge tone="red">Breaking</Badge>.
+
+## 2026-12-17: first public version
+
+<Badge tone="green">New</Badge> The Adera Developers site is open for partner developers.
+
+What is available in the sandbox today:
+
+- **Partner portal**: sign in, your company and documents, your team and roles, your mini apps, change requests, money
+  and withdrawals.
+- **Mini apps**: the launch token, the bridge (`requestPermission`, `getPermission`, `openPermissionSettings`,
+  `getLocation`, `requestPayment`), permissions and the user profile.
+- **Server API**: ADERA-SIG-1 signing, signed answers, callbacks for consent and disconnect.
+- **Notifications**: templates in English, Amharic and Afaan Oromo; in-app inbox with push, SMS and email; statuses,
+  callbacks, idempotency and quotas.
+- **Activities**: 8 card types hosted by your server, activity tickets, per-user cards.
+- **Payments**: card payments in Stripe test mode, `payment.succeeded` and `payment.failed` callbacks, balances and
+  withdrawals in the portal.
+- **Testing**: sandbox test users and [Bridge Lab](/testing/bridge-lab).
+
+Coming soon:
+
+- The production environment (`https://api.adera.et`).
+- Requesting templates in the partner portal.
+- Apple Pay and Google Pay in the payment screen.

@@ -1,0 +1,75 @@
+---
+title: API overview
+description: Every endpoint your server can call, every callback Adera sends you, every bridge method your page can use, and the endpoints you host.
+order: 10
+group: Reference
+---
+
+All server endpoints live under the base URL <Placeholder name="ADERA_API" /> (written `$ADERA_API` in code).
+Every `/v1/…` call is signed with your key (ADERA-SIG-1) and must come from an address on your app's list.
+See [Signing](/server-api/signing).
+
+## Endpoints your server calls
+
+| Method | Path | What it does | Page |
+|---|---|---|---|
+| GET | `/.well-known/jwks.json` | Adera's public keys, to verify launch tokens, activity tickets, answers and callbacks. Not signed. | [Signing](/server-api/signing) |
+| GET | `/v1/users/{alias}/profile` | The user's profile fields your app may see, after the user allowed them. | [User profile](/mini-app/profile) |
+| GET | `/v1/templates` | Your notification templates. | [Templates](/notifications/templates) |
+| GET | `/v1/templates/{id}` | One template. | [Templates](/notifications/templates#read-one-template) |
+| POST | `/v1/notifications` | Send a notification to one user. | [Send a notification](/notifications/send) |
+| GET | `/v1/notifications/{externalId}` | The status of a notification. | [Statuses and callbacks](/notifications/statuses-and-callbacks#poll-the-status) |
+| POST | `/v1/payments` | Ask a user to pay. Returns a `paymentId` your page opens. | [Payments](/payments) |
+| GET | `/v1/payments/{paymentId}` | The status of a payment. | [Payments](/payments) |
+
+## Callbacks Adera sends you
+
+Every callback is a signed `POST` with the header `X-Adera-Event` and an `Idempotency-Key`. Verify it, drop duplicates,
+answer 2xx fast.
+
+| X-Adera-Event | Sent when | Sent to | Page |
+|---|---|---|---|
+| `notification.status` | A notification reached a final status. | The `callbackUrl` of that notification. | [Statuses and callbacks](/notifications/statuses-and-callbacks#the-callback) |
+| `user.consent_changed` | A user changed a permission for your app. | Your app's callback URL. | [Callbacks](/server-api/callbacks) |
+| `user.disconnected` | A user disconnected from your app. Delete what you kept. | Your app's callback URL. | [Callbacks](/server-api/callbacks) |
+| `payment.succeeded` | A payment succeeded. | Your app's callback URL. | [Payments](/payments) |
+| `payment.failed` | A payment failed or expired. | Your app's callback URL. | [Payments](/payments) |
+
+## Bridge methods your page calls
+
+Your page runs inside the Adera app and calls `window.adera`. Every method returns a Promise.
+
+| Method | What it does | Page |
+|---|---|---|
+| `adera.requestPermission(capability)` | Asks the user for one permission with Adera's dialog. | [Permissions](/mini-app/permissions) |
+| `adera.getPermission(capability)` | Reads a permission state, without a dialog. | [Permissions](/mini-app/permissions) |
+| `adera.openPermissionSettings()` | Opens your app's permission sheet. | [Bridge](/mini-app/bridge) |
+| `adera.getLocation(options)` | Reads the user's location, if allowed. | [Bridge](/mini-app/bridge) |
+| `adera.requestPayment(paymentId)` | Opens Adera's payment screen for a payment your server created. | [Payments](/payments) |
+
+## What Adera sends your page
+
+| What | How | Page |
+|---|---|---|
+| Launch token | `?launch=` added to your entry URL when the user opens your app. Verify it on your server. | [Launch and sign-in](/mini-app/launch) |
+
+## Endpoints you host
+
+| Endpoint | Called by | Page |
+|---|---|---|
+| Your entry URL | The Adera app, when the user opens your mini app. | [Launch and sign-in](/mini-app/launch) |
+| Your callback URL | Adera, for consent, disconnect and payment events. | [Callbacks](/server-api/callbacks) |
+| A notification `callbackUrl` | Adera, once per notification. | [Statuses and callbacks](/notifications/statuses-and-callbacks) |
+| Your activity feed (`GET`) | The Adera app, with an activity ticket. | [Activity feed](/activities/feed) |
+| Your activity answers (`POST`) | The Adera app, with an activity ticket. | [Answers](/activities/answers) |
+
+## Limits that apply to every call
+
+| Limit | Value |
+|---|---|
+| Rate | 600 requests per minute per server address |
+| Body | 64 KiB |
+| Clock | Your timestamp within 5 minutes of Adera's |
+| Changes by Adera (keys, addresses, capabilities, status) | Apply within about 15 seconds |
+
+Errors: [Error codes](/reference/errors).
