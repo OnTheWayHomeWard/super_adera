@@ -159,14 +159,14 @@ export function NotFound({ onSearch }: { onSearch: () => void }) {
         <p className="page-lead">
           Nothing lives at <code>{pathname}</code>. It may have moved. Search for it, or start from a section below.
         </p>
-        <p>
+        <div className="not-found-actions">
           <button type="button" className="btn btn-primary" onClick={onSearch}>
             <Search size={16} aria-hidden /> Search the docs
-          </button>{" "}
+          </button>
           <Link to="/" className="btn">
             Go to the home page
           </Link>
-        </p>
+        </div>
         <ul className="not-found-sections">
           {nav.sections.map((s) => (
             <li key={s.slug}>
