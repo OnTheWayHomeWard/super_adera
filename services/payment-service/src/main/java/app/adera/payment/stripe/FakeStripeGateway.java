@@ -188,6 +188,12 @@ public class FakeStripeGateway implements StripeGateway {
 		});
 	}
 
+	@Override
+	public String findTransfer(String transferGroup, String destination) {
+		return transfers.entrySet().stream().filter(e -> transferGroup.equals(e.getValue().get("transferGroup")) && destination.equals(e.getValue().get("destination")))
+			.map(Map.Entry::getKey).findFirst().orElse(null);
+	}
+
 	public Map<String, Object> transfer(String id) {
 		return transfers.get(id);
 	}

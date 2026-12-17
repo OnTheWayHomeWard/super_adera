@@ -55,3 +55,6 @@ adera:
     # The partner portal's public address (Stripe Connect onboarding returns there).
     portal-url: ${PAYMENT_PORTAL_URL:http://127.0.0.1:9080/partners}
     release-cron: ${PAYMENT_RELEASE_CRON:0 15 0 * * *}
+    # Who pays automatic ETB payouts to banks. placeholder = nobody yet: each ETB payout waits in the backoffice queue
+    # (PENDING_MANUAL) for staff to pay by hand and mark paid. (Chapa / telebirr / bank B2B later.)
+    local-payout-provider: ${LOCAL_PAYOUT_PROVIDER:placeholder}

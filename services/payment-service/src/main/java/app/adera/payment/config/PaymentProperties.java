@@ -12,6 +12,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *        {@code allowLiveKeys} is on, so a test setup can never take real money by mistake
  * @param stripeConnectWebhookSecret the signing secret of the second Stripe destination: thin v2 events about connected accounts
  *        (v2.core.account[...]), sent to /webhooks/stripe/accounts; empty = those are refused (the periodic check still runs)
+ * @param localPayoutProvider LOCAL_PAYOUT_PROVIDER: who pays ETB payouts to banks; only {@code placeholder} (staff pay by hand) today
  * @param devEndpoints {@code /dev/fake-stripe/**} (drive the fake provider: enter a test card) - only with the fake provider in DEV
  */
 @ConfigurationProperties(prefix = "adera.payment")
@@ -33,7 +34,8 @@ public record PaymentProperties(
 		@DefaultValue("30") int paymentTtlMinutes,
 		@DefaultValue("48") int changedAccountWaitHours,
 		@DefaultValue("http://127.0.0.1:9080/partners") String portalUrl,
-		@DefaultValue("US") String stripeConnectCountry) {
+		@DefaultValue("US") String stripeConnectCountry,
+		@DefaultValue("placeholder") String localPayoutProvider) {
 
 	public PaymentProperties {
 		String e = environment == null ? "" : environment.trim().toUpperCase(Locale.ROOT);
@@ -41,6 +43,7 @@ public record PaymentProperties(
 			throw new IllegalStateException("ADERA_ENV must be dev or prod, got '" + environment + "'");
 		}
 		environment = e;
+		localPayoutProvider = localPayoutProvider == null || localPayoutProvider.isBlank() ? "placeholder" : localPayoutProvider.trim().toLowerCase(Locale.ROOT);
 		stripeSecretKey = stripeSecretKey == null ? "" : stripeSecretKey.trim();
 		stripeWebhookSecret = stripeWebhookSecret == null ? "" : stripeWebhookSecret.trim();
 		stripeConnectWebhookSecret = stripeConnectWebhookSecret == null ? "" : stripeConnectWebhookSecret.trim();

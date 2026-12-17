@@ -6,10 +6,17 @@ import java.util.UUID;
 
 /**
  * Staff-controlled money settings. {@code feeBps}: per currency, per method, in basis points (500 = 5%).
- * {@code minWithdrawalMinor}: per currency, in minor units.
+ * {@code minWithdrawalMinor}: per currency, in minor units. {@code autoPayout}: per currency, whether a payment's net is paid out
+ * to the partner automatically when it succeeds (default on); off = the money stays in the app's balance (manual withdrawals, with
+ * the holding period {@code holdDays}).
  */
 public record PaymentSettings(boolean stripeEnabled, boolean paymentsKillAll, int holdDays, Map<String, Map<String, Integer>> feeBps,
-		Map<String, Long> minWithdrawalMinor, UUID updatedBy, Instant updatedAt) {
+		Map<String, Long> minWithdrawalMinor, Map<String, Boolean> autoPayoutByCurrency, UUID updatedBy, Instant updatedAt) {
+
+	/** On unless staff switched it off for this currency. */
+	public boolean autoPayout(String currency) {
+		return autoPayoutByCurrency == null || !Boolean.FALSE.equals(autoPayoutByCurrency.get(currency));
+	}
 
 	public int feeBps(String currency, String method) {
 		Map<String, Integer> byMethod = feeBps.get(currency);

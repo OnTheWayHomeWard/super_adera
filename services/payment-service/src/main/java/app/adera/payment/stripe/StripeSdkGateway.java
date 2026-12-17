@@ -137,6 +137,15 @@ public class StripeSdkGateway implements StripeGateway {
 		return call(() -> client.v1().transfers().create(params.build(), RequestOptions.builder().setIdempotencyKey(t.idempotencyKey()).build()).getId());
 	}
 
+	@Override
+	public String findTransfer(String transferGroup, String destination) {
+		return call(() -> {
+			var page = client.v1().transfers().list(com.stripe.param.TransferListParams.builder().setTransferGroup(transferGroup).setDestination(destination)
+				.setLimit(1L).build());
+			return page.getData() == null || page.getData().isEmpty() ? null : page.getData().get(0).getId();
+		});
+	}
+
 	/** A v2 request (JSON) through the SDK's client: same key, Stripe-Version, timeouts, retries and errors as the v1 calls. */
 	private JsonNode v2(ApiResource.RequestMethod method, String path, Map<String, Object> body, String idempotencyKey) throws StripeException {
 		RawRequestOptions.RawRequestOptionsBuilder options = RawRequestOptions.builder();

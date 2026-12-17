@@ -325,8 +325,8 @@ public class PayoutAccountService {
 	public void delete(PartnerMember member, UUID id) {
 		member.requireOwner();
 		PayoutAccount account = getForPartner(member.partnerId(), id);
-		Integer open = jdbc.sql("SELECT count(*) FROM withdrawal WHERE payout_account_id = :id AND status IN ('REQUESTED', 'APPROVED')").param("id", id)
-			.query(Integer.class).single();
+		Integer open = jdbc.sql("SELECT count(*) FROM withdrawal WHERE payout_account_id = :id AND status IN (:open)").param("id", id)
+			.param("open", WithdrawalService.OPEN).query(Integer.class).single();
 		if (open > 0) {
 			throw new ApiException(409, "payout_account_in_use");
 		}
@@ -379,8 +379,8 @@ public class PayoutAccountService {
 		if (reason == null) {
 			throw ApiException.validation("reason", "required: 3-500 characters (the partner sees it)");
 		}
-		Integer open = jdbc.sql("SELECT count(*) FROM withdrawal WHERE payout_account_id = :id AND status IN ('REQUESTED', 'APPROVED')").param("id", id)
-			.query(Integer.class).single();
+		Integer open = jdbc.sql("SELECT count(*) FROM withdrawal WHERE payout_account_id = :id AND status IN (:open)").param("id", id)
+			.param("open", WithdrawalService.OPEN).query(Integer.class).single();
 		if (open > 0) {
 			throw new ApiException(409, "payout_account_in_use");
 		}
@@ -400,6 +400,13 @@ public class PayoutAccountService {
 	@Transactional(readOnly = true)
 	public Optional<PayoutAccount> find(UUID id) {
 		return jdbc.sql("SELECT * FROM payout_account WHERE id = :id").param("id", id).query((rs, n) -> map(rs)).optional();
+	}
+
+	/** The partner's default account for the currency, if it is APPROVED (it may still be waiting for usable_from). */
+	@Transactional(readOnly = true)
+	public Optional<PayoutAccount> defaultAccount(UUID partnerId, String currency) {
+		return jdbc.sql("SELECT * FROM payout_account WHERE partner_id = :p AND currency = :c AND is_default AND status = 'APPROVED' LIMIT 1")
+			.param("p", partnerId).param("c", currency).query((rs, n) -> map(rs)).optional();
 	}
 
 	PayoutAccount lock(UUID id) {

@@ -79,12 +79,14 @@ public class PaymentService {
 	private final StripeGateway stripe;
 	private final LedgerService ledger;
 	private final CallbackOutbox outbox;
+	private final app.adera.payment.payout.AutoPayoutService autoPayouts;
 	private final PaymentProperties props;
 	private final TransactionTemplate tx;
 	private final Clock clock;
 
 	public PaymentService(JdbcClient jdbc, JsonMapper json, RegistryClient registry, UserDirectoryClient users, SettingsService settings, AppFeeService appFees,
-			StripeGateway stripe, LedgerService ledger, CallbackOutbox outbox, PaymentProperties props, TransactionTemplate tx, Clock clock) {
+			StripeGateway stripe, LedgerService ledger, CallbackOutbox outbox, app.adera.payment.payout.AutoPayoutService autoPayouts, PaymentProperties props,
+			TransactionTemplate tx, Clock clock) {
 		this.jdbc = jdbc;
 		this.json = json;
 		this.registry = registry;
@@ -94,6 +96,7 @@ public class PaymentService {
 		this.stripe = stripe;
 		this.ledger = ledger;
 		this.outbox = outbox;
+		this.autoPayouts = autoPayouts;
 		this.props = props;
 		this.tx = tx;
 		this.clock = clock;
@@ -363,10 +366,12 @@ public class PaymentService {
 
 	/**
 	 * Moves the payment according to its intent, in one transaction under the payment's row lock: success posts the ledger journal
-	 * and queues payment.succeeded; failure (and expiry) queues payment.failed. Safe to call any number of times.
+	 * and queues payment.succeeded; failure (and expiry) queues payment.failed. Safe to call any number of times. After a success is
+	 * committed, the net is paid out to the partner automatically ({@link app.adera.payment.payout.AutoPayoutService}).
 	 */
 	public Payment applyIntent(UUID paymentId, StripeGateway.Intent intent, PaymentStateMachine.Source source) {
 		String[] cancelAfter = { null };
+		boolean[] succeeded = { false };
 		Payment result = tx.execute(st -> {
 			Payment p = lock(paymentId);
 			if (intent.metadata() != null && intent.metadata().get("paymentId") != null && !paymentId.toString().equals(intent.metadata().get("paymentId"))) {
@@ -389,15 +394,18 @@ public class PaymentService {
 				long net = p.amount() - fee;
 				Instant availableAt = now.plus(Duration.ofDays(s.holdDays()));
 				jdbc.sql("""
-						UPDATE payment SET status = 'SUCCEEDED', fee = :fee, net = :net, paid_at = :now, available_at = :avail, card_brand = :brand,
-						  card_last4 = :last4, failure_code = NULL, failure_message = NULL, provider_intent_id = COALESCE(provider_intent_id, :pi), updated_at = :now
-						WHERE id = :id""")
-					.param("fee", fee).param("net", net).param("now", Timestamp.from(now)).param("avail", Timestamp.from(availableAt))
-					.param("brand", intent.cardBrand()).param("last4", intent.cardLast4()).param("pi", intent.id()).param("id", p.id()).update();
-				ledger.paymentSucceeded(p.id(), p.appId(), p.currency(), p.amount(), fee, net);
-				Payment updated = find(p.id()).orElseThrow();
-				outbox.enqueue(updated, "payment.succeeded");
-				return updated;
+													UPDATE payment SET status = 'SUCCEEDED', fee = :fee, net = :net, paid_at = :now, available_at = :avail, card_brand = :brand,
+							  card_last4 = :last4, failure_code = NULL, failure_message = NULL, provider_intent_id = COALESCE(provider_intent_id, :pi),
+							  provider_charge_id = COALESCE(:charge, provider_charge_id), updated_at = :now
+							WHERE id = :id""")
+						.param("fee", fee).param("net", net).param("now", Timestamp.from(now)).param("avail", Timestamp.from(availableAt))
+						.param("brand", intent.cardBrand()).param("last4", intent.cardLast4()).param("pi", intent.id()).param("charge", intent.chargeId())
+						.param("id", p.id()).update();
+					ledger.paymentSucceeded(p.id(), p.appId(), p.currency(), p.amount(), fee, net);
+					Payment updated = find(p.id()).orElseThrow();
+					outbox.enqueue(updated, "payment.succeeded");
+					succeeded[0] = true;
+					return updated;
 			}
 			if (!d.changes(p.status()) && !d.recordFailure()) {
 				if (intent.cardLast4() != null && p.cardLast4() == null) {
@@ -423,6 +431,10 @@ public class PaymentService {
 		});
 		if (cancelAfter[0] != null) {
 			cancelQuietly(cancelAfter[0]);
+		}
+		if (succeeded[0]) {
+			autoPayouts.onPaymentSucceeded(paymentId);
+			return find(paymentId).orElse(result);
 		}
 		return result;
 	}

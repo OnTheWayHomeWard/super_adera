@@ -28,6 +28,8 @@ import org.springframework.transaction.annotation.Transactional;
  * reject/cancel/fail  D APP_RESERVED x            C APP_AVAILABLE x
  * withdrawal paid     D APP_RESERVED x            C APP_PAID_OUT x
  * </pre>
+ * An automatic payout uses the same journals (memo "automatic payout"): its payment is released at once (no holding period),
+ * its net reserved, then paid out, or returned to available when the provider refuses it.
  * Every method must run inside the caller's transaction.
  */
 @Service
@@ -155,15 +157,26 @@ public class LedgerService {
 
 	@Transactional(propagation = Propagation.MANDATORY)
 	public UUID holdReleased(UUID paymentId, UUID appId, String currency, long net) {
+		return holdReleased(paymentId, appId, currency, net, "holding period over");
+	}
+
+	@Transactional(propagation = Propagation.MANDATORY)
+	public UUID holdReleased(UUID paymentId, UUID appId, String currency, long net, String memo) {
 		lock(appId, currency);
-		return post("HOLD_RELEASED", appId, currency, paymentId, null, "holding period over", null,
+		return post("HOLD_RELEASED", appId, currency, paymentId, null, memo, null,
 				List.of(Line.debit(AccountKind.APP_PENDING, net), Line.credit(AccountKind.APP_AVAILABLE, net)));
 	}
 
 	/** The caller holds the lock (it checked the available balance under it). */
 	@Transactional(propagation = Propagation.MANDATORY)
 	public UUID reserve(UUID withdrawalId, UUID appId, String currency, long amount, UUID by) {
-		return post("WITHDRAWAL_RESERVED", appId, currency, null, withdrawalId, "withdrawal requested", by,
+		return reserve(withdrawalId, appId, currency, amount, by, "withdrawal requested");
+	}
+
+	/** The caller holds the lock (it checked the available balance under it). */
+	@Transactional(propagation = Propagation.MANDATORY)
+	public UUID reserve(UUID withdrawalId, UUID appId, String currency, long amount, UUID by, String memo) {
+		return post("WITHDRAWAL_RESERVED", appId, currency, null, withdrawalId, memo, by,
 				List.of(Line.debit(AccountKind.APP_AVAILABLE, amount), Line.credit(AccountKind.APP_RESERVED, amount)));
 	}
 
@@ -176,8 +189,13 @@ public class LedgerService {
 
 	@Transactional(propagation = Propagation.MANDATORY)
 	public UUID paidOut(UUID withdrawalId, UUID appId, String currency, long amount, UUID by) {
+		return paidOut(withdrawalId, appId, currency, amount, by, "withdrawal paid");
+	}
+
+	@Transactional(propagation = Propagation.MANDATORY)
+	public UUID paidOut(UUID withdrawalId, UUID appId, String currency, long amount, UUID by, String memo) {
 		lock(appId, currency);
-		return post("WITHDRAWAL_PAID", appId, currency, null, withdrawalId, "withdrawal paid", by,
+		return post("WITHDRAWAL_PAID", appId, currency, null, withdrawalId, memo, by,
 				List.of(Line.debit(AccountKind.APP_RESERVED, amount), Line.credit(AccountKind.APP_PAID_OUT, amount)));
 	}
 

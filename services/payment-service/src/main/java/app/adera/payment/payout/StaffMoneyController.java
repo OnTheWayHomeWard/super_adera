@@ -37,9 +37,11 @@ public class StaffMoneyController {
 	private final AuditClient audit;
 	private final TransactionTemplate tx;
 	private final PaymentProperties props;
+	private final AutoPayoutService autoPayouts;
 
 	public StaffMoneyController(MoneyQueries queries, WithdrawalService withdrawals, PayoutAccountService accounts, HoldReleaseService releases,
-			LedgerService ledger, AuditClient audit, TransactionTemplate tx, PaymentProperties props) {
+			LedgerService ledger, AuditClient audit, TransactionTemplate tx, PaymentProperties props, AutoPayoutService autoPayouts) {
+		this.autoPayouts = autoPayouts;
 		this.queries = queries;
 		this.withdrawals = withdrawals;
 		this.accounts = accounts;
@@ -106,10 +108,11 @@ public class StaffMoneyController {
 
 	// ---- withdrawals -----------------------------------------------------------------------------------------------------
 
+	/** Manual withdrawals and automatic payouts; {@code kind} MANUAL | AUTO narrows it. */
 	@GetMapping("/withdrawals")
 	public Map<String, Object> withdrawals(@RequestParam(required = false) String status, @RequestParam(required = false) String currency,
-			@RequestParam(required = false) UUID partnerId, @RequestParam(required = false) UUID appId, @RequestParam(required = false) String cursor,
-			@RequestParam(defaultValue = "50") int limit) {
+			@RequestParam(required = false) UUID partnerId, @RequestParam(required = false) UUID appId, @RequestParam(required = false) String kind,
+			@RequestParam(required = false) String cursor, @RequestParam(defaultValue = "50") int limit) {
 		String cur = null;
 		if (currency != null && !currency.isBlank()) {
 			cur = Fields.currency(currency);
@@ -117,7 +120,8 @@ public class StaffMoneyController {
 				throw ApiException.validation("currency", "USD or ETB");
 			}
 		}
-		WithdrawalService.Page page = withdrawals.listForStaff(status == null || status.isBlank() ? null : status.toUpperCase(), cur, partnerId, appId, cursor, limit);
+		WithdrawalService.Page page = withdrawals.listForStaff(status == null || status.isBlank() ? null : status.toUpperCase(),
+				kind == null || kind.isBlank() ? null : kind.toUpperCase(), cur, partnerId, appId, cursor, limit);
 		Map<String, Object> out = new LinkedHashMap<>();
 		out.put("items", page.items().stream().map(w -> withdrawals.view(w, true)).toList());
 		out.put("nextCursor", page.nextCursor());
@@ -139,6 +143,13 @@ public class StaffMoneyController {
 	public Map<String, Object> reject(@RequestHeader("X-Staff-Id") UUID staffId, @RequestHeader("X-Staff-Role") StaffRole role, @PathVariable UUID id,
 			@RequestBody(required = false) Map<String, Object> body, HttpServletRequest request) {
 		return withdrawals.view(withdrawals.reject(id, body == null ? Map.of() : body, StaffActor.of(staffId, role, request)), true);
+	}
+
+	/** A FAILED automatic payout: send it again now (ADMIN, audited). */
+	@PostMapping("/withdrawals/{id}/retry")
+	public Map<String, Object> retry(@RequestHeader("X-Staff-Id") UUID staffId, @RequestHeader("X-Staff-Role") StaffRole role, @PathVariable UUID id,
+			HttpServletRequest request) {
+		return withdrawals.view(autoPayouts.retryNow(id, StaffActor.of(staffId, role, request)), true);
 	}
 
 	@PostMapping("/withdrawals/{id}/mark-paid")

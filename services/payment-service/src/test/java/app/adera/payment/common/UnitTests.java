@@ -18,6 +18,24 @@ import org.junit.jupiter.api.Test;
 class UnitTests {
 
 	@Test
+	void automaticPayoutsAreOnUnlessSwitchedOffForTheCurrency() {
+		PaymentSettings s = new PaymentSettings(true, false, 7, Map.of(), Map.of(), Map.of("ETB", false), null, Instant.now());
+		assertThat(s.autoPayout("USD")).isTrue();
+		assertThat(s.autoPayout("ETB")).isFalse();
+		assertThat(new PaymentSettings(true, false, 7, Map.of(), Map.of(), null, null, Instant.now()).autoPayout("ETB")).isTrue();
+	}
+
+	@Test
+	void thePlaceholderLocalProviderLeavesEveryPayoutToStaff() {
+		var provider = new app.adera.payment.payout.local.PlaceholderLocalPayoutProvider();
+		assertThat(provider.name()).isEqualTo("placeholder");
+		var r = provider.initiate(new app.adera.payment.payout.local.LocalPayoutProvider.Payout(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+				UUID.randomUUID(), "ETB", 190_000, Map.of("accountNumber", "1000123456789")));
+		assertThat(r.status()).isEqualTo("PENDING_MANUAL");
+		assertThat(r.reference()).isNull();
+	}
+
+	@Test
 	void feesAreBasisPointsRoundedHalfUpAndNeverMoreThanTheAmount() {
 		assertThat(PaymentSettings.fee(10_000, 500)).isEqualTo(500);
 		assertThat(PaymentSettings.fee(1_999, 500)).isEqualTo(100); // 99.95 -> 100

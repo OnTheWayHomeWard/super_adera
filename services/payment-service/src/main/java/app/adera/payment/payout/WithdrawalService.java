@@ -36,7 +36,9 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Withdrawals: a partner asks for money from one app's available balance to one of their approved payout accounts; staff decide.
+ * Payouts. Most are AUTOMATIC ({@code kind} AUTO, one per payment, made by {@link AutoPayoutService}; see there). The rest are
+ * MANUAL withdrawals, the fallback: a partner asks for money from one app's available balance to one of their approved payout
+ * accounts; staff decide.
  * <pre>
  * REQUESTED --partner cancel--> CANCELLED                     (reserved -> available)
  * REQUESTED --staff reject----> REJECTED                      (reserved -> available)
@@ -44,6 +46,8 @@ import tools.jackson.databind.json.JsonMapper;
  *                               ETB + bank account  : APPROVED (staff pay by hand)
  * APPROVED  --staff mark-paid-> PAID                          (reserved -> paid out)
  * APPROVED  --staff reject----> REJECTED                      (could not pay: reserved -> available)
+ * AUTO PENDING_MANUAL (ETB, placeholder provider) --staff mark-paid--> PAID ; --staff reject--> REJECTED (reserved -> available)
+ * AUTO FAILED --staff retry--> PENDING (sent again)
  * </pre>
  * Requesting reserves the amount at once under the app's ledger lock, so the same money can never be asked for twice.
  */
@@ -54,13 +58,22 @@ public class WithdrawalService {
 
 	public record Withdrawal(UUID id, UUID partnerId, UUID appId, String currency, long amount, UUID payoutAccountId, Map<String, Object> payoutSnapshot,
 			String status, String note, String rejectReason, String reference, String failureReason, UUID requestedBy, String requestedByName,
-			Instant requestedAt, UUID decidedBy, Instant decidedAt, String decisionNote, Instant paidAt, Instant updatedAt) {
+			Instant requestedAt, UUID decidedBy, Instant decidedAt, String decisionNote, Instant paidAt, Instant updatedAt, String kind, UUID paymentId,
+			String provider, int attempts, int refusals, Instant nextAttemptAt) {
+
+		public boolean auto() {
+			return "AUTO".equals(kind);
+		}
+
 	}
 
 	public record Page(List<Withdrawal> items, String nextCursor) {
 	}
 
-	static final Set<String> STATUSES = Set.of("REQUESTED", "APPROVED", "PAID", "REJECTED", "FAILED", "CANCELLED");
+	static final Set<String> STATUSES = Set.of("REQUESTED", "APPROVED", "PENDING", "PENDING_MANUAL", "PAID", "REJECTED", "FAILED", "CANCELLED");
+	static final Set<String> KINDS = Set.of("MANUAL", "AUTO");
+	/** Statuses in which money is still on its way to a payout account (the account may not be deleted meanwhile). */
+	public static final Set<String> OPEN = Set.of("REQUESTED", "APPROVED", "PENDING", "PENDING_MANUAL");
 	private static final Set<String> REQUEST_FIELDS = Set.of("appId", "currency", "amount", "payoutAccountId", "note");
 
 	private final JdbcClient jdbc;
@@ -210,17 +223,26 @@ public class WithdrawalService {
 
 	@Transactional(readOnly = true)
 	public Page listForStaff(String status, String currency, UUID partnerId, UUID appId, String cursor, int limit) {
+		return listForStaff(status, null, currency, partnerId, appId, cursor, limit);
+	}
+
+	@Transactional(readOnly = true)
+	public Page listForStaff(String status, String kind, String currency, UUID partnerId, UUID appId, String cursor, int limit) {
 		if (status != null && !STATUSES.contains(status)) {
 			throw ApiException.validation("status", "one of " + String.join(", ", STATUSES));
+		}
+		if (kind != null && !KINDS.contains(kind)) {
+			throw ApiException.validation("kind", "MANUAL or AUTO");
 		}
 		Cursor c = Cursor.decode(cursor);
 		int size = Math.max(1, Math.min(limit, 200));
 		List<Withdrawal> rows = jdbc.sql("""
-				SELECT * FROM withdrawal WHERE (CAST(:s AS text) IS NULL OR status = :s) AND (CAST(:c AS text) IS NULL OR currency = :c)
-				  AND (CAST(:p AS uuid) IS NULL OR partner_id = :p) AND (CAST(:app AS uuid) IS NULL OR app_id = :app)
+									SELECT * FROM withdrawal WHERE (CAST(:s AS text) IS NULL OR status = :s) AND (CAST(:c AS text) IS NULL OR currency = :c)
+					  AND (CAST(:p AS uuid) IS NULL OR partner_id = :p) AND (CAST(:app AS uuid) IS NULL OR app_id = :app)
+					  AND (CAST(:k AS text) IS NULL OR kind = :k)
 				  AND (CAST(:at AS timestamptz) IS NULL OR (requested_at, id) < (CAST(:at AS timestamptz), CAST(:cid AS uuid)))
 				ORDER BY requested_at DESC, id DESC LIMIT :lim""")
-			.param("s", status).param("c", currency).param("p", partnerId).param("app", appId).param("at", c == null ? null : Timestamp.from(c.at()))
+							.param("s", status).param("k", kind).param("c", currency).param("p", partnerId).param("app", appId).param("at", c == null ? null : Timestamp.from(c.at()))
 			.param("cid", c == null ? null : c.id()).param("lim", size + 1).query((rs, n) -> map(rs)).list();
 		String next = null;
 		if (rows.size() > size) {
@@ -240,7 +262,7 @@ public class WithdrawalService {
 	public Withdrawal approve(UUID id, Map<String, Object> body, StaffActor actor) {
 		actor.role().require(StaffRole.ADMIN);
 		Withdrawal w = lock(id);
-		if (!"REQUESTED".equals(w.status())) {
+		if (!"REQUESTED".equals(w.status()) || w.auto()) {
 			throw new ApiException(409, "invalid_state", Map.of("status", w.status()));
 		}
 		String note = PayoutAccountService.optionalText(body, "note");
@@ -286,7 +308,7 @@ public class WithdrawalService {
 	public Withdrawal reject(UUID id, Map<String, Object> body, StaffActor actor) {
 		actor.role().require(StaffRole.ADMIN);
 		Withdrawal w = lock(id);
-		if (!"REQUESTED".equals(w.status()) && !"APPROVED".equals(w.status())) {
+		if (!Set.of("REQUESTED", "APPROVED", "PENDING_MANUAL").contains(w.status())) {
 			throw new ApiException(409, "invalid_state", Map.of("status", w.status()));
 		}
 		String reason = Fields.string(body == null ? null : body.get("reason"), 3, 500);
@@ -294,24 +316,25 @@ public class WithdrawalService {
 			throw ApiException.validation("reason", "required: 3-500 characters (the partner sees it)");
 		}
 		setStatus(id, "REJECTED", actor.id(), null, null, reason, null);
-		ledger.returnReserved(id, w.appId(), w.currency(), w.amount(), actor.id(), "withdrawal rejected");
+		ledger.returnReserved(id, w.appId(), w.currency(), w.amount(), actor.id(), w.auto() ? "automatic payout rejected" : "withdrawal rejected");
 		Map<String, Object> meta = new LinkedHashMap<>();
 		meta.put("partnerId", w.partnerId());
 		meta.put("appId", w.appId());
 		meta.put("amount", w.amount());
 		meta.put("currency", w.currency());
+		meta.put("kind", w.kind());
 		meta.put("previousStatus", w.status());
 		meta.put("reason", reason);
 		audit.record(actor.id().toString(), actor.role().name(), "withdrawal.reject", "withdrawal", id.toString(), meta, actor.ip());
 		return find(id).orElseThrow();
 	}
 
-	/** Staff paid an APPROVED bank withdrawal by hand: record the bank's reference. */
+	/** Staff paid an APPROVED bank withdrawal, or an automatic ETB payout waiting for them (PENDING_MANUAL), by hand: the bank's reference. */
 	@Transactional
 	public Withdrawal markPaid(UUID id, Map<String, Object> body, StaffActor actor) {
 		actor.role().require(StaffRole.ADMIN);
 		Withdrawal w = lock(id);
-		if (!"APPROVED".equals(w.status())) {
+		if (!"APPROVED".equals(w.status()) && !"PENDING_MANUAL".equals(w.status())) {
 			throw new ApiException(409, "invalid_state", Map.of("status", w.status()));
 		}
 		String reference = Fields.string(body == null ? null : body.get("reference"), 1, 200);
@@ -322,7 +345,7 @@ public class WithdrawalService {
 		Timestamp now = Timestamp.from(clock.instant());
 		jdbc.sql("UPDATE withdrawal SET status = 'PAID', reference = :r, decision_note = COALESCE(:n, decision_note), paid_at = :now, updated_at = :now WHERE id = :id")
 			.param("r", reference).param("n", note).param("now", now).param("id", id).update();
-		ledger.paidOut(id, w.appId(), w.currency(), w.amount(), actor.id());
+		ledger.paidOut(id, w.appId(), w.currency(), w.amount(), actor.id(), w.auto() ? "automatic payout paid by hand" : "withdrawal paid");
 		Map<String, Object> meta = new LinkedHashMap<>();
 		meta.put("partnerId", w.partnerId());
 		meta.put("appId", w.appId());
@@ -330,6 +353,7 @@ public class WithdrawalService {
 		meta.put("currency", w.currency());
 		meta.put("reference", reference);
 		meta.put("note", note);
+		meta.put("kind", w.kind());
 		audit.record(actor.id().toString(), actor.role().name(), "withdrawal.mark_paid", "withdrawal", id.toString(), meta, actor.ip());
 		return find(id).orElseThrow();
 	}
@@ -341,7 +365,7 @@ public class WithdrawalService {
 		return jdbc.sql("SELECT * FROM withdrawal WHERE id = :id").param("id", id).query((rs, n) -> map(rs)).optional();
 	}
 
-	private Withdrawal lock(UUID id) {
+	Withdrawal lock(UUID id) {
 		return jdbc.sql("SELECT * FROM withdrawal WHERE id = :id FOR UPDATE").param("id", id).query((rs, n) -> map(rs)).optional()
 			.orElseThrow(ApiException::notFound);
 	}
@@ -360,8 +384,11 @@ public class WithdrawalService {
 	public Map<String, Object> view(Withdrawal w, boolean staff) {
 		Map<String, Object> out = new LinkedHashMap<>();
 		out.put("id", w.id());
+		out.put("kind", w.kind());
 		out.put("partnerId", w.partnerId());
 		out.put("appId", w.appId());
+		out.put("paymentId", w.paymentId());
+		out.put("provider", w.provider());
 		out.put("currency", w.currency());
 		out.put("amount", w.amount());
 		Map<String, Object> account = new LinkedHashMap<>(w.payoutSnapshot());
@@ -384,6 +411,12 @@ public class WithdrawalService {
 		out.put("decidedAt", w.decidedAt());
 		out.put("decisionNote", w.decisionNote());
 		out.put("paidAt", w.paidAt());
+		if (w.auto()) {
+			out.put("attempts", w.attempts());
+			out.put("nextAttemptAt", w.nextAttemptAt());
+			// "Transferred to Stripe tr_..." / "Paid by hand FT..." / "Waiting for staff to pay" / "Failed: ..."
+			out.put("transferred", "PAID".equals(w.status()) && "stripe".equals(w.provider()));
+		}
 		return out;
 	}
 
@@ -394,7 +427,9 @@ public class WithdrawalService {
 				}), rs.getString("status"), rs.getString("note"), rs.getString("reject_reason"), rs.getString("reference"), rs.getString("failure_reason"),
 				rs.getObject("requested_by", UUID.class), rs.getString("requested_by_name"), PayoutAccountService.instant(rs, "requested_at"),
 				rs.getObject("decided_by", UUID.class), PayoutAccountService.instant(rs, "decided_at"), rs.getString("decision_note"),
-				PayoutAccountService.instant(rs, "paid_at"), PayoutAccountService.instant(rs, "updated_at"));
+									PayoutAccountService.instant(rs, "paid_at"), PayoutAccountService.instant(rs, "updated_at"), rs.getString("kind"),
+					rs.getObject("payment_id", UUID.class), rs.getString("provider"), rs.getInt("attempts"), rs.getInt("refusals"),
+					PayoutAccountService.instant(rs, "next_attempt_at"));
 	}
 
 }

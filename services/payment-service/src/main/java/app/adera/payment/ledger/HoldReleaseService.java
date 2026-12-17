@@ -83,6 +83,11 @@ public class HoldReleaseService {
 	 * Must run in a transaction.
 	 */
 	public boolean release(UUID paymentId, boolean ignoreDate) {
+		return release(paymentId, ignoreDate, ignoreDate ? "released early" : "holding period over");
+	}
+
+	/** {@link #release(UUID, boolean)} with the ledger memo to record. Must run in a transaction. */
+	public boolean release(UUID paymentId, boolean ignoreDate, String memo) {
 		Map<String, Object> p = jdbc.sql("""
 				SELECT app_id, currency, net, available_at FROM payment
 				WHERE id = :id AND status = 'SUCCEEDED' AND released_at IS NULL FOR UPDATE""").param("id", paymentId).query().listOfRows().stream()
@@ -94,7 +99,8 @@ public class HoldReleaseService {
 		if (!ignoreDate && app.adera.payment.common.Times.instant(p.get("available_at")).isAfter(now)) {
 			return false;
 		}
-		ledger.holdReleased(paymentId, (UUID) p.get("app_id"), (String) p.get("currency"), ((Number) p.get("net")).longValue());
+		ledger.holdReleased(paymentId, (UUID) p.get("app_id"), (String) p.get("currency"), ((Number) p.get("net")).longValue(),
+				memo);
 		jdbc.sql("UPDATE payment SET released_at = :now, available_at = LEAST(available_at, :now), updated_at = :now WHERE id = :id")
 			.param("now", Timestamp.from(now)).param("id", paymentId).update();
 		return true;

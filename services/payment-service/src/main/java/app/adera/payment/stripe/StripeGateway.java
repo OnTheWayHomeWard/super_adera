@@ -80,4 +80,10 @@ public interface StripeGateway {
 	/** Moves money from our Stripe balance to a connected account (v1 POST /v1/transfers). Returns the transfer id. */
 	String createTransfer(TransferRequest transfer);
 
+	/**
+	 * A transfer already made to this account in this transfer group (GET /v1/transfers), or null. Asked before a payout is sent
+	 * again, so a transfer whose answer was lost is found instead of made twice (idempotency keys only last 24 hours).
+	 */
+	String findTransfer(String transferGroup, String destination);
+
 }

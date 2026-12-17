@@ -3,6 +3,7 @@ package app.adera.payment.settings;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -21,7 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Service
 public class SettingsService {
 
-	static final Set<String> FIELDS = Set.of("stripeEnabled", "paymentsKillAll", "holdDays", "feeBps", "minWithdrawalMinor");
+	static final Set<String> FIELDS = Set.of("stripeEnabled", "paymentsKillAll", "holdDays", "feeBps", "minWithdrawalMinor", "autoPayout");
 	static final Set<String> METHODS = Set.of("card");
 
 	private final JdbcClient jdbc;
@@ -39,11 +40,13 @@ public class SettingsService {
 	@Transactional(readOnly = true)
 	public PaymentSettings get() {
 		return jdbc.sql("""
-				SELECT stripe_enabled, payments_kill_all, hold_days, fee_bps::text AS fee, min_withdrawal_minor::text AS minw, updated_by, updated_at
+				SELECT stripe_enabled, payments_kill_all, hold_days, fee_bps::text AS fee, min_withdrawal_minor::text AS minw, auto_payout::text AS auto,
+				  updated_by, updated_at
 				FROM payment_settings WHERE id = 1""")
 			.query((rs, n) -> new PaymentSettings(rs.getBoolean("stripe_enabled"), rs.getBoolean("payments_kill_all"), rs.getInt("hold_days"),
 					json.readValue(rs.getString("fee"), new TypeReference<Map<String, Map<String, Integer>>>() {
 					}), json.readValue(rs.getString("minw"), new TypeReference<Map<String, Long>>() {
+					}), json.readValue(rs.getString("auto"), new TypeReference<Map<String, Boolean>>() {
 					}), rs.getObject("updated_by", java.util.UUID.class), rs.getTimestamp("updated_at").toInstant()))
 			.single();
 	}
@@ -112,14 +115,34 @@ public class SettingsService {
 				errors.put("minWithdrawalMinor", "must be an object");
 			}
 		}
+		Map<String, Boolean> auto = new LinkedHashMap<>();
+		for (String c : List.of("USD", "ETB")) {
+			auto.put(c, current.autoPayout(c));
+		}
+		if (body.containsKey("autoPayout")) {
+			if (body.get("autoPayout") instanceof Map<?, ?> m && !m.isEmpty()) {
+				m.forEach((c, v) -> {
+					String currency = Fields.currency(c);
+					if (currency == null || !(v instanceof Boolean on)) {
+						errors.put("autoPayout", "must look like {\"USD\": true, \"ETB\": false}");
+					}
+					else {
+						auto.put(currency, on);
+					}
+				});
+			}
+			else {
+				errors.put("autoPayout", "must look like {\"USD\": true, \"ETB\": false}");
+			}
+		}
 		if (!errors.isEmpty()) {
 			throw ApiException.validation(errors);
 		}
 		jdbc.sql("""
 				UPDATE payment_settings SET stripe_enabled = :s, payments_kill_all = :k, hold_days = :h, fee_bps = CAST(:f AS jsonb),
-				  min_withdrawal_minor = CAST(:m AS jsonb), updated_by = :by, updated_at = :now WHERE id = 1""")
+				  min_withdrawal_minor = CAST(:m AS jsonb), auto_payout = CAST(:a AS jsonb), updated_by = :by, updated_at = :now WHERE id = 1""")
 			.param("s", stripe).param("k", kill).param("h", hold).param("f", json.writeValueAsString(fees)).param("m", json.writeValueAsString(mins))
-			.param("by", actor.id()).param("now", Timestamp.from(clock.instant())).update();
+			.param("a", json.writeValueAsString(auto)).param("by", actor.id()).param("now", Timestamp.from(clock.instant())).update();
 		Map<String, Object> meta = new LinkedHashMap<>();
 		meta.put("before", view(current));
 		PaymentSettings updated = get();
@@ -164,6 +187,11 @@ public class SettingsService {
 		out.put("holdDays", s.holdDays());
 		out.put("feeBps", s.feeBps());
 		out.put("minWithdrawalMinor", s.minWithdrawalMinor());
+		Map<String, Boolean> auto = new LinkedHashMap<>();
+		for (String c : List.of("USD", "ETB")) {
+			auto.put(c, s.autoPayout(c));
+		}
+		out.put("autoPayout", auto);
 		out.put("updatedBy", s.updatedBy());
 		out.put("updatedAt", s.updatedAt());
 		return out;

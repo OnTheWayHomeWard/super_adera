@@ -40,6 +40,12 @@ public class MoneyQueries {
 	public record TxPage(List<Map<String, Object>> items, String nextCursor) {
 	}
 
+	/** A payment with its automatic payout (payout_* columns; NULL when it has none). */
+	static final String PAYMENT_WITH_PAYOUT = """
+			SELECT payment.*, w.payout_state, w.payout_reference, w.payout_provider, w.payout_failure, w.payout_paid_at, w.payout_amount
+			FROM payment LEFT JOIN LATERAL (SELECT status AS payout_state, reference AS payout_reference, provider AS payout_provider,
+			  failure_reason AS payout_failure, paid_at AS payout_paid_at, amount AS payout_amount FROM withdrawal WHERE id = payment.payout_id) w ON TRUE""";
+
 	private final JdbcClient jdbc;
 	private final Clock clock;
 
@@ -169,6 +175,11 @@ public class MoneyQueries {
 		out.put("thisMonth", thisMonth);
 		out.put("minWithdrawalMinor", settings.minWithdrawalMinor());
 		out.put("holdDays", settings.holdDays());
+		Map<String, Boolean> auto = new LinkedHashMap<>();
+		for (String c : List.of("USD", "ETB")) {
+			auto.put(c, settings.autoPayout(c));
+		}
+		out.put("autoPayout", auto);
 		return out;
 	}
 
@@ -249,7 +260,7 @@ public class MoneyQueries {
 	}
 
 	private List<Map<String, Object>> query(TxFilter f, Cursor c, int limit, boolean staff) {
-		StringBuilder sql = new StringBuilder("SELECT * FROM payment WHERE 1 = 1");
+		StringBuilder sql = new StringBuilder(PAYMENT_WITH_PAYOUT + " WHERE 1 = 1");
 		Map<String, Object> params = new LinkedHashMap<>();
 		if (f.apps() != null) {
 			sql.append(" AND app_id IN (:apps)");
@@ -296,7 +307,7 @@ public class MoneyQueries {
 
 	@Transactional(readOnly = true)
 	public Map<String, Object> transaction(UUID paymentId, Collection<UUID> apps, boolean staff) {
-		Map<String, Object> tx = jdbc.sql("SELECT * FROM payment WHERE id = :id").param("id", paymentId).query((rs, n) -> transaction(rs, staff)).optional()
+		Map<String, Object> tx = jdbc.sql(PAYMENT_WITH_PAYOUT + " WHERE id = :id").param("id", paymentId).query((rs, n) -> transaction(rs, staff)).optional()
 			.orElseThrow(ApiException::notFound);
 		if (apps != null && !apps.contains((UUID) tx.get("appId"))) {
 			throw ApiException.notFound();
@@ -305,7 +316,8 @@ public class MoneyQueries {
 		tx.put("ledger", jdbc.sql("""
 				SELECT j.kind, j.created_at, a.kind AS account, e.direction, e.amount FROM ledger_journal j
 				JOIN ledger_entry e ON e.journal_id = j.id JOIN ledger_account a ON a.id = e.account_id
-				WHERE j.payment_id = :id ORDER BY e.id""").param("id", paymentId).query((rs, n) -> {
+				WHERE j.payment_id = :id OR j.withdrawal_id = CAST(:payout AS uuid) ORDER BY e.id""").param("id", paymentId)
+			.param("payout", tx.get("withdrawalId")).query((rs, n) -> {
 			Map<String, Object> line = new LinkedHashMap<>();
 			line.put("journal", rs.getString("kind"));
 			line.put("at", PayoutAccountService.instant(rs, "created_at"));
@@ -328,6 +340,13 @@ public class MoneyQueries {
 			}
 			else {
 				events.add(event("AVAILABLE_FROM", tx.get("availableAt")));
+			}
+			@SuppressWarnings("unchecked")
+			Map<String, Object> payout = (Map<String, Object>) tx.get("payout");
+			if (payout != null) {
+				Map<String, Object> e = event("PAYOUT_" + payout.get("status"), "PAID".equals(payout.get("status")) ? payout.get("paidAt") : null);
+				e.put("reference", payout.get("reference"));
+				events.add(e);
 			}
 		}
 		else if (!"CREATED".equals(status)) {
@@ -363,11 +382,31 @@ public class MoneyQueries {
 		out.put("availableAt", PayoutAccountService.instant(rs, "available_at"));
 		out.put("releasedAt", PayoutAccountService.instant(rs, "released_at"));
 		out.put("updatedAt", PayoutAccountService.instant(rs, "updated_at"));
-		out.put("withdrawalId", null);
+		// the automatic payout of this payment's net: "Transferred to Stripe tr_..." (USD), paid to the bank (ETB), or why not yet
+		UUID payoutId = rs.getObject("payout_id", UUID.class);
+		out.put("withdrawalId", payoutId);
+		String payoutStatus = rs.getString("payout_state");
+		out.put("payoutStatus", payoutStatus != null ? payoutStatus : "NONE".equals(rs.getString("payout_status")) ? "WITHDRAWN_BY_HAND" : null);
+		if (payoutId != null) {
+			Map<String, Object> payout = new LinkedHashMap<>();
+			payout.put("id", payoutId);
+			payout.put("status", payoutStatus);
+			payout.put("provider", rs.getString("payout_provider"));
+			payout.put("amount", rs.getObject("payout_amount", Long.class));
+			payout.put("reference", rs.getString("payout_reference"));
+			payout.put("paidAt", PayoutAccountService.instant(rs, "payout_paid_at"));
+			payout.put("failureReason", rs.getString("payout_failure"));
+			payout.put("transferred", "PAID".equals(payoutStatus) && "stripe".equals(rs.getString("payout_provider")));
+			out.put("payout", payout);
+		}
+		else {
+			out.put("payout", null);
+		}
 		out.put("userAlias", rs.getString("user_alias"));
 		if (staff) {
 			out.put("userId", rs.getObject("user_id", UUID.class));
-			out.put("providerIntentId", rs.getString("provider_intent_id"));
+							out.put("providerIntentId", rs.getString("provider_intent_id"));
+				out.put("providerChargeId", rs.getString("provider_charge_id"));
 			out.put("environment", rs.getString("environment"));
 			out.put("failureMessage", rs.getString("failure_message"));
 		}
@@ -375,7 +414,7 @@ public class MoneyQueries {
 	}
 
 	public static final List<String> TX_CSV_HEADER = List.of("paymentId", "appId", "orderRef", "status", "currency", "amount", "fee", "net", "method",
-			"cardBrand", "cardLast4", "createdAt", "paidAt", "availableAt");
+			"cardBrand", "cardLast4", "createdAt", "paidAt", "availableAt", "payoutStatus", "payoutReference");
 
 	public static List<Object> csvRow(Map<String, Object> tx) {
 		List<Object> row = new ArrayList<>();
@@ -393,6 +432,10 @@ public class MoneyQueries {
 		row.add(tx.get("createdAt"));
 		row.add(tx.get("paidAt"));
 		row.add(tx.get("availableAt"));
+		row.add(tx.get("payoutStatus"));
+		@SuppressWarnings("unchecked")
+		Map<String, Object> payout = (Map<String, Object>) tx.get("payout");
+		row.add(payout == null ? null : payout.get("reference"));
 		return row;
 	}
 
@@ -563,6 +606,28 @@ public class MoneyQueries {
 		out.put("providerClearing", clearing);
 		out.put("apps", rows);
 		out.put("thisMonth", thisMonth(null));
+		// the payouts queue: what needs staff (PENDING_MANUAL to pay by hand, FAILED to look at, REQUESTED manual withdrawals)
+		Map<String, Long> payouts = new LinkedHashMap<>();
+		for (String k : List.of("autoPending", "autoPendingManual", "autoFailed", "manualRequested", "manualApproved")) {
+			payouts.put(k, 0L);
+		}
+		jdbc.sql("""
+				SELECT kind, status, count(*) AS n FROM withdrawal WHERE status IN ('PENDING', 'PENDING_MANUAL', 'FAILED', 'REQUESTED', 'APPROVED')
+				GROUP BY kind, status""").query((rs, n) -> {
+			String key = switch (rs.getString("kind") + "/" + rs.getString("status")) {
+				case "AUTO/PENDING" -> "autoPending";
+				case "AUTO/PENDING_MANUAL" -> "autoPendingManual";
+				case "AUTO/FAILED" -> "autoFailed";
+				case "MANUAL/REQUESTED" -> "manualRequested";
+				case "MANUAL/APPROVED" -> "manualApproved";
+				default -> null;
+			};
+			if (key != null) {
+				payouts.put(key, rs.getLong("n"));
+			}
+			return null;
+		}).list();
+		out.put("payouts", payouts);
 		return out;
 	}
 

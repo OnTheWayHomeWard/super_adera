@@ -465,4 +465,35 @@ class PaymentFlowTests extends MoneyTestSupport {
 		assertThat(ledger.check()).isEmpty();
 	}
 
+	@Test
+	void aConfirmedCardPaymentIsTransferredToThePartnersStripeAccountRightAway() throws Exception {
+		UUID partnerId = UUID.randomUUID();
+		when(partnerAccess.appPartner(eq(appId))).thenReturn(Optional.of(new app.adera.payment.clients.PartnerAccessClient.AppPartner(appId, partnerId,
+				"ACTIVE", "VERIFIED")));
+		String acct = stripe.createRecipientAccount(new StripeGateway.NewAccount("US", "o@example.com", "Shop", Map.of()), "flow-" + partnerId);
+		((FakeStripeGateway) stripe).setTransfersActive(acct, true);
+		jdbc.sql("""
+				INSERT INTO payout_account (id, partner_id, currency, kind, stripe_account_id, stripe_transfers_status, status, usable_from, is_default,
+				  decided_at, created_at, updated_at)
+				VALUES (:id, :p, 'USD', 'STRIPE', :s, 'active', 'APPROVED', now(), TRUE, now(), now(), now())""")
+			.param("id", UUID.randomUUID()).param("p", partnerId).param("s", acct).update();
+
+		String paymentId = newPayment(10_000, "USD");
+		String intent = checkout(paymentId);
+		card(intent, "pm_card_visa");
+		assertThat(confirm(paymentId).get("status").asString()).isEqualTo("SUCCEEDED");
+
+		var w = jdbc.sql("SELECT status, reference, amount FROM withdrawal WHERE payment_id = CAST(:p AS uuid) AND kind = 'AUTO'").param("p", paymentId)
+			.query().singleRow();
+		assertThat(w.get("status")).isEqualTo("PAID");
+		Map<String, Object> transfer = ((FakeStripeGateway) stripe).transfer((String) w.get("reference"));
+		assertThat(transfer).containsEntry("destination", acct).containsEntry("transferGroup", paymentId)
+			.containsEntry("sourceTransaction", stripe.retrievePaymentIntent(intent).chargeId());
+		assertThat((String) transfer.get("sourceTransaction")).startsWith("ch_fake_");
+		assertThat(ledger.balances(appId, "USD").get(AccountKind.APP_PAID_OUT)).isEqualTo(9_500);
+		// the mini app's callback still says net 9 500; nothing about the partner's payout leaks into it
+		assertThat(body(mvc.perform(signed(get("/v1/payments/" + paymentId), ""))).get("net").asLong()).isEqualTo(9_500);
+		assertThat(ledger.check()).isEmpty();
+	}
+
 }
