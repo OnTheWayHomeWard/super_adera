@@ -1,0 +1,725 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Whole guide on one page | Payments in the super app</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="index.html">Payments in the super app</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="Parts of this guide">
+<h4>On this page</h4>
+<ul><li><a href="#index">Payments in the super app</a></li><li><a href="#bridge">The bridge method</a></li><li><a href="#endpoints">The three Adera calls</a></li><li><a href="#card">The payment screen and card payments</a></li><li><a href="#wallets">Apple Pay and Google Pay</a></li><li><a href="#testing">Testing</a></li><li><a href="#errors">Errors</a></li><li><a href="#checklist">Checklist</a></li></ul>
+<h4>Separate pages</h4>
+<ul><li><a href="index.html">Overview and contents</a></li></ul>
+</nav>
+<main>
+<h1>Payments in the super app: the whole guide</h1>
+<p class="lead">Every part of this guide on one page, in reading order. Each part also has its own page to share.</p>
+<section id="index" class="onepage-part">
+
+<h2>Payments in the super app</h2>
+<p class="lead">The specification of card payments for the Flutter super app team: the bridge method a mini app calls, the three Adera calls, our own payment screen with Stripe's card fields, Apple Pay and Google Pay, testing and errors.</p>
+
+<div class="callout"><span class="label">Audience</span><p><strong>Super app developers</strong> (the Adera mobile client team). Mini app developers have their own guide ("Payments for mini apps"). This folder links nowhere outside itself, and each page can be shared on its own.</p></div>
+
+<h3 id="index--overview">Overview</h3>
+<p>A mini app sells something (a ride, a ticket, an order). It never sees card numbers and never talks to Stripe. Its backend asks Adera to charge the user; the super app shows <strong>Adera's own payment screen</strong>; the card goes from the phone straight to Stripe; Adera reads the result from Stripe and tells the mini app's backend with a signed callback.</p>
+<pre class="nocopy"><code> mini app backend ──(1) POST /v1/payments (signed)──────────────▶ Adera ── paymentId
+        │                                                           │
+        └──(2) paymentId to its own page                            │
+ mini app page ──(3) adera.requestPayment(paymentId)──▶ super app   │
+                                                     │              │
+                 (4) GET  /api/v1/payments/{id} ─────┼─────────────▶│  what to show
+                 (5) POST /api/v1/payments/{id}/checkout ──────────▶│──▶ Stripe PaymentIntent
+                                                     │◀─ clientSecret, publishableKey
+                 (6) payment screen: card fields ────┼──────────────────▶ Stripe (card, 3-D Secure)
+                 (7) POST /api/v1/payments/{id}/confirm ───────────▶│──▶ Stripe: re-read the intent
+                 (8) Promise resolves {status} ◀─────┘              │
+ mini app backend ◀──(9) signed payment.succeeded / payment.failed ─┘
+                  ──(10) GET /v1/payments/{id} (optional check)</code></pre>
+<div class="callout why"><span class="label">Why it is built this way</span><p>Card numbers never touch Adera's or the mini app's servers (Stripe's fields send them to Stripe), so neither needs the heavy card-data certification. The screen is Adera's, so a mini app cannot fake it or change the amount. And the money result never comes from the phone: Adera re-reads Stripe on confirm, by webhook and by a reconcile job, so a tampered or crashed phone cannot mark a payment paid.</p></div>
+
+<h3 id="index--status">What exists</h3>
+<div class="table-wrap"><table><thead><tr><th>Part</th><th>State</th></tr></thead><tbody>
+<tr><td>Mini app API <code>POST /v1/payments</code>, <code>GET /v1/payments/{id}</code>, signed callbacks</td><td><span class="badge built">built, on staging</span></td></tr>
+<tr><td>Super app API: details, checkout (Stripe PaymentIntent), confirm</td><td><span class="badge built">built, on staging</span></td></tr>
+<tr><td>Stripe TEST mode, ledger, fees, partner balances and withdrawals</td><td><span class="badge built">built, on staging</span></td></tr>
+<tr><td>Bridge Lab tests PY01 to PY06 and the <code>requestPayment</code> bridge checks</td><td><span class="badge built">built</span></td></tr>
+<tr><td><code>adera.requestPayment</code>, the payment screen, Apple Pay and Google Pay in the app (this specification)</td><td><span class="badge notyet">to build in the app</span></td></tr>
+</tbody></table></div>
+
+<h3 id="index--conventions">Conventions</h3>
+<ul>
+<li><strong>Base URL.</strong> <code>$GATEWAY</code> is Adera's gateway. On the staging server it is <code>http://157.245.133.250:9080</code>.</li>
+<li><strong>Auth.</strong> The user's session: <code>Authorization: Bearer $TOKEN</code>. Gateway limit on <code>/api/v1/payments/*</code>: 120 calls a minute per client address.</li>
+<li><strong>Amounts</strong> are whole numbers in <strong>minor units</strong>: cents for USD, santim for ETB. <code>2500</code> USD is 25.00 USD. Adera knows USD and ETB; card payments are set up and tested in USD (a provider for collecting ETB is not chosen yet).</li>
+<li><strong>Errors</strong> have the shape <code>{"error": "code", ...}</code>.</li>
+<li><strong>Real examples</strong> are marked "Real request and answer captured on the staging server on 2026-12-15" (user Demo Abebe, mini app Bridge Lab, Stripe TEST mode). Tokens and the Stripe client secret are shortened; signed logo links keep their path only.</li>
+</ul>
+
+<h3 id="index--glossary">Glossary</h3>
+<div class="table-wrap"><table><thead><tr><th>Term</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>Payment</td><td>Adera's record of one charge a mini app asked for. Id: <code>paymentId</code> (a UUID). Expires 30 minutes after it was created if nobody pays.</td></tr>
+<tr><td>Stripe</td><td>The card processor. Adera has a Stripe account; the phone talks to Stripe with the Stripe SDK.</td></tr>
+<tr><td>PaymentIntent</td><td>Stripe's object for one charge. Adera creates it at checkout. Its <code>clientSecret</code> lets the phone pay that one intent and nothing else.</td></tr>
+<tr><td>Publishable key</td><td>Stripe's public key (<code>pk_test_...</code> or <code>pk_live_...</code>). Safe to ship in an app; it identifies Adera's Stripe account.</td></tr>
+<tr><td>3-D Secure</td><td>An extra check by the card's bank (a code or an app confirmation). The Stripe SDK shows it.</td></tr>
+<tr><td>flutter_stripe</td><td>The Flutter package for the Stripe SDK (card fields, confirming payments, Apple Pay, Google Pay).</td></tr>
+<tr><td>Callback</td><td>A signed HTTP call from Adera to the mini app's backend: <code>payment.succeeded</code> or <code>payment.failed</code>.</td></tr>
+<tr><td>Bridge</td><td>The <code>window.adera</code> object the super app adds to a mini app's page.</td></tr>
+</tbody></table></div>
+
+<h3 id="index--contents">Contents</h3>
+<div class="table-wrap"><table><thead><tr><th>Page</th><th>What it covers</th></tr></thead><tbody>
+<tr><td><a href="#bridge">The bridge method</a></td><td><code>adera.requestPayment(paymentId)</code>: the wire format, what to resolve when, errors.</td></tr>
+<tr><td><a href="#endpoints">The three Adera calls</a></td><td>Details, checkout, confirm, with real captures and what to do with each answer.</td></tr>
+<tr><td><a href="#card">The payment screen and card payments</a></td><td>Our screen, flutter_stripe setup, <code>CardField</code>, <code>confirmPayment</code>, 3-D Secure, declines and retries.</td></tr>
+<tr><td><a href="#wallets">Apple Pay and Google Pay</a></td><td>Step by step: accounts, certificates, manifest, code.</td></tr>
+<tr><td><a href="#testing">Testing</a></td><td>Stripe test cards and Bridge Lab's tests PY01 to PY06.</td></tr>
+<tr><td><a href="#errors">Errors</a></td><td>Every error of the three calls and of the Stripe SDK, and what to show.</td></tr>
+<tr><td><a href="#checklist">Checklist</a></td><td>Every requirement mapped to a Bridge Lab test.</td></tr>
+</tbody></table></div>
+
+<p class="footer">Adera guides &middot; payments in the super app &middot; written 2026-12-15 against payment-service and Bridge Lab; examples marked as captured come from the staging server on 2026-12-15</p>
+
+</section>
+<hr>
+<section id="bridge" class="onepage-part">
+
+<h2>The bridge method</h2>
+<p class="lead"><code>adera.requestPayment(paymentId)</code>: how a mini app's page asks the super app to open a payment, and what the super app answers when the payment screen closes.</p>
+
+<h3 id="bridge--overview">Overview</h3>
+<p>The mini app's backend has already created the payment (it got a <code>paymentId</code> from Adera) and passed the id to its page. The page calls the bridge; the super app opens its own payment screen; the Promise resolves when the screen closes. It is the fifth bridge method, next to <code>requestPermission</code>, <code>getPermission</code>, <code>openPermissionSettings</code> and <code>getLocation</code>, and follows the same message format, origin rule and error codes (see the bridge specification in the "Permissions, consent and the bridge" guide).</p>
+
+<h3 id="bridge--request-payment"><code>adera.requestPayment(paymentId)</code></h3>
+<pre><code>// in the mini app's page
+const result = await window.adera.requestPayment("93b15262-d9c3-4af9-95cc-4bb6bd6ccd01");
+// result: {status: "succeeded" | "failed" | "cancelled" | "pending", paymentId: "93b15262-..."}</code></pre>
+<div class="table-wrap"><table><thead><tr><th>Part</th><th>Value</th></tr></thead><tbody>
+<tr><td>Parameter</td><td><code>paymentId</code>: string, the UUID from <code>POST /v1/payments</code>.</td></tr>
+<tr><td>Resolves with</td><td><code>{"status", "paymentId"}</code> when the payment screen closes. <code>paymentId</code> is the id that was opened.</td></tr>
+<tr><td>Rejects with</td><td>An error object <code>{code, message}</code> with one of the existing bridge codes (below).</td></tr>
+<tr><td>Dialog</td><td>Shows Adera's payment screen. One payment screen at a time.</td></tr>
+</tbody></table></div>
+
+<h3 id="bridge--wire">On the wire</h3>
+<pre><code>// mini app -&gt; super app
+{"adera": 1, "id": "m_42", "method": "requestPayment", "params": {"paymentId": "93b15262-d9c3-4af9-95cc-4bb6bd6ccd01"}}
+
+// super app -&gt; mini app, when the payment screen closes
+{"adera": 1, "id": "m_42", "ok": true, "result": {"status": "succeeded", "paymentId": "93b15262-d9c3-4af9-95cc-4bb6bd6ccd01"}}
+
+// super app -&gt; mini app, refused
+{"adera": 1, "id": "m_42", "ok": false, "error": {"code": "busy", "message": "A payment screen is already open."}}</code></pre>
+<p>Transport as for every bridge method: the page posts the JSON string to the <code>AderaBridge</code> JavaScript channel and the super app answers through <code>window.adera._receive(json)</code>; <code>window.adera.requestPayment</code> wraps this in a Promise.</p>
+
+<h3 id="bridge--resolve">What to resolve, and when</h3>
+<p>Resolve only when the payment screen closes, from the answer of Adera's <code>POST .../confirm</code> (never from what the Stripe SDK said alone):</p>
+<div class="table-wrap"><table><thead><tr><th><code>status</code></th><th>When</th><th>Payment status at Adera</th></tr></thead><tbody>
+<tr><td><code>"succeeded"</code></td><td>confirm answered <code>SUCCEEDED</code>.</td><td><code>SUCCEEDED</code></td></tr>
+<tr><td><code>"failed"</code></td><td>A card was declined (or 3-D Secure failed) and the user closed the screen; confirm answered <code>FAILED</code> or <code>EXPIRED</code>.</td><td><code>FAILED</code> / <code>EXPIRED</code></td></tr>
+<tr><td><code>"cancelled"</code></td><td>The user closed the screen without paying (no card tried, or only left the 3-D Secure screen); confirm answered <code>CREATED</code>.</td><td><code>CREATED</code> (still payable until it expires)</td></tr>
+<tr><td><code>"pending"</code></td><td>confirm answered <code>PROCESSING</code> or <code>REQUIRES_ACTION</code>, or confirm could not be reached (<code>502</code>, <code>503</code>, no network).</td><td>not final yet</td></tr>
+</tbody></table></div>
+<p>If the payment is already final when it is opened (another device paid it, or it expired), do not show the card fields: show the outcome briefly and resolve <code>"succeeded"</code> (<code>SUCCEEDED</code>) or <code>"failed"</code> (<code>FAILED</code>, <code>EXPIRED</code>) at once.</p>
+<div class="callout warn"><span class="label">The result is a hint</span><p>The page's result is for the page's own screen ("Thanks!" or "Try again"). The mini app's backend must trust only the signed callback or <code>GET /v1/payments/{id}</code>, never the page: a page can be faked. Say so to partners; their guide says it too.</p></div>
+
+<h3 id="bridge--errors">Errors</h3>
+<div class="table-wrap"><table><thead><tr><th><code>error.code</code></th><th>When</th><th>Caused by</th></tr></thead><tbody>
+<tr><td><code>invalid_params</code></td><td><code>paymentId</code> missing or not a UUID; or Adera answers <code>404</code> (no such payment, or it belongs to another user).</td><td>(the bridge) / <code>GET .../payments/{id}</code> 404</td></tr>
+<tr><td><code>busy</code></td><td>A payment screen (or a permission dialog) is already open.</td><td>(the bridge)</td></tr>
+<tr><td><code>app_not_live</code></td><td>The mini app was paused or killed while open.</td><td>the app's status</td></tr>
+<tr><td><code>session_expired</code></td><td>The user's session is no longer valid.</td><td><code>401</code></td></tr>
+<tr><td><code>account_not_active</code></td><td>The account is suspended or deleted.</td><td><code>403</code> account errors</td></tr>
+<tr><td><code>service_unavailable</code></td><td>Payments are switched off (<code>503 payments_disabled</code>, <code>403 provider_disabled</code>, or <code>methods</code> is empty for an open payment), or Adera cannot be reached before the screen opens.</td><td><code>503</code> / <code>403</code></td></tr>
+<tr><td><code>too_many_requests</code></td><td>More than the bridge's call limit, or the gateway's <code>429</code>.</td><td>(the bridge) / <code>429</code></td></tr>
+<tr><td><code>internal_error</code></td><td>Anything unexpected. No details about the card or the user.</td><td>-</td></tr>
+</tbody></table></div>
+<p>A user who closes the screen is not an error: it resolves <code>{"status": "cancelled"}</code>. Errors happen only before the screen opens; once it is open the call always resolves.</p>
+
+<h3 id="bridge--steps">What the super app does, step by step</h3>
+<ol>
+<li id="bridge--step-check">Check the message (format, origin, <code>paymentId</code> is a UUID); no other payment screen open.</li>
+<li id="bridge--step-open"><code>GET /api/v1/payments/{paymentId}</code> (see <a href="#endpoints--step-details">the details call</a>). Final already: resolve at once. <code>404</code>: reject <code>invalid_params</code>.</li>
+<li id="bridge--step-show">Show the payment screen (<a href="#card--flow">the payment screen</a>) with the app, the description and the amount.</li>
+<li id="bridge--step-checkout">When the user chooses to pay: <code>POST .../checkout {"method": "card"}</code> (<a href="#endpoints--step-checkout">checkout</a>).</li>
+<li id="bridge--step-pay">Pay with the Stripe SDK (card fields, or Apple Pay / Google Pay); a decline lets the user try another card.</li>
+<li id="bridge--step-confirm">When the screen closes, for any reason: <code>POST .../confirm</code> (<a href="#endpoints--step-confirm">confirm</a>).</li>
+<li id="bridge--step-resolve">Resolve with the status from the table above.</li>
+</ol>
+
+<p class="footer">Adera guides &middot; payments in the super app &middot; written 2026-12-15 against payment-service and Bridge Lab; examples marked as captured come from the staging server on 2026-12-15</p>
+
+</section>
+<hr>
+<section id="endpoints" class="onepage-part">
+
+<h2>The three Adera calls</h2>
+<p class="lead">Details, checkout and confirm: the real requests and answers from the staging server, and what the super app does with each.</p>
+
+<h3 id="endpoints--overview">Overview</h3>
+<p>All three are served by payment-service through the gateway (route <code>user-payments</code>, 120 calls a minute per client address) with the user's session. A payment exists only for the user the mini app named: for anyone else every call answers <code>404</code>, as if it did not exist. The examples below follow one real payment of 25.00 USD from Bridge Lab, paid with Stripe's test card 4242 4242 4242 4242, plus one declined payment.</p>
+
+<h3 id="endpoints--step-details">Step 1. Details: what to show</h3>
+<details class="endpoint" id="endpoints--ep-details" open><summary><span class="method m-get">GET</span><span class="path">/api/v1/payments/{paymentId}</span><span class="sum">The payment, as the user sees it</span></summary><div class="body">
+<dl class="meta"><dt>Auth</dt><dd><code>Authorization: Bearer $TOKEN</code></dd><dt>When</dt><dd>Right after <code>adera.requestPayment</code>, before showing the screen; again after confirm if you need the final view</dd></dl>
+<p><em>Real request and answer captured on the staging server on 2026-12-15.</em></p>
+<h5>Request</h5><pre><code>GET $GATEWAY/api/v1/payments/93b15262-d9c3-4af9-95cc-4bb6bd6ccd01
+Authorization: Bearer &lt;user session token&gt;</code></pre>
+<h5>Answer</h5><pre class="out"><code>HTTP 200 OK
+
+{
+  "paymentId": "93b15262-d9c3-4af9-95cc-4bb6bd6ccd01",
+  "app": {
+    "id": "b120d1a9-8eca-42a8-9386-49d6a8eed58a",
+    "name": "Bridge Lab",
+    "names": {"am": "ብሪጅ ላብ", "en": "Bridge Lab"},
+    "logoUrl": "http://157.245.133.250:9000/adera-media/apps/b120d1a9-8eca-42a8-9386-49d6a8eed58a/logo/9859c7bf-ae63-42c5-b2de-c0bdfa81fa47.png?…(signed link, valid 1 hour)"
+  },
+  "orderRef": "lab-mxopawv9-104f",
+  "description": {"am": "የብሪጅ ላብ ሙከራ ክፍያ", "en": "Bridge Lab test payment"},
+  "amount": 2500,
+  "currency": "USD",
+  "status": "CREATED",
+  "expiresAt": "2026-12-15T13:21:55.192682Z",
+  "failureCode": null,
+  "cardBrand": null,
+  "cardLast4": null,
+  "methods": [{"key": "card", "label": "Card"}]
+}</code></pre>
+<h5>Fields</h5>
+<div class="table-wrap"><table><thead><tr><th>Field</th><th>Use</th></tr></thead><tbody>
+<tr><td><code>app.name</code>, <code>app.names</code>, <code>app.logoUrl</code></td><td>Who is asking for money. <code>names</code> is per language (show the user's, else <code>en</code>); <code>name</code> is the display name. The logo link is signed and expires after an hour: load it now, do not store it.</td></tr>
+<tr><td><code>description</code></td><td>What the user pays for, per language (<code>en</code> always there). May be <code>null</code>: then show <code>orderRef</code> as "Order lab-mxopawv9-104f".</td></tr>
+<tr><td><code>amount</code>, <code>currency</code></td><td>Minor units: <code>2500</code> <code>USD</code> = 25.00 USD. Show it big; it is exactly what the card is charged.</td></tr>
+<tr><td><code>status</code></td><td><code>CREATED</code> or <code>REQUIRES_ACTION</code>: payable. <code>PROCESSING</code>: wait. <code>SUCCEEDED</code>, <code>FAILED</code>, <code>EXPIRED</code>: final, do not show card fields.</td></tr>
+<tr><td><code>expiresAt</code></td><td>30 minutes after the mini app created it. After that checkout answers <code>409 payment_expired</code>.</td></tr>
+<tr><td><code>methods</code></td><td>How the user may pay: today <code>[{"key": "card", "label": "Card"}]</code>. Empty while card payments are switched off, or when the payment is not payable any more.</td></tr>
+<tr><td><code>failureCode</code>, <code>cardBrand</code>, <code>cardLast4</code></td><td>Filled after a try: for example <code>visa</code> <code>4242</code>.</td></tr>
+</tbody></table></div>
+</div></details>
+
+<h3 id="endpoints--step-checkout">Step 2. Checkout: start a card payment</h3>
+<details class="endpoint" id="endpoints--ep-checkout" open><summary><span class="method m-post">POST</span><span class="path">/api/v1/payments/{paymentId}/checkout</span><span class="sum">Create the Stripe PaymentIntent</span></summary><div class="body">
+<dl class="meta"><dt>Auth</dt><dd><code>Authorization: Bearer $TOKEN</code></dd><dt>Body</dt><dd><code>{"method": "card"}</code> (the only method; Apple Pay and Google Pay are card payments too)</dd><dt>When</dt><dd>When the screen opens (so the card fields are ready), or when the user taps Pay; calling it again answers the same intent</dd></dl>
+<p><em>Real request and answer captured on the staging server on 2026-12-15.</em></p>
+<h5>Request</h5><pre><code>POST $GATEWAY/api/v1/payments/93b15262-d9c3-4af9-95cc-4bb6bd6ccd01/checkout
+Authorization: Bearer &lt;user session token&gt;
+Content-Type: application/json
+
+{"method": "card"}</code></pre>
+<h5>Answer</h5><pre class="out"><code>HTTP 200 OK
+
+{
+  "provider": "stripe",
+  "publishableKey": "",
+  "clientSecret": "pi_3UmvCxJpUjd6Xwq…(shortened)",
+  "paymentIntentId": "pi_3UmvCxJpUjd6XwqE0FiKbDOV",
+  "amount": 2500,
+  "currency": "USD"
+}</code></pre>
+<h5>Fields</h5>
+<div class="table-wrap"><table><thead><tr><th>Field</th><th>Use</th></tr></thead><tbody>
+<tr><td><code>provider</code></td><td>Always <code>stripe</code> today.</td></tr>
+<tr><td><code>publishableKey</code></td><td>Set <code>Stripe.publishableKey</code> to it before confirming. <strong>On staging it is <code>""</code> today</strong> (the test key has not been configured on the server yet); until it is, use the app build's own Stripe test key. Staging will return the key once configured; then always use the answer's key, so Adera can switch accounts without an app release.</td></tr>
+<tr><td><code>clientSecret</code></td><td>For <code>confirmPayment</code> / <code>confirmPlatformPayPaymentIntent</code>. It pays this one intent only. Keep it in memory, never log it.</td></tr>
+<tr><td><code>paymentIntentId</code></td><td>Stripe's id (<code>pi_...</code>), for support only.</td></tr>
+<tr><td><code>amount</code>, <code>currency</code></td><td>The same as the details; use them for Apple Pay / Google Pay sheets.</td></tr>
+</tbody></table></div>
+<h5>Errors</h5>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th><code>error</code></th><th>When</th><th>Do</th></tr></thead><tbody>
+<tr><td>409</td><td><code>payment_not_open</code> (with <code>status</code>)</td><td>Already paid, failed or expired.</td><td>Show the outcome; resolve <code>succeeded</code> or <code>failed</code>.</td></tr>
+<tr><td>409</td><td><code>payment_expired</code></td><td>Past <code>expiresAt</code>.</td><td>"This payment has expired. Please start again in the app." Resolve <code>failed</code>.</td></tr>
+<tr><td>403</td><td><code>provider_disabled</code></td><td>Card payments are switched off by staff.</td><td>"Payments are not available right now." Close, resolve <code>cancelled</code>.</td></tr>
+<tr><td>503</td><td><code>payments_disabled</code></td><td>All payments stopped (kill switch).</td><td>As above.</td></tr>
+<tr><td>503</td><td><code>provider_unavailable</code></td><td>Stripe did not answer.</td><td>"Try again" button; retry checkout.</td></tr>
+<tr><td>422</td><td><code>provider_refused</code> (with <code>providerCode</code>)</td><td>Stripe refused to create the intent.</td><td>"This payment cannot be made." Close, resolve <code>failed</code>.</td></tr>
+<tr><td>400</td><td><code>validation_failed</code></td><td>A method other than <code>card</code>.</td><td>A bug in the app.</td></tr>
+<tr><td>404</td><td><code>not_found</code></td><td>Not this user's payment.</td><td>Close; reject the bridge call with <code>invalid_params</code> if the screen was not shown yet.</td></tr>
+</tbody></table></div>
+</div></details>
+
+<h3 id="endpoints--step-pay">Step 3. Pay with the Stripe SDK</h3>
+<p>The card goes from the phone to Stripe, never to Adera. See <a href="#card--flow">the payment screen</a> for cards and <a href="#wallets">Apple Pay and Google Pay</a>. Do <strong>not</strong> call confirm after a decline while the user may still try another card: confirm treats the screen as closed and a decline as final.</p>
+
+<h3 id="endpoints--step-confirm">Step 4. Confirm: the screen closed</h3>
+<details class="endpoint" id="endpoints--ep-confirm" open><summary><span class="method m-post">POST</span><span class="path">/api/v1/payments/{paymentId}/confirm</span><span class="sum">Adera re-reads Stripe and records the result</span></summary><div class="body">
+<dl class="meta"><dt>Auth</dt><dd><code>Authorization: Bearer $TOKEN</code></dd><dt>Body</dt><dd>none, or <code>{}</code></dd><dt>When</dt><dd>Every time the payment screen closes: after a success, after a final decline, after a cancel. Safe to call more than once.</dd></dl>
+<h5 id="endpoints--ex-confirm-ok">A successful payment</h5>
+<p><em>Real request and answer captured on the staging server on 2026-12-15.</em></p>
+<h5>Request</h5><pre><code>POST $GATEWAY/api/v1/payments/93b15262-d9c3-4af9-95cc-4bb6bd6ccd01/confirm
+Authorization: Bearer &lt;user session token&gt;
+Content-Type: application/json
+
+{}</code></pre>
+<h5>Answer</h5><pre class="out"><code>HTTP 200 OK
+
+{
+  "paymentId": "93b15262-d9c3-4af9-95cc-4bb6bd6ccd01",
+  "status": "SUCCEEDED",
+  "failureCode": null,
+  "failureMessage": null,
+  "cardBrand": "visa",
+  "cardLast4": "4242"
+}</code></pre>
+<h5 id="endpoints--ex-confirm-declined">A declined card (test card 4000 0000 0000 0002)</h5>
+<p><em>Real request and answer captured on the staging server on 2026-12-15.</em></p>
+<h5>Request</h5><pre><code>POST $GATEWAY/api/v1/payments/5e02e61f-3d1f-4d4d-bbb9-b30f61dde604/confirm
+Authorization: Bearer &lt;user session token&gt;
+Content-Type: application/json
+
+{}</code></pre>
+<h5>Answer</h5><pre class="out"><code>HTTP 200 OK
+
+{
+  "paymentId": "5e02e61f-3d1f-4d4d-bbb9-b30f61dde604",
+  "status": "FAILED",
+  "failureCode": "generic_decline",
+  "failureMessage": "Your card was declined.",
+  "cardBrand": "visa",
+  "cardLast4": "0002"
+}</code></pre>
+<h5>What to do with the answer</h5>
+<div class="table-wrap"><table><thead><tr><th><code>status</code></th><th>Show</th><th>Resolve the bridge call with</th></tr></thead><tbody>
+<tr><td><code>SUCCEEDED</code></td><td>"Paid 25.00 USD with Visa •••• 4242", then close.</td><td><code>succeeded</code></td></tr>
+<tr><td><code>FAILED</code></td><td>The decline in plain words (from the SDK's message, see <a href="#errors--stripe">errors</a>). The payment is over; the mini app must create a new one to try again.</td><td><code>failed</code></td></tr>
+<tr><td><code>EXPIRED</code></td><td>"This payment has expired."</td><td><code>failed</code></td></tr>
+<tr><td><code>PROCESSING</code>, <code>REQUIRES_ACTION</code></td><td>"Your bank is still confirming the payment. The app will tell you when it is done."</td><td><code>pending</code></td></tr>
+<tr><td><code>CREATED</code></td><td>Nothing (the user closed without paying).</td><td><code>cancelled</code></td></tr>
+</tbody></table></div>
+<p>Errors: <code>503 provider_unavailable</code> or <code>502 provider_error</code> (Stripe could not be read): resolve <code>pending</code>; Adera's webhook and reconcile job finish the payment and the mini app gets the callback. <code>404 not_found</code>: not this user's payment.</p>
+<p><code>failureMessage</code> is Stripe's English text, for logs; show your own localised words.</p>
+</div></details>
+
+<h3 id="endpoints--step-after">Step 5. The payment afterwards</h3>
+<p>A details call after the success shows the final state: <code>SUCCEEDED</code>, the card, and <code>methods</code> empty (nothing more to pay).</p>
+<p><em>Real request and answer captured on the staging server on 2026-12-15.</em></p>
+<h5>Answer</h5><pre class="out"><code>HTTP 200 OK
+
+{
+  "paymentId": "93b15262-d9c3-4af9-95cc-4bb6bd6ccd01",
+  "app": {
+    "id": "b120d1a9-8eca-42a8-9386-49d6a8eed58a",
+    "name": "Bridge Lab",
+    "names": {"am": "ብሪጅ ላብ", "en": "Bridge Lab"},
+    "logoUrl": "http://157.245.133.250:9000/adera-media/apps/b120d1a9-8eca-42a8-9386-49d6a8eed58a/logo/9859c7bf-ae63-42c5-b2de-c0bdfa81fa47.png?…(signed link, valid 1 hour)"
+  },
+  "orderRef": "lab-mxopawv9-104f",
+  "description": {"am": "የብሪጅ ላብ ሙከራ ክፍያ", "en": "Bridge Lab test payment"},
+  "amount": 2500,
+  "currency": "USD",
+  "status": "SUCCEEDED",
+  "expiresAt": "2026-12-15T13:21:55.192682Z",
+  "failureCode": null,
+  "cardBrand": "visa",
+  "cardLast4": "4242",
+  "methods": []
+}</code></pre>
+<p>Meanwhile Adera has sent the mini app's backend a signed <code>payment.succeeded</code> with the fee and the net amount (see the partner guide). The super app does nothing with that.</p>
+
+<p class="footer">Adera guides &middot; payments in the super app &middot; written 2026-12-15 against payment-service and Bridge Lab; examples marked as captured come from the staging server on 2026-12-15</p>
+
+</section>
+<hr>
+<section id="card" class="onepage-part">
+
+<h2>The payment screen and card payments</h2>
+<p class="lead">Adera's own payment screen, with Stripe's card fields from the <code>flutter_stripe</code> package: setup, the screen, confirming with 3-D Secure, declines and retries.</p>
+
+<h3 id="card--overview">Overview</h3>
+<p>The screen is ours: our layout, colours and words. Only the card number, expiry and CVC boxes are Stripe's (a native view from the Stripe SDK), so the card data goes from those boxes to Stripe and never passes through our code or our servers. API names below were checked against the package documentation on 2026-12-15 (flutter_stripe 16.0.0); links at the end.</p>
+<div class="callout warn"><span class="label">CardField and PaymentSheet</span><p>The flutter_stripe README now says: "Stripe is sunsetting CardField and CardForm in favor of PaymentSheet. We recommend using PaymentSheet for all new integrations." This specification uses <code>CardField</code> because the design is our own screen and Bridge Lab expects it. If the team moves to Stripe's PaymentSheet instead, nothing changes on Adera's side: PaymentSheet takes the same <code>clientSecret</code> from checkout, and the screen still ends with our confirm call. Decide this before building.</p></div>
+
+<h3 id="card--setup">Setup</h3>
+<ol>
+<li id="card--setup-package">Add the package: <code>dart pub add flutter_stripe</code> (pubspec: <code>flutter_stripe: ^16.0.0</code>).</li>
+<li id="card--setup-android"><strong>Android</strong> (from the package's requirements):
+<ul>
+<li>Android 5.0 (API level 21) or later, Kotlin 1.8.0 or later, Android Gradle plugin 8 or later.</li>
+<li><code>MainActivity</code> must extend <code>FlutterFragmentActivity</code> instead of <code>FlutterActivity</code>.</li>
+<li>The activity theme must descend from <code>Theme.AppCompat</code> (or <code>Theme.MaterialComponents</code>, which does), in both <code>values/styles.xml</code> and <code>values-night/styles.xml</code>. The package's example uses <code>Theme.AppCompat.Light.NoActionBar</code> / <code>Theme.AppCompat.DayNight.NoActionBar</code> for the launch theme and <code>Theme.MaterialComponents</code> for the normal theme.</li>
+<li>Release builds with code shrinking: add the package's rules to <code>proguard-rules.pro</code> (<code>-keep class com.stripe.** { *; }</code> and the <code>-dontwarn</code> lines from its README).</li>
+<li>Rebuild after these changes: hot reload does not apply them.</li>
+</ul></li>
+<li id="card--setup-ios"><strong>iOS</strong>: the package README says it is compatible with apps targeting iOS 15 or above (set the deployment target to 15.0), and uses Swift Package Manager. (Another page of its docs still says iOS 13; follow the README.)</li>
+<li id="card--setup-key"><strong>Key</strong>: before any confirm, set <code>Stripe.publishableKey</code> from checkout's <code>publishableKey</code> (see <a href="#endpoints--step-checkout">checkout</a>; empty on staging today, then use the build's test key). Only the publishable key is required.</li>
+</ol>
+
+<h3 id="card--flow">The payment screen, step by step</h3>
+<p>A full-height sheet over the mini app. Top to bottom:</p>
+<div class="table-wrap"><table><thead><tr><th>Part</th><th>From</th><th>Example</th></tr></thead><tbody>
+<tr><td>App logo and name</td><td>details <code>app.logoUrl</code>, <code>app.names</code></td><td>Bridge Lab</td></tr>
+<tr><td>What for</td><td>details <code>description</code> (user's language), else "Order " + <code>orderRef</code></td><td>Bridge Lab test payment</td></tr>
+<tr><td>Amount, big</td><td>details <code>amount</code>, <code>currency</code></td><td>25.00 USD</td></tr>
+<tr><td>Fee note, small</td><td>fixed text</td><td>"You pay exactly this amount. No fee is added."</td></tr>
+<tr><td>Apple Pay / Google Pay button</td><td>only when supported (<a href="#wallets">wallets</a>)</td><td></td></tr>
+<tr><td>Card fields</td><td>Stripe's <code>CardField</code></td><td>number, MM/YY, CVC</td></tr>
+<tr><td>Pay button</td><td>enabled when the card is complete</td><td>"Pay 25.00 USD"</td></tr>
+<tr><td>Error line</td><td>after a decline</td><td>"Your card was declined. Try another card."</td></tr>
+<tr><td>Close (×)</td><td>always</td><td></td></tr>
+</tbody></table></div>
+<p>The fee note is true: Adera's fee is taken from the mini app's share, never added to the user's amount.</p>
+<ol>
+<li id="card--flow-details">Details: <code>GET /api/v1/payments/{id}</code>. Not payable: show the outcome and resolve (see <a href="#bridge--resolve">what to resolve</a>).</li>
+<li id="card--flow-checkout">Checkout: <code>POST .../checkout {"method": "card"}</code> as the screen opens; set <code>Stripe.publishableKey</code>; keep <code>clientSecret</code>.</li>
+<li id="card--flow-card">The user types the card into <code>CardField</code>. Enable Pay when <code>onCardChanged</code> reports <code>complete</code>.</li>
+<li id="card--flow-confirm">Pay: <code>Stripe.instance.confirmPayment(...)</code>. The SDK shows 3-D Secure itself when the bank asks.</li>
+<li id="card--flow-result">Success (the returned intent's <code>status</code> is <code>PaymentIntentsStatus.Succeeded</code> or <code>Processing</code>): call our confirm, show the result, close.</li>
+<li id="card--flow-decline">Decline (<code>StripeException</code> with <code>FailureCode.Failed</code>): show the message under the fields, clear the card, let the user try another card on the <strong>same</strong> <code>clientSecret</code>. Do not call our confirm yet.</li>
+<li id="card--flow-close">Close (×, back button, or after a success): call our confirm, then resolve the bridge call from its answer.</li>
+</ol>
+
+<h3 id="card--code">Code</h3>
+<pre><code>import 'package:flutter/material.dart';
+import 'package:flutter_stripe/flutter_stripe.dart';
+
+class PaymentScreen extends StatefulWidget {
+  const PaymentScreen({super.key, required this.paymentId, required this.api});
+  final String paymentId;
+  final AderaApi api;                       // our client for /api/v1/payments
+  @override
+  State&lt;PaymentScreen&gt; createState() =&gt; _PaymentScreenState();
+}
+
+class _PaymentScreenState extends State&lt;PaymentScreen&gt; {
+  PaymentDetails? details;                  // GET /api/v1/payments/{id}
+  String? clientSecret;                     // from checkout
+  CardFieldInputDetails? card;
+  String? error;
+  bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  Future&lt;void&gt; _start() async {
+    details = await widget.api.details(widget.paymentId);
+    if (!details!.isPayable) return _close();           // already final: confirm and resolve
+    final c = await widget.api.checkout(widget.paymentId); // {"method": "card"}
+    Stripe.publishableKey = c.publishableKey.isNotEmpty ? c.publishableKey : AppConfig.stripeTestKey;
+    setState(() =&gt; clientSecret = c.clientSecret);
+  }
+
+  Future&lt;void&gt; _pay() async {
+    setState(() { busy = true; error = null; });
+    try {
+      final intent = await Stripe.instance.confirmPayment(
+        paymentIntentClientSecret: clientSecret!,
+        data: const PaymentMethodParams.card(paymentMethodData: PaymentMethodData()),
+      );
+      if (intent.status == PaymentIntentsStatus.Succeeded || intent.status == PaymentIntentsStatus.Processing) {
+        return _close();                                   // our confirm decides the final status
+      }
+    } on StripeException catch (e) {
+      if (e.error.code == FailureCode.Canceled) {
+        // the user left the 3-D Secure screen: stay, they may try again
+      } else {
+        // FailureCode.Failed: declined, wrong CVC, 3-D Secure failed... let them try another card
+        setState(() =&gt; error = e.error.localizedMessage ?? 'Your card was declined. Try another card.');
+      }
+    } finally {
+      if (mounted) setState(() =&gt; busy = false);
+    }
+  }
+
+  Future&lt;void&gt; _close() async {
+    final r = await widget.api.confirm(widget.paymentId);  // POST .../confirm, also after a cancel
+    if (!mounted) return;
+    Navigator.of(context).pop(r);                          // the bridge maps r.status to succeeded/failed/cancelled/pending
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = details;
+    return Scaffold(
+      appBar: AppBar(leading: CloseButton(onPressed: busy ? null : _close)),
+      body: d == null ? const Center(child: CircularProgressIndicator()) : ListView(padding: const EdgeInsets.all(20), children: [
+        AppHeader(name: d.appName, logoUrl: d.logoUrl),
+        Text(d.description, style: Theme.of(context).textTheme.titleMedium),
+        Text(d.amountText, style: Theme.of(context).textTheme.displaySmall),  // "25.00 USD"
+        const Text('You pay exactly this amount. No fee is added.'),
+        const SizedBox(height: 24),
+        CardField(
+          onCardChanged: (c) =&gt; setState(() =&gt; card = c),
+          style: const TextStyle(fontSize: 18, color: AderaColors.text),
+          cursorColor: AderaColors.accent,
+          decoration: const InputDecoration(border: OutlineInputBorder(), labelText: 'Card'),
+        ),
+        if (error != null) Text(error!, style: const TextStyle(color: AderaColors.error)),
+        const SizedBox(height: 16),
+        FilledButton(
+          onPressed: clientSecret != null &amp;&amp; (card?.complete ?? false) &amp;&amp; !busy ? _pay : null,
+          child: Text('Pay ${d.amountText}'),
+        ),
+      ]),
+    );
+  }
+}</code></pre>
+<p><code>AderaApi</code>, <code>PaymentDetails</code>, <code>AppHeader</code>, <code>AderaColors</code> and <code>AppConfig</code> stand for the app's own classes. <code>CardField</code> takes a Flutter <code>TextStyle</code> (<code>style</code>), an <code>InputDecoration</code> (<code>decoration</code>) and <code>cursorColor</code> to match our design; there is no separate card style class in the current API. <code>CardFormField</code> (with <code>CardFormEditController</code>) is the multi-line variant if the design wants number, expiry and CVC on separate lines.</p>
+
+<h3 id="card--three-ds">3-D Secure</h3>
+<p><code>confirmPayment</code> runs the bank's 3-D Secure screen itself when the bank asks, then returns. If the user leaves that screen, the SDK throws <code>StripeException</code> with <code>FailureCode.Canceled</code>; the payment is not lost and the user may tap Pay again. If the user closes our screen after that, confirm answers <code>CREATED</code> or <code>REQUIRES_ACTION</code>: resolve <code>cancelled</code> or <code>pending</code>.</p>
+
+<h3 id="card--declines">Declines and retries</h3>
+<ul>
+<li>A decline does not end the payment while the screen is open: the same <code>clientSecret</code> accepts another card. Show the SDK's <code>localizedMessage</code> (it is in the phone's language), clear the field, keep the screen.</li>
+<li>When the user closes the screen after a decline, our confirm turns the payment <code>FAILED</code> and Adera cancels the intent; the mini app gets <code>payment.failed</code>. A new try needs a new payment from the mini app.</li>
+<li>Never retry a decline automatically, never show Stripe's error codes.</li>
+</ul>
+
+<h3 id="card--rules">Rules</h3>
+<ul>
+<li>Never log the card fields' details, the <code>clientSecret</code> or the publishable key's environment mix-ups (a <code>pk_live_</code> key with a test intent fails).</li>
+<li>Never set <code>dangerouslyGetFullCardDetails</code>.</li>
+<li>One payment screen at a time; the bridge answers <code>busy</code> to a second call.</li>
+<li>Keep the amount from the details call; never take an amount from the mini app's page.</li>
+</ul>
+
+<h3 id="card--sources">Sources</h3>
+<ul>
+<li>flutter_stripe on pub.dev (version, requirements, sunset note): <a href="https://pub.dev/packages/flutter_stripe">pub.dev/packages/flutter_stripe</a></li>
+<li>README and example project: <a href="https://github.com/flutter-stripe/flutter_stripe">github.com/flutter-stripe/flutter_stripe</a></li>
+<li>Card field guide: <a href="https://docs.page/flutter-stripe/flutter_stripe/card_field">docs.page/flutter-stripe/flutter_stripe/card_field</a></li>
+<li>API: <a href="https://pub.dev/documentation/flutter_stripe/latest/flutter_stripe/CardField-class.html">CardField</a>, <a href="https://pub.dev/documentation/stripe_platform_interface/latest/stripe_platform_interface/StripeException-class.html">StripeException</a>, <a href="https://pub.dev/documentation/stripe_platform_interface/latest/stripe_platform_interface/LocalizedErrorMessage-class.html">LocalizedErrorMessage</a>, <a href="https://pub.dev/documentation/stripe_platform_interface/latest/stripe_platform_interface/FailureCode.html">FailureCode</a>, <a href="https://pub.dev/documentation/stripe_platform_interface/latest/stripe_platform_interface/PaymentIntentsStatus.html">PaymentIntentsStatus</a></li>
+<li>Stripe PaymentSheet: <a href="https://stripe.com/docs/payments/payment-sheet">stripe.com/docs/payments/payment-sheet</a></li>
+</ul>
+
+<p class="footer">Adera guides &middot; payments in the super app &middot; written 2026-12-15 against payment-service and Bridge Lab; examples marked as captured come from the staging server on 2026-12-15</p>
+
+</section>
+<hr>
+<section id="wallets" class="onepage-part">
+
+<h2>Apple Pay and Google Pay</h2>
+<p class="lead">Step by step: the accounts and certificates, the app settings, and the code. Both use the same checkout <code>clientSecret</code> as the card fields: no change on Adera's backend.</p>
+
+<h3 id="wallets--overview">Overview</h3>
+<p>Apple Pay and Google Pay are card payments: the wallet gives Stripe a card, Stripe charges the same PaymentIntent, and our confirm reads the result as usual. Adera's payment-service needs nothing extra. What is needed is account setup with Apple, Google and Stripe, and a button on our payment screen shown only when the phone supports it.</p>
+<div class="callout warn"><span class="label">Who can use them</span><p>The wallets work with the cards the user has in them, issued in countries Apple and Google support: useful for diaspora users with foreign cards. Ethiopian bank cards are generally not accepted by the wallets or by Stripe. Live payments run on <strong>Adera's own Stripe account</strong> (the live account must be in a country Stripe supports, for example the US or the UK); staging uses Stripe TEST mode.</p></div>
+
+<h3 id="wallets--stripe">Step 1. Stripe Dashboard</h3>
+<ol>
+<li id="wallets--stripe-methods">In the Stripe Dashboard (TEST mode first, then live): Settings › Payment methods. Make sure Cards, Apple Pay and Google Pay are on.</li>
+<li id="wallets--stripe-account">Use the same Stripe account whose keys payment-service uses (<code>STRIPE_SECRET_KEY</code>) and whose publishable key checkout returns.</li>
+</ol>
+
+<h3 id="wallets--apple">Step 2. Apple Pay</h3>
+<ol>
+<li id="wallets--apple-account">An Apple Developer Program membership for the Adera app's team.</li>
+<li id="wallets--apple-merchant">Apple Developer › Certificates, Identifiers &amp; Profiles › Identifiers › Merchant IDs: register a merchant ID. Use <code>merchant.&lt;bundle id&gt;</code>, for example <code>merchant.et.adera.app</code>.</li>
+<li id="wallets--apple-csr">Stripe Dashboard › Settings › Payment methods › Apple Pay (direct link <a href="https://dashboard.stripe.com/settings/ios_certificates">dashboard.stripe.com/settings/ios_certificates</a>): <strong>Add new application</strong> and download the Certificate Signing Request (CSR) file Stripe gives you. One CSR issues exactly one certificate.</li>
+<li id="wallets--apple-cert">Apple Developer › the merchant ID › Apple Pay Payment Processing Certificate › Create Certificate: upload Stripe's CSR, then download the certificate (<code>.cer</code>).</li>
+<li id="wallets--apple-upload">Back in the Stripe Dashboard: upload the <code>.cer</code>. The application now shows as active.</li>
+<li id="wallets--apple-xcode">Xcode › the Runner target › Signing &amp; Capabilities › + Capability › <strong>Apple Pay</strong>, tick the merchant ID. Make sure the provisioning profile includes it.</li>
+<li id="wallets--apple-code">In the app, before showing the button: <code>Stripe.merchantIdentifier = 'merchant.et.adera.app';</code></li>
+<li id="wallets--apple-test">Test on a real iPhone with a card in Wallet (in TEST mode Stripe does not charge it), or with an Apple sandbox tester account.</li>
+</ol>
+
+<h3 id="wallets--google">Step 3. Google Pay</h3>
+<ol>
+<li id="wallets--google-manifest">In <code>android/app/src/main/AndroidManifest.xml</code>, inside <code>&lt;application&gt;</code>:
+<pre><code>&lt;meta-data
+    android:name="com.google.android.gms.wallet.api.enabled"
+    android:value="true" /&gt;</code></pre></li>
+<li id="wallets--google-test">Test mode works at once: use <code>testEnv: true</code> in the code below and a Google account with any card; Google returns test card data and nothing is charged.</li>
+<li id="wallets--google-prod">Production: in the Google Pay &amp; Wallet Console (<a href="https://pay.google.com/business/console">pay.google.com/business/console</a>) choose Merchant, complete the business profile, open the Google Pay API tab, Get started, accept the terms, choose integration type <em>Gateway</em> (Stripe), upload screenshots of the payment flow from a test build, and submit for approval. When approved, ship with <code>testEnv: false</code> and the release signing key.</li>
+</ol>
+
+<h3 id="wallets--code">Step 4. Code</h3>
+<p>Show the button only when the phone supports it; when tapped, pay the same <code>clientSecret</code> from checkout, then call our confirm as for a card.</p>
+<pre><code>final supported = await Stripe.instance.isPlatformPaySupported(
+  googlePay: const IsGooglePaySupportedParams(),
+);
+
+// in the payment screen, above the card fields:
+if (supported)
+  PlatformPayButton(
+    type: PlatformButtonType.buy,
+    onPressed: _payWithWallet,
+  ),
+
+Future&lt;void&gt; _payWithWallet() async {
+  final amount = (details!.amount / 100).toStringAsFixed(2);        // minor units -&gt; "25.00"
+  try {
+    await Stripe.instance.confirmPlatformPayPaymentIntent(
+      clientSecret: clientSecret!,
+      confirmParams: Platform.isIOS
+          ? PlatformPayConfirmParams.applePay(
+              applePay: ApplePayParams(
+                cartItems: [ApplePayCartSummaryItem.immediate(label: 'Adera · ${details!.appName}', amount: amount)],
+                merchantCountryCode: 'US',                          // the country of Adera's Stripe account
+                currencyCode: details!.currency,                    // "USD"
+              ),
+            )
+          : PlatformPayConfirmParams.googlePay(
+              googlePay: GooglePayParams(
+                testEnv: AppConfig.isTest,                          // true on staging
+                merchantName: 'Adera',
+                merchantCountryCode: 'US',
+                currencyCode: details!.currency,
+              ),
+            ),
+    );
+    await _close();                                                 // POST .../confirm decides the status
+  } on StripeException catch (e) {
+    if (e.error.code != FailureCode.Canceled) {
+      setState(() =&gt; error = e.error.localizedMessage ?? 'The payment did not go through. Try a card.');
+    }
+  }
+}</code></pre>
+<ul>
+<li>The amount in the wallet sheet must equal the payment's amount; Stripe charges the intent's amount in any case.</li>
+<li>Cancelling the wallet sheet throws <code>FailureCode.Canceled</code>: stay on our screen.</li>
+<li>The label in the Apple Pay sheet should say who is paid: Adera, and for which app.</li>
+</ul>
+
+<h3 id="wallets--sources">Sources</h3>
+<ul>
+<li>flutter_stripe Apple Pay: <a href="https://docs.page/flutter-stripe/flutter_stripe/apple_pay">docs.page/flutter-stripe/flutter_stripe/apple_pay</a></li>
+<li>flutter_stripe Google Pay: <a href="https://docs.page/flutter-stripe/flutter_stripe/google_pay">docs.page/flutter-stripe/flutter_stripe/google_pay</a></li>
+<li>Stripe Apple Pay (merchant ID, CSR, Xcode): <a href="https://docs.stripe.com/apple-pay?platform=ios">docs.stripe.com/apple-pay</a></li>
+<li>Google Pay production access: <a href="https://developers.google.com/pay/api/android/guides/test-and-deploy/request-prod-access">developers.google.com/pay/api/android/guides/test-and-deploy/request-prod-access</a></li>
+</ul>
+<p>Stripe's page describes downloading the CSR from the Dashboard but not the Apple side in detail; steps 4 and 5 of Apple Pay above follow Apple's usual certificate flow. Check the Dashboard's guide when you do it.</p>
+
+<p class="footer">Adera guides &middot; payments in the super app &middot; written 2026-12-15 against payment-service and Bridge Lab; examples marked as captured come from the staging server on 2026-12-15</p>
+
+</section>
+<hr>
+<section id="testing" class="onepage-part">
+
+<h2>Testing</h2>
+<p class="lead">Stripe's test cards, and Bridge Lab's payment tests PY01 to PY06, which check the bridge method, the screen and the whole flow end to end on staging.</p>
+
+<h3 id="testing--overview">Overview</h3>
+<p>Staging runs Stripe in TEST mode: no real money moves, and only Stripe's test card numbers work. Bridge Lab, Adera's test mini app, creates payments the way a real mini app backend does (signed <code>POST /v1/payments</code>), opens them with <code>adera.requestPayment</code>, then checks what Adera recorded and which callback its backend received.</p>
+
+<h3 id="testing--cards">Stripe test cards</h3>
+<p>Any future expiry date, any 3-digit CVC, any postcode.</p>
+<div class="table-wrap"><table><thead><tr><th>Card number</th><th>Result</th><th>Expect</th></tr></thead><tbody>
+<tr><td><code>4242 4242 4242 4242</code></td><td>Succeeds</td><td>confirm <code>SUCCEEDED</code>, bridge <code>succeeded</code>, callback <code>payment.succeeded</code></td></tr>
+<tr><td><code>4000 0000 0000 0002</code></td><td>Declined (<code>generic_decline</code>)</td><td>SDK <code>FailureCode.Failed</code>; after closing: confirm <code>FAILED</code>, bridge <code>failed</code>, callback <code>payment.failed</code></td></tr>
+<tr><td><code>4000 0025 0000 3155</code></td><td>Needs 3-D Secure</td><td>The SDK shows the test bank's screen: Complete → <code>SUCCEEDED</code>; Fail → declined</td></tr>
+</tbody></table></div>
+<p>More test cards: <a href="https://docs.stripe.com/testing">docs.stripe.com/testing</a>.</p>
+
+<h3 id="testing--bridge-lab">Bridge Lab's payment tests</h3>
+<ol>
+<li id="testing--run-open">Open Bridge Lab from the super app (it needs a verified launch token so its backend knows who pays).</li>
+<li id="testing--run-group">Tests › group <strong>Payments</strong>.</li>
+<li id="testing--run-start">Start a test. Its first step makes Bridge Lab's backend create a 15.00 USD payment; the next step calls <code>adera.requestPayment</code> and waits up to five minutes while you pay with the card the step names.</li>
+<li id="testing--run-check">Bridge Lab then reads the payment from Adera (<code>GET /v1/payments/{id}</code>) and its callback receiver, and asks you a few yes/no questions about the screen.</li>
+</ol>
+<div class="table-wrap"><table><thead><tr><th>Test</th><th>What it checks</th></tr></thead><tbody>
+<tr><td>PY01</td><td>Card payment succeeds with 4242: the screen shows Bridge Lab, "Bridge Lab test payment" and 15.00 USD; the bridge resolves <code>succeeded</code>; Adera has <code>SUCCEEDED</code>.</td></tr>
+<tr><td>PY02</td><td>A declined card (4000 0000 0000 0002), then close: the decline is shown in plain words; the bridge resolves <code>failed</code> or <code>cancelled</code>; Adera has <code>FAILED</code>; a signed <code>payment.failed</code> arrives.</td></tr>
+<tr><td>PY03</td><td>3-D Secure (4000 0025 0000 3155): the test bank screen appears inside the app; after Complete the bridge resolves <code>succeeded</code>.</td></tr>
+<tr><td>PY04</td><td>A currency the app may not take (ETB) is refused by Adera: <code>400 currency_not_allowed</code>. No screen.</td></tr>
+<tr><td>PY05</td><td>More than the app's maximum (500.01 USD) is refused: <code>400 amount_above_maximum</code>. No screen.</td></tr>
+<tr><td>PY06</td><td>After PY01 Bridge Lab's backend receives a signed <code>payment.succeeded</code> with all fields and an <code>Idempotency-Key</code>.</td></tr>
+</tbody></table></div>
+<p>Bridge Lab's bridge monitor also checks every <code>requestPayment</code> message: the request format, and that the result is <code>{"status": one of succeeded, failed, cancelled, pending, "paymentId": the opened id}</code>. Until the super app has the method, the tests say "not developed".</p>
+
+<h3 id="testing--by-hand">By hand, without Bridge Lab</h3>
+<p>With a user session in <code>$TOKEN</code> and a <code>paymentId</code> created for that user:</p>
+<pre><code>GATEWAY=http://157.245.133.250:9080
+curl -sS "$GATEWAY/api/v1/payments/$PAYMENT" -H "Authorization: Bearer $TOKEN"
+curl -sS -X POST "$GATEWAY/api/v1/payments/$PAYMENT/checkout" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"method": "card"}'
+# pay in the app (or with the Stripe CLI against the PaymentIntent), then:
+curl -sS -X POST "$GATEWAY/api/v1/payments/$PAYMENT/confirm" -H "Authorization: Bearer $TOKEN"</code></pre>
+
+<p class="footer">Adera guides &middot; payments in the super app &middot; written 2026-12-15 against payment-service and Bridge Lab; examples marked as captured come from the staging server on 2026-12-15</p>
+
+</section>
+<hr>
+<section id="errors" class="onepage-part">
+
+<h2>Errors</h2>
+<p class="lead">Every error of the three Adera calls and of the Stripe SDK, and what the user should see. Never show error codes.</p>
+
+<h3 id="errors--adera">Adera calls</h3>
+<div class="table-wrap"><table><thead><tr><th>Call</th><th>Status</th><th><code>error</code></th><th>Show</th><th>Bridge</th></tr></thead><tbody>
+<tr><td>all</td><td>401</td><td>(gateway)</td><td>Sign in again.</td><td>reject <code>session_expired</code> (before the screen) / resolve <code>pending</code> (after paying)</td></tr>
+<tr><td>all</td><td>404</td><td><code>not_found</code></td><td>-</td><td>reject <code>invalid_params</code></td></tr>
+<tr><td>all</td><td>429</td><td>(gateway)</td><td>"Too many tries. Wait a minute."</td><td>reject <code>too_many_requests</code></td></tr>
+<tr><td>details</td><td>200, <code>methods</code> empty, status payable</td><td>-</td><td>"Payments are not available right now."</td><td>reject <code>service_unavailable</code></td></tr>
+<tr><td>checkout</td><td>409</td><td><code>payment_not_open</code></td><td>The outcome (paid / failed)</td><td>resolve <code>succeeded</code> / <code>failed</code></td></tr>
+<tr><td>checkout</td><td>409</td><td><code>payment_expired</code></td><td>"This payment has expired."</td><td>resolve <code>failed</code></td></tr>
+<tr><td>checkout</td><td>403 / 503</td><td><code>provider_disabled</code> / <code>payments_disabled</code></td><td>"Payments are not available right now."</td><td>resolve <code>cancelled</code></td></tr>
+<tr><td>checkout</td><td>503</td><td><code>provider_unavailable</code></td><td>"Could not start the payment." + Try again</td><td>(retry; if closed: <code>cancelled</code>)</td></tr>
+<tr><td>checkout</td><td>422</td><td><code>provider_refused</code></td><td>"This payment cannot be made."</td><td>resolve <code>failed</code></td></tr>
+<tr><td>checkout</td><td>400</td><td><code>validation_failed</code></td><td>- (a bug)</td><td>resolve <code>cancelled</code></td></tr>
+<tr><td>confirm</td><td>503 / 502</td><td><code>provider_unavailable</code> / <code>provider_error</code></td><td>"We are checking your payment. The app will tell you."</td><td>resolve <code>pending</code></td></tr>
+</tbody></table></div>
+
+<h3 id="errors--stripe">Stripe SDK</h3>
+<p>Errors from <code>confirmPayment</code> and <code>confirmPlatformPayPaymentIntent</code> are <code>StripeException</code>; its <code>error</code> (a <code>LocalizedErrorMessage</code>) has <code>code</code> (<code>FailureCode</code>), <code>localizedMessage</code>, <code>message</code>, <code>stripeErrorCode</code>, <code>declineCode</code>, <code>type</code>.</p>
+<div class="table-wrap"><table><thead><tr><th><code>error.code</code></th><th>Meaning</th><th>Do</th></tr></thead><tbody>
+<tr><td><code>FailureCode.Canceled</code></td><td>The user left 3-D Secure or the wallet sheet.</td><td>Stay on our screen. No message, or "Payment not finished."</td></tr>
+<tr><td><code>FailureCode.Failed</code></td><td>Declined, wrong CVC, expired card, 3-D Secure failed.</td><td>Show <code>localizedMessage</code> (else "Your card was declined. Try another card."); let the user try another card. Do not call confirm yet.</td></tr>
+<tr><td><code>FailureCode.Timeout</code></td><td>The SDK timed out.</td><td>"Something went wrong. Try again." Before retrying, call details: the payment may have succeeded.</td></tr>
+<tr><td><code>FailureCode.Unknown</code></td><td>Anything else.</td><td>As Timeout.</td></tr>
+</tbody></table></div>
+<p>Log <code>stripeErrorCode</code> and <code>declineCode</code> for support (never the card details or the client secret). Decline codes like <code>generic_decline</code> come back in our confirm as <code>failureCode</code> too.</p>
+
+<h3 id="errors--known-issues">Known issues</h3>
+<ul>
+<li><strong>Staging's checkout returns <code>publishableKey: ""</code></strong> until the test publishable key is configured on the server. Use the build's test key meanwhile.</li>
+<li><strong>CardField is being sunset by Stripe</strong> in favour of PaymentSheet (see <a href="#card--overview">the payment screen</a>). No Adera change is needed if the app switches.</li>
+<li><strong>ETB</strong>: no collection provider yet; card payments are tested in USD.</li>
+<li><strong>Apple Pay and Google Pay</strong> need the account steps on <a href="#wallets">Apple Pay and Google Pay</a> before they can be tested.</li>
+</ul>
+
+<p class="footer">Adera guides &middot; payments in the super app &middot; written 2026-12-15 against payment-service and Bridge Lab; examples marked as captured come from the staging server on 2026-12-15</p>
+
+</section>
+<hr>
+<section id="checklist" class="onepage-part">
+
+<h2>Checklist</h2>
+<p class="lead">Every requirement of this specification, and the Bridge Lab test that checks it (group "Payments", PY01 to PY06).</p>
+
+<h3 id="checklist--checklist">Checklist</h3>
+<div class="table-wrap"><table><thead><tr><th>Requirement</th><th>Spec</th><th>Bridge Lab test</th></tr></thead><tbody>
+<tr><td><code>adera.requestPayment(paymentId)</code> in the bridge; result <code>{status, paymentId}</code></td><td><a href="#bridge--request-payment">Bridge method</a></td><td>PY01, PY02, PY03 (and the bridge monitor)</td></tr>
+<tr><td>Details call; screen shows app, description, amount</td><td><a href="#endpoints--step-details">Details</a>, <a href="#card--flow">Screen</a></td><td>PY01</td></tr>
+<tr><td>Checkout with <code>{"method": "card"}</code>; publishable key from the answer</td><td><a href="#endpoints--step-checkout">Checkout</a></td><td>PY01</td></tr>
+<tr><td><code>CardField</code> and <code>confirmPayment</code> with the client secret</td><td><a href="#card--code">Code</a></td><td>PY01</td></tr>
+<tr><td>Confirm when the screen closes; resolve from its answer</td><td><a href="#endpoints--step-confirm">Confirm</a>, <a href="#bridge--resolve">Resolve</a></td><td>PY01, PY02</td></tr>
+<tr><td>A decline is shown in plain words; another card can be tried; closing ends in <code>FAILED</code></td><td><a href="#card--declines">Declines</a></td><td>PY02</td></tr>
+<tr><td>3-D Secure shown by the SDK inside the app</td><td><a href="#card--three-ds">3-D Secure</a></td><td>PY03</td></tr>
+<tr><td>(Adera refuses a currency the app may not take)</td><td>-</td><td>PY04</td></tr>
+<tr><td>(Adera refuses more than the app's maximum)</td><td>-</td><td>PY05</td></tr>
+<tr><td>(The mini app's backend gets the signed callback)</td><td>-</td><td>PY06</td></tr>
+</tbody></table></div>
+
+<h3 id="checklist--by-hand">Check by hand</h3>
+<ul>
+<li><code>busy</code> when a second <code>requestPayment</code> comes while the screen is open.</li>
+<li>Close without paying resolves <code>cancelled</code>; the payment stays <code>CREATED</code> until it expires.</li>
+<li>Opening an already paid payment resolves <code>succeeded</code> at once, without card fields.</li>
+<li>Apple Pay and Google Pay: button only when supported; same result handling (<a href="#wallets--code">wallets</a>).</li>
+<li>Nothing about the card or the client secret appears in logs or crash reports.</li>
+</ul>
+
+<p class="footer">Adera guides &middot; payments in the super app &middot; written 2026-12-15 against payment-service and Bridge Lab; examples marked as captured come from the staging server on 2026-12-15</p>
+
+</section>
+<hr>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
