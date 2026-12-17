@@ -1,0 +1,158 @@
+---
+title: Check a payment
+description: GET /v1/payments/{paymentId} returns one of your payments as it is now. Use it when a callback is late, or to show details.
+order: 50
+---
+
+`GET /v1/payments/{paymentId}` returns one of your app's payments as it is now. Use it when a callback is overdue, after your callback URL was down, or to show card details on a receipt.
+
+<Endpoint method="GET" path="/v1/payments/{paymentId}" auth="Signed (ADERA-SIG-1)" />
+
+Only your own app's payments. Any other id (or one that is not a UUID) answers `404 not_found`.
+
+## The answer
+
+```json title="Response 200"
+{
+  "paymentId": "93b15262-d9c3-4af9-95cc-4bb6bd6ccd01",
+  "status": "SUCCEEDED",
+  "amount": 2500,
+  "currency": "USD",
+  "orderRef": "lab-mxopawv9-104f",
+  "userAlias": "u_p_…",
+  "description": {"en": "Bridge Lab test payment", "am": "የብሪጅ ላብ ሙከራ ክፍያ"},
+  "metadata": {"lab": true, "mode": "normal"},
+  "method": "card",
+  "cardBrand": "visa",
+  "cardLast4": "4242",
+  "fee": 125,
+  "net": 2375,
+  "failureCode": null,
+  "expiresAt": "2026-12-15T13:21:55.192682Z",
+  "createdAt": "2026-12-15T12:51:55.192682Z",
+  "paidAt": "2026-12-15T12:51:56.887644Z",
+  "availableAt": "2026-12-22T12:51:56.887644Z"
+}
+```
+
+The values are those of the real sandbox payment from [Ask a user to pay](/payments/request). `createdAt` and `availableAt` are worked out for this example (30 minutes before expiry, 7 days after payment).
+
+<Params>
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `paymentId` | string | yes | The payment's id (UUID). |
+| `status` | string | yes | See the table below. |
+| `amount`, `currency` | integer, string | yes | As you created it, in minor units. |
+| `orderRef` | string | yes | Your order reference. |
+| `userAlias` | string | yes | The user's alias in your app. |
+| `description`, `metadata` | object | no | As you sent them, or `null`. |
+| `method` | string | yes | `card` |
+| `cardBrand`, `cardLast4` | string | no | For example `visa` and `4242`, once a card was used. Never the full number. |
+| `fee`, `net` | integer | no | Adera's fee and your share, in minor units. Set once the payment succeeded. |
+| `failureCode` | string | no | Why it failed, for example `generic_decline` or `expired`. |
+| `expiresAt` | string | yes | When an unpaid payment expires (30 minutes after it was created). |
+| `createdAt` | string | yes | When you created it. |
+| `paidAt` | string | no | When it was paid. |
+| `availableAt` | string | no | When its net amount becomes available for withdrawal (after the holding period). |
+
+</Params>
+
+## Statuses
+
+| `status` | Meaning | Final? |
+| --- | --- | --- |
+| `CREATED` | Waiting for the user. | no |
+| `REQUIRES_ACTION` | The user's bank asked for 3-D Secure. | no |
+| `PROCESSING` | The bank is still deciding. | no |
+| `SUCCEEDED` | Paid. | yes |
+| `FAILED` | Declined or cancelled. | yes, unless Stripe later reports a success |
+| `EXPIRED` | Nobody paid within 30 minutes. | yes, with the same exception |
+
+## Code
+
+<CodeTabs>
+
+```bash title="curl"
+# adera_call.sh is the curl + openssl script from the Signing page
+./adera_call.sh GET /v1/payments/93b15262-d9c3-4af9-95cc-4bb6bd6ccd01
+```
+
+```js title="Node.js"
+// payment-status.js: node payment-status.js 93b15262-d9c3-4af9-95cc-4bb6bd6ccd01
+const { call } = require("./adera-client");
+
+const FINAL = new Set(["SUCCEEDED", "FAILED", "EXPIRED"]);
+
+async function paymentStatus(paymentId) {
+  const r = await call("GET", "/v1/payments/" + encodeURIComponent(paymentId));
+  if (r.status === 404) return null;
+  if (r.status !== 200) throw new Error("status check failed: " + r.status);
+  return r.body;
+}
+
+// Only when a callback is overdue: 10 s, 30 s, 1 min, then every 5 min until final.
+async function waitUntilFinal(paymentId) {
+  for (const wait of [10, 30, 60, 300, 300, 300, 300, 300, 300]) {
+    const p = await paymentStatus(paymentId);
+    if (!p || FINAL.has(p.status)) return p;
+    await new Promise((r) => setTimeout(r, wait * 1000));
+  }
+  return paymentStatus(paymentId);
+}
+
+if (require.main === module) {
+  paymentStatus(process.argv[2]).then((p) => console.log(p ? p.status : "not found", p));
+}
+
+module.exports = { paymentStatus, waitUntilFinal };
+```
+
+```python title="Python"
+# payment_status.py: python payment_status.py 93b15262-d9c3-4af9-95cc-4bb6bd6ccd01
+import sys, time
+from urllib.parse import quote
+from adera_client import call
+
+FINAL = {"SUCCEEDED", "FAILED", "EXPIRED"}
+
+def payment_status(payment_id: str) -> dict | None:
+    r = call("GET", "/v1/payments/" + quote(payment_id, safe=""))
+    if r.status_code == 404:
+        return None
+    r.raise_for_status()
+    return r.json()
+
+def wait_until_final(payment_id: str) -> dict | None:
+    """Only when a callback is overdue: 10 s, 30 s, 1 min, then every 5 min until final."""
+    for wait in (10, 30, 60, 300, 300, 300, 300, 300, 300):
+        p = payment_status(payment_id)
+        if not p or p["status"] in FINAL:
+            return p
+        time.sleep(wait)
+    return payment_status(payment_id)
+
+if __name__ == "__main__":
+    p = payment_status(sys.argv[1])
+    print(p["status"] if p else "not found", p)
+```
+
+</CodeTabs>
+
+## When to call it
+
+- **Not in a tight loop.** Callbacks are the normal way. Poll only when a callback is overdue: 10 seconds, 30 seconds, 1 minute, then every few minutes until the status is final.
+- **After an outage** of your callback URL longer than 24 hours, for every payment that is not final in your records.
+- **Before you refund or cancel** an order by hand, to be sure of its state.
+
+## Errors
+
+| Status | `error` | When |
+| --- | --- | --- |
+| `404` | `not_found` | No such payment, or it belongs to another app. |
+| `401`, `403` | signature errors | See [Errors](/server-api/errors). |
+
+## Related
+
+- [Payment callbacks](/payments/callbacks)
+- [Money and fees](/payments/money-and-fees)

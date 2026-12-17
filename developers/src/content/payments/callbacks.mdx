@@ -1,0 +1,229 @@
+---
+title: Payment callbacks
+description: Adera tells your server the result of every payment with a signed payment.succeeded or payment.failed callback, with the fee and the net amount.
+order: 40
+---
+
+When a payment ends, Adera calls **your callback URL** with a signed `payment.succeeded` or `payment.failed`. This is the result you trust. Payment callbacks arrive at the same URL as your other callbacks, with the same headers, signature and retries. See [Callbacks](/server-api/callbacks) for the common rules.
+
+<Callout type="info" title="No callback URL?">
+Then you get no callbacks. Set one with a **URLs** [change request](/portal/change-requests), or read payments with [GET /v1/payments](/payments/status).
+</Callout>
+
+## The two events
+
+| `X-Adera-Event` | When | Body fields |
+| --- | --- | --- |
+| `payment.succeeded` | Stripe charged the card. Ship the order. | `event`, `paymentId`, `orderRef`, `amount`, `currency`, `status` (`SUCCEEDED`), `at` (when paid), `fee`, `net`, `environment` |
+| `payment.failed` | The card was declined and the user closed the screen, the charge was cancelled, or nobody paid within 30 minutes. | `event`, `paymentId`, `orderRef`, `amount`, `currency`, `status` (`FAILED` or `EXPIRED`), `at`, `failureCode`, `environment` |
+
+Each event is sent once per payment (plus retries of that one callback).
+
+<Callout type="warning" title="Let a success win">
+Money taken is never lost. In a rare case (a late 3-D Secure answer, a race with expiry), Stripe reports a success after the payment was marked failed. Adera then records the money and you get `payment.succeeded` **after** `payment.failed`. Always let a success win.
+</Callout>
+
+## A real payment.succeeded
+
+The callback Bridge Lab's server received for a 25.00 USD payment on the sandbox, with the 5% fee. The signature is shortened. Bridge Lab verified it with Adera's public key and answered `200`.
+
+```http title="Real callback from the sandbox"
+POST /adera/events HTTP/1.1
+Content-Type: application/json
+User-Agent: Adera-Callbacks/1
+X-Adera-Event: payment.succeeded
+X-Adera-Key-Id: adera-sig-202610
+X-Adera-Timestamp: 1797339119
+X-Adera-Signature: oPcctpWiODiDYsdW…
+Idempotency-Key: cdef8347-ac13-4fea-81cf-d30f8079074c
+
+{
+  "at": "2026-12-15T12:51:56.887644Z",
+  "fee": 125,
+  "net": 2375,
+  "event": "payment.succeeded",
+  "amount": 2500,
+  "status": "SUCCEEDED",
+  "currency": "USD",
+  "orderRef": "lab-mxopawv9-104f",
+  "paymentId": "93b15262-d9c3-4af9-95cc-4bb6bd6ccd01",
+  "environment": "DEV"
+}
+```
+
+Your answer's body does not matter: any `2xx` means "received". `fee` and `net` are in minor units: 1.25 USD to Adera, 23.75 USD to you. `environment` is `DEV` on the sandbox.
+
+## A payment.failed
+
+```json title="payment.failed body (example)"
+{
+  "event": "payment.failed",
+  "paymentId": "5c2e9a10-7b4f-4d61-9e3a-2f8c1d0b6a77",
+  "orderRef": "order-8841",
+  "amount": 2500,
+  "currency": "USD",
+  "status": "FAILED",
+  "at": "2026-12-15T13:02:10.512Z",
+  "failureCode": "generic_decline",
+  "environment": "DEV"
+}
+```
+
+| `failureCode` | Meaning |
+| --- | --- |
+| `generic_decline`, `insufficient_funds`, `expired_card`, ... (Stripe's codes) | The card was declined. |
+| `canceled` | The charge was cancelled. |
+| `expired` | Nobody paid within 30 minutes (`status` is `EXPIRED`). |
+
+There is no `fee` or `net` in `payment.failed`: nothing was charged.
+
+## Headers
+
+| Header | Meaning |
+| --- | --- |
+| `X-Adera-Event` | `payment.succeeded` or `payment.failed`. Your URL also receives other events (`notification.status`, consent events): branch on this header. |
+| `X-Adera-Key-Id`, `X-Adera-Timestamp`, `X-Adera-Signature` | Adera's ADERA-SIG-1 signature over the request, made with Adera's key from `/.well-known/jwks.json`. |
+| `Idempotency-Key` | A UUID for this event, the same on every retry. Ignore repeats by it. |
+| `User-Agent` | `Adera-Callbacks/1` |
+
+## What your endpoint must do
+
+<Steps>
+<Step title="Verify the signature on the raw body">
+Before you parse the JSON. If it is wrong, answer `401` and do nothing.
+</Step>
+<Step title="Ignore repeats">
+If you already handled this `Idempotency-Key`, answer `2xx` and stop.
+</Step>
+<Step title="Find your order">
+By `orderRef` (or `paymentId`). Check that `amount` and `currency` match the order.
+</Step>
+<Step title="Apply it so that twice is the same as once">
+"Set the order to paid", not "add a payment". A `payment.succeeded` beats an earlier `payment.failed`.
+</Step>
+<Step title="Answer fast">
+Any `2xx` within 8 seconds. Do slow work (emails, shipping) afterwards.
+</Step>
+</Steps>
+
+## Code
+
+A complete receiver that marks orders paid. It uses `verifyCallback` and `verify_callback` from the clients on [Signing](/server-api/signing#complete-code).
+
+<CodeTabs>
+
+```js title="Node.js"
+// payment-callbacks.js: node payment-callbacks.js 8098
+const http = require("node:http");
+const { verifyCallback } = require("./adera-client");
+
+// Your orders (use your database). Key: orderRef.
+const orders = new Map([["order-8841", { amount: 2500, currency: "USD", state: "PENDING" }]]);
+const seen = new Set(); // handled Idempotency-Keys (use your database, keep them some days)
+
+function handlePayment(type, e) {
+  const order = orders.get(e.orderRef);
+  if (!order) return console.log("unknown order", e.orderRef);
+  if (order.amount !== e.amount || order.currency !== e.currency) return console.log("amount mismatch!", e);
+  if (type === "payment.succeeded") {
+    order.state = "PAID";                         // a success always wins
+    order.paymentId = e.paymentId;
+    order.fee = e.fee;
+    order.net = e.net;
+  } else if (type === "payment.failed" && order.state !== "PAID") {
+    order.state = "FAILED";
+    order.failureCode = e.failureCode;
+  }
+  console.log(e.orderRef, "->", order.state);
+}
+
+http.createServer((req, res) => {
+  const chunks = [];
+  req.on("data", (c) => chunks.push(c));
+  req.on("end", async () => {
+    const raw = Buffer.concat(chunks);                 // verify the raw bytes BEFORE parsing
+    try {
+      await verifyCallback(req.url, raw, req.headers);
+    } catch (err) {
+      console.log("REJECTED:", err.message);
+      return res.writeHead(401).end();
+    }
+    const key = req.headers["idempotency-key"];
+    const type = req.headers["x-adera-event"];
+    if (!seen.has(key)) {
+      seen.add(key);
+      if (type === "payment.succeeded" || type === "payment.failed") handlePayment(type, JSON.parse(raw));
+    }
+    res.writeHead(204).end();
+  });
+}).listen(Number(process.argv[2] || 8098));
+```
+
+```python title="Python"
+# payment_callbacks.py: python payment_callbacks.py 8099
+import json, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from adera_client import verify_callback
+
+# Your orders (use your database). Key: orderRef.
+orders = {"order-8841": {"amount": 2500, "currency": "USD", "state": "PENDING"}}
+seen = set()  # handled Idempotency-Keys (use your database, keep them some days)
+
+def handle_payment(kind, e):
+    order = orders.get(e["orderRef"])
+    if not order:
+        return print("unknown order", e["orderRef"])
+    if order["amount"] != e["amount"] or order["currency"] != e["currency"]:
+        return print("amount mismatch!", e)
+    if kind == "payment.succeeded":
+        order.update(state="PAID", paymentId=e["paymentId"], fee=e["fee"], net=e["net"])  # a success always wins
+    elif kind == "payment.failed" and order["state"] != "PAID":
+        order.update(state="FAILED", failureCode=e.get("failureCode"))
+    print(e["orderRef"], "->", order["state"])
+
+class Hook(BaseHTTPRequestHandler):
+    def do_POST(self):
+        raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        try:
+            verify_callback(self.path, raw, self.headers)   # the raw bytes, BEFORE parsing
+        except Exception as err:
+            print("REJECTED:", err)
+            self.send_response(401); self.end_headers(); return
+        key, kind = self.headers["Idempotency-Key"], self.headers["X-Adera-Event"]
+        if key not in seen:
+            seen.add(key)
+            if kind in ("payment.succeeded", "payment.failed"):
+                handle_payment(kind, json.loads(raw))
+        self.send_response(204); self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+HTTPServer(("0.0.0.0", int(sys.argv[1]) if len(sys.argv) > 1 else 8099), Hook).serve_forever()
+```
+
+</CodeTabs>
+
+## Retries
+
+- Anything but a `2xx` (an error, a timeout, no connection) is retried: after 1, 2, 4, 8, 16 and 32 minutes, 1 hour, 2 hours, then every 4 hours, for **24 hours**. Then the callback is given up.
+- Every retry has the same `Idempotency-Key`.
+- Callbacks can arrive more than once and out of order. Use the `at` field and "a success wins".
+- If you were down for more than 24 hours, read the payment with [GET /v1/payments](/payments/status).
+
+Details: [Callbacks › Timeouts and retries](/server-api/callbacks#timeouts-and-retries).
+
+## Checklist
+
+- [ ] The signature is verified on the raw body, before parsing.
+- [ ] Repeats (same `Idempotency-Key`) change nothing.
+- [ ] `amount` and `currency` are checked against your order.
+- [ ] A `payment.succeeded` after a `payment.failed` marks the order paid.
+- [ ] Your endpoint answers `2xx` within 8 seconds.
+- [ ] Other event types are ignored without an error.
+
+## Related
+
+- [Callbacks (all events)](/server-api/callbacks)
+- [Check a payment](/payments/status)
+- [Money and fees](/payments/money-and-fees)

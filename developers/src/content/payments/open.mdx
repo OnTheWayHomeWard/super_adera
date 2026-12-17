@@ -1,0 +1,201 @@
+---
+title: Open the payment in your page
+description: Send the paymentId to your page and call adera.requestPayment(paymentId). The result statuses, the errors, and why the result is only a hint.
+order: 30
+---
+
+Your server created a payment and got a `paymentId`. Now your page asks the Adera app to open **Adera's payment screen** for it, with `adera.requestPayment(paymentId)`. The screen opens over your page. The call resolves when the user closes it.
+
+```ts title="Signature"
+adera.requestPayment(paymentId: string): Promise<{ status: "succeeded" | "failed" | "cancelled" | "pending"; paymentId: string }>
+```
+
+`window.adera` is the bridge the Adera app adds to your page (only on your registered addresses). See [The bridge](/mini-app/bridge).
+
+## Step by step
+
+<Steps>
+<Step title="The user taps Pay in your page">
+Your page asks **your own server** to start the payment, for example `POST /api/orders/8841/pay`.
+</Step>
+<Step title="Your server creates the payment">
+It calls `POST /v1/payments` ([Ask a user to pay](/payments/request)) and returns only the `paymentId` to the page.
+</Step>
+<Step title="Your page opens the payment screen">
+It calls `window.adera.requestPayment(paymentId)` and waits.
+</Step>
+<Step title="The user pays, or not">
+On Adera's screen. Your page does nothing meanwhile.
+</Step>
+<Step title="The call resolves">
+With `{status, paymentId}`. Show a matching screen: "Thank you", "Try again"...
+</Step>
+<Step title="Ask your server for the truth">
+Your page asks your server for the order's state. Your server knows it from the [callback](/payments/callbacks) or from [`GET /v1/payments/{id}`](/payments/status).
+</Step>
+</Steps>
+
+## Code
+
+<CodeTabs>
+
+```js title="Your page"
+function hasBridge(method) {
+  return typeof window.adera === "object" && window.adera !== null && typeof window.adera[method] === "function";
+}
+
+async function pay(orderId) {
+  if (!hasBridge("requestPayment")) {
+    return showMessage("Please update the Adera app to pay here.");
+  }
+
+  // 1. Your server creates the payment (signed POST /v1/payments) and returns its id.
+  const r = await fetch("/api/orders/" + encodeURIComponent(orderId) + "/pay", { method: "POST" });
+  if (!r.ok) return showMessage("Payment could not be started. Please try again.");
+  const { paymentId } = await r.json();
+
+  // 2. Adera's payment screen.
+  let result;
+  try {
+    result = await window.adera.requestPayment(paymentId);
+  } catch (e) {
+    // e.code: invalid_params, busy, app_not_live, session_expired, account_not_active,
+    //         service_unavailable, too_many_requests, internal_error
+    return showMessage(e.code === "busy" ? "A payment is already open." : "Payment could not be opened. Please try again.");
+  }
+
+  // 3. A hint for this screen only.
+  if (result.status === "succeeded") showMessage("Thank you! Confirming your order…");
+  else if (result.status === "pending") showMessage("Your bank is still confirming the payment.");
+  else if (result.status === "cancelled") showMessage("Payment not finished.");
+  else showMessage("The payment did not go through.");
+
+  // 4. The truth comes from your server (callback or GET /v1/payments/{id}).
+  const order = await waitForOrder(orderId);
+  showMessage(order.state === "PAID" ? "Paid. Your tickets are ready." : "Not paid.");
+}
+
+// Ask your own server until the order is final (it learns it from Adera's callback).
+async function waitForOrder(orderId) {
+  for (const wait of [1000, 2000, 3000, 5000, 10000, 20000]) {
+    const order = await fetch("/api/orders/" + encodeURIComponent(orderId)).then((x) => x.json());
+    if (order.state === "PAID" || order.state === "FAILED") return order;
+    await new Promise((r) => setTimeout(r, wait));
+  }
+  return { state: "PENDING" };
+}
+
+function showMessage(text) {
+  document.querySelector("#message").textContent = text;
+}
+```
+
+```js title="Your server (Node.js)"
+// server.js: node server.js     npm install express
+// Uses createPayment from "Ask a user to pay" (create-payment.js) and the signed client from Signing.
+const express = require("express");
+const { createPayment } = require("./create-payment");
+
+const app = express();
+const orders = new Map([["8841", { id: "8841", alias: "u_p_a77cb65c9b1b3057f9b66260f9142a30", amount: 2500, state: "NEW", attempt: 0 }]]);
+
+app.post("/api/orders/:id/pay", async (req, res) => {
+  const order = orders.get(req.params.id);   // in real life: the signed-in user's order
+  if (!order || order.state === "PAID") return res.status(409).json({ error: "not_payable" });
+  order.attempt += 1;                          // a new payment needs a new idempotency key
+  try {
+    const p = await createPayment(order.alias, "order-" + order.id, order.amount, order.attempt);
+    order.paymentId = p.paymentId;
+    order.state = "PENDING";
+    res.json({ paymentId: p.paymentId });      // only the id goes to the page
+  } catch (e) {
+    res.status(502).json({ error: "payment_not_created" });
+  }
+});
+
+app.get("/api/orders/:id", (req, res) => {
+  const order = orders.get(req.params.id);
+  if (!order) return res.status(404).end();
+  res.json({ id: order.id, state: order.state }); // set to PAID or FAILED by your callback handler
+});
+
+app.use(express.static("public"));
+app.listen(process.env.PORT || 8080);
+```
+
+```python title="Your server (Python)"
+# server.py: flask --app server run     pip install flask cryptography requests
+# Uses create_payment from "Ask a user to pay" (create_payment.py) and the signed client from Signing.
+from flask import Flask
+from create_payment import create_payment, PaymentRefused
+
+app = Flask(__name__, static_folder="public", static_url_path="")
+orders = {"8841": {"id": "8841", "alias": "u_p_a77cb65c9b1b3057f9b66260f9142a30", "amount": 2500,
+                   "state": "NEW", "attempt": 0}}
+
+@app.post("/api/orders/<order_id>/pay")
+def pay(order_id):
+    order = orders.get(order_id)            # in real life: the signed-in user's order
+    if not order or order["state"] == "PAID":
+        return {"error": "not_payable"}, 409
+    order["attempt"] += 1                   # a new payment needs a new idempotency key
+    try:
+        p = create_payment(order["alias"], "order-" + order_id, order["amount"], order["attempt"])
+    except PaymentRefused:
+        return {"error": "payment_not_created"}, 502
+    order["paymentId"], order["state"] = p["paymentId"], "PENDING"
+    return {"paymentId": p["paymentId"]}    # only the id goes to the page
+
+@app.get("/api/orders/<order_id>")
+def get_order(order_id):
+    order = orders.get(order_id)
+    if not order:
+        return "", 404
+    return {"id": order["id"], "state": order["state"]}  # set to PAID or FAILED by your callback handler
+```
+
+</CodeTabs>
+
+## The result
+
+| `status` | Means | What your page shows |
+| --- | --- | --- |
+| `"succeeded"` | Adera read a successful charge from Stripe when the screen closed. | "Thank you", then confirm with your server. |
+| `"failed"` | The card was declined (or the payment expired) and the user closed the screen. The payment is over. | "The payment did not go through." To try again, your server creates a **new** payment. |
+| `"cancelled"` | The user closed the screen without paying. | "Payment not finished." The same `paymentId` can be opened again until it expires (30 minutes). |
+| `"pending"` | The bank is still deciding, or Adera could not reach Stripe at that moment. | "Your bank is still confirming the payment." Wait for the callback. |
+
+If the payment is already final when the page opens it (paid on another device, or expired), the screen shows the outcome briefly and the call resolves at once with `"succeeded"` or `"failed"`.
+
+<Callout type="danger" title="The page's result is only a hint">
+Never ship an order or unlock content because the page said `succeeded`. A page can be faked or changed by anyone who controls the browser. Ship only when **your server** received a verified `payment.succeeded` callback, or when `GET /v1/payments/{id}` says `SUCCEEDED`.
+</Callout>
+
+## Errors
+
+The call rejects only **before** the screen opens. Once the screen is open, it always resolves. A user closing the screen is not an error: it resolves with `"cancelled"`.
+
+| `e.code` | When | What to do |
+| --- | --- | --- |
+| `invalid_params` | Not a payment id, or not a payment of this user. | Check that your server returned the right id for the signed-in user. |
+| `busy` | A payment screen or a permission dialog is already open. | Wait for the first one. |
+| `app_not_live` | Your app was paused or suspended. | Nothing; payments are not possible. |
+| `session_expired`, `account_not_active` | The user's Adera session or account. | Ask the user to sign in to Adera again. |
+| `service_unavailable` | Payments are switched off, or Adera can not be reached. | Try later. |
+| `too_many_requests`, `internal_error` | Too many calls, or something unexpected. | Try again later. |
+
+If `window.adera.requestPayment` does not exist, the user's Adera app is too old: ask them to update it.
+
+## Checklist
+
+- [ ] The page receives only the `paymentId`, never your key or the amount to charge.
+- [ ] You check that `requestPayment` exists before you call it.
+- [ ] You handle all four statuses and the errors.
+- [ ] You never ship on the page's `succeeded` alone.
+- [ ] After `failed`, a new attempt creates a new payment.
+
+## Related
+
+- [The bridge](/mini-app/bridge)
+- [Callbacks](/payments/callbacks)
+- [Check a payment](/payments/status)

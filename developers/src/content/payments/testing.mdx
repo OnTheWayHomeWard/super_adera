@@ -1,0 +1,79 @@
+---
+title: Test payments
+description: Stripe test cards on the sandbox, how to test your own app step by step, and what Bridge Lab's payment tests PY01 to PY06 check.
+order: 70
+---
+
+The sandbox runs Stripe in **test mode**. No real money moves, and only Stripe's test card numbers work. Bridge Lab, Adera's test mini app, takes payments exactly the way your app should, so you can compare.
+
+## Test cards
+
+Use any future expiry date, any 3-digit CVC and any postcode.
+
+| Card number | Result | Your server gets |
+| --- | --- | --- |
+| `4242 4242 4242 4242` | Succeeds | `payment.succeeded` |
+| `4000 0000 0000 0002` | Declined (`generic_decline`) | `payment.failed` with `failureCode` `generic_decline`, after the user closes the screen |
+| `4000 0025 0000 3155` | Asks for 3-D Secure | The test bank's screen appears in the app. **Complete**: `payment.succeeded`. **Fail**: declined. |
+
+More test cards are in Stripe's documentation (docs.stripe.com/testing).
+
+## Test your own app, step by step
+
+<Steps>
+<Step title="Get set up">
+Your app has `pay.request`, its currencies and limits, a callback URL, and a sandbox key with your server's address allowed. See [Payments › Before you start](/payments#before-you-start).
+</Step>
+<Step title="Check the refusals first">
+No phone needed. A currency your app may not take: `400 currency_not_allowed`. More than your maximum: `400 amount_above_maximum`. The same `idempotencyKey` and body twice: `200` with `"replayed": true`.
+</Step>
+<Step title="Pay with 4242">
+On a test phone with the sandbox Adera app and a [test user](/testing/test-data): open your mini app and pay with `4242 4242 4242 4242`. Your server must receive a verified `payment.succeeded` with `fee` and `net`.
+</Step>
+<Step title="Decline with 4000 0000 0000 0002">
+Pay, see the decline, close the screen. Your page gets `failed` or `cancelled`; your server gets `payment.failed`.
+</Step>
+<Step title="Let one expire">
+Create a payment and do nothing for 30 minutes. Your server gets `payment.failed` with status `EXPIRED`.
+</Step>
+<Step title="Test your retries">
+Make your callback endpoint answer `500` once. The same `Idempotency-Key` arrives again about a minute later. Your order must be marked paid only once.
+</Step>
+<Step title="Check the portal">
+The payment appears in **Money › Transactions** with its fee and net, and in the pending balance.
+</Step>
+</Steps>
+
+<Callout type="tip" title="Testing callbacks without a phone">
+Create a payment and wait 30 minutes: `payment.failed` with `EXPIRED` arrives without anyone paying. It is a good first test of your signature check.
+</Callout>
+
+## Bridge Lab's payment tests
+
+Bridge Lab is opened from the Adera app (see [Bridge Lab](/testing/bridge-lab)). Its tests in the **Payments** group create a 15.00 USD payment from Bridge Lab's server, open it with `adera.requestPayment`, and then check what Adera recorded and which callback Bridge Lab's server received.
+
+| Test | What it checks |
+| --- | --- |
+| PY01 | Pay with `4242`: the screen shows Bridge Lab, "Bridge Lab test payment" and 15.00 USD; the page gets `succeeded`; Adera has `SUCCEEDED`. |
+| PY02 | A declined card (`4000 0000 0000 0002`), then close: the decline is shown in plain words; the page gets `failed` or `cancelled`; Adera has `FAILED`; a signed `payment.failed` arrives. |
+| PY03 | 3-D Secure (`4000 0025 0000 3155`): the test bank's screen appears inside the app; after **Complete** the page gets `succeeded`. |
+| PY04 | A currency the app may not take (ETB) is refused: `400 currency_not_allowed`. No screen opens. |
+| PY05 | More than the app's maximum (500.01 USD) is refused: `400 amount_above_maximum`. No screen opens. |
+| PY06 | After PY01, Bridge Lab's server receives a signed `payment.succeeded` with all fields and an `Idempotency-Key`. |
+
+The real answers on [Ask a user to pay](/payments/request) and [Payment callbacks](/payments/callbacks) come from these runs. If a test says "not developed", the Adera app on that phone does not have the payment screen yet: update the app.
+
+## Checklist before you go live
+
+- [ ] Payments are created only by your server, with a unique `idempotencyKey`.
+- [ ] Your page checks that `requestPayment` exists and handles all four results and every error.
+- [ ] Orders are marked paid only from a verified `payment.succeeded` or `GET /v1/payments/{id}`.
+- [ ] Repeated callbacks change nothing; a success after a failure wins.
+- [ ] `amount` and `currency` in the callback are checked against the order.
+- [ ] You tested `4242`, a declined card, 3-D Secure and an expired payment.
+
+## Related
+
+- [Bridge Lab](/testing/bridge-lab)
+- [Test data](/testing/test-data)
+- [Payment callbacks](/payments/callbacks)

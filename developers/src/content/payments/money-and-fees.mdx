@@ -1,0 +1,79 @@
+---
+title: Money and fees
+description: Where the money of a successful payment goes, Adera's fee, the holding period, and how you withdraw it in the partner portal.
+order: 60
+---
+
+Users pay Adera. Adera keeps its fee and holds the rest for you, **per mini app and per currency**. You see every amount in the partner portal and withdraw it to your own account.
+
+<Flow steps={["Payment succeeds", "Pending (holding period)", "Available", "Withdrawal", "Paid out"]} />
+
+## From payment to your bank, step by step
+
+<Steps>
+<Step title="A payment succeeds">
+Its **net** amount (amount minus Adera's fee) goes to your app's **pending** balance in that currency. The callback and `GET /v1/payments/{id}` show `fee` and `net`.
+</Step>
+<Step title="The holding period passes">
+After the holding period (7 days on the sandbox) the net amount moves to **available**. `GET /v1/payments/{id}` shows when, in `availableAt`.
+</Step>
+<Step title="You ask for a withdrawal">
+An Owner or Finance member asks for a withdrawal from the available balance in the portal. Your company must be verified. The amount is reserved.
+</Step>
+<Step title="Adera pays it out">
+Adera approves the withdrawal. USD goes to your Stripe account (connected from the portal); ETB goes to your approved bank account.
+</Step>
+</Steps>
+
+See [Withdrawals and payout accounts](/portal/withdrawals-and-payout-accounts) for the screens.
+
+## Fees
+
+Adera keeps a percentage of each **successful** payment: **5%** for card payments on the sandbox.
+
+- The fee is taken from **your share**. It is never added to the user's amount: the user pays exactly what you asked.
+- It is rounded to the nearest minor unit (cent or santim).
+- It is fixed when the payment is created. A later fee change never changes an older payment.
+- Failed and expired payments cost nothing.
+
+| Example | Value |
+| --- | --- |
+| The user pays | 25.00 USD (`amount` 2500) |
+| Adera's fee, 5% | 1.25 USD (`fee` 125) |
+| Your share | 23.75 USD (`net` 2375), pending for 7 days, then available |
+
+These are the numbers of the real sandbox payment on [Payment callbacks](/payments/callbacks#a-real-paymentsucceeded).
+
+## Holding period and minimums
+
+| Setting | Sandbox value |
+| --- | --- |
+| Holding period | 7 days after the payment |
+| Smallest withdrawal | 20 USD, or 500 ETB |
+| A new payout account can be used | 48 hours after Adera approves it |
+
+Adera sets these for all partners and may change them. A change never applies to payments already made.
+
+## Who may see and move money
+
+| Role | Balances and transactions | Withdraw | Payout accounts |
+| --- | --- | --- | --- |
+| Owner | yes | yes (company verified) | yes |
+| Finance | yes | yes (company verified) | no |
+| Manager, Viewer | yes | no | no |
+| Developer | no | no | no |
+
+## In the partner portal
+
+- **Money › Balances**: available, pending, next release, in withdrawal, per app and currency.
+- **Money › Transactions**: every payment with its fee, net and **Available from** date.
+- **Money › Statement**: a monthly statement, also as CSV.
+- **Money › Withdrawals** and **Payout accounts**.
+
+See [Money in the partner portal](/portal/money).
+
+## Related
+
+- [Money in the partner portal](/portal/money)
+- [Withdrawals and payout accounts](/portal/withdrawals-and-payout-accounts)
+- [Team and roles](/portal/team-and-roles)

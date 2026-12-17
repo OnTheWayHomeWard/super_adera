@@ -1,0 +1,280 @@
+---
+title: Ask a user to pay
+description: POST /v1/payments, signed by your server, asks Adera to charge one user one amount. Every field, real answers from the sandbox, and every error.
+order: 20
+---
+
+Your server calls `POST /v1/payments` to ask Adera to charge one user one amount. Adera answers with a `paymentId`. Creating a payment **charges nothing**: it only prepares Adera's payment screen for that user. Your page then [opens it](/payments/open).
+
+<Callout type="warning" title="Create payments on your server, never in your page">
+The request is signed with your private key, and only your server knows the real price of the order.
+</Callout>
+
+<Endpoint method="POST" path="/v1/payments" auth="Signed (ADERA-SIG-1)" />
+
+| | |
+| --- | --- |
+| Auth | ADERA-SIG-1 signature from one of your app's allowed server addresses. See [Signing](/server-api/signing). |
+| Capability | `pay.request` |
+| Rate limit | 600 calls a minute per client address. |
+| Answer | Signed by Adera, like every server API answer. |
+
+## The body
+
+<Params>
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `amount` | integer | yes | In minor units (cents, santim): `2500` is 25.00. From 1 to 99,999,999, within your app's minimum and maximum. USD: at least `50` (0.50 USD). |
+| `currency` | string | yes | `USD` or `ETB`, in capitals, and allowed for your app. |
+| `userAlias` | string | yes | The user's alias in your app: `u_p_` and then 1 to 60 of `A-Z a-z 0-9 _`. |
+| `orderRef` | string | yes | Your order reference, 1 to 100 printable characters. It comes back in every callback. The payment screen shows "Order" and this reference when you send no description. |
+| `idempotencyKey` | string | yes | 1 to 100 of `A-Z a-z 0-9 _ . : -`, unique per payment in your app. Reuse it only to retry the same request. |
+| `description` | object | no | What the user pays for, per language: `{"en": "...", "am": "..."}`. `en` is required; each text up to 200 characters. Shown on the payment screen. |
+| `metadata` | object | no | Your own JSON, at most 2 KB. Returned by `GET /v1/payments/{id}`. Never shown to the user. |
+
+</Params>
+
+Unknown fields are refused with `400 validation_failed`.
+
+### Minor units
+
+| You want | `currency` | `amount` |
+| --- | --- | --- |
+| 25.00 USD | `USD` | `2500` |
+| 0.50 USD (the smallest USD payment) | `USD` | `50` |
+| 150.00 ETB | `ETB` | `15000` |
+
+## Step by step
+
+<Steps>
+<Step title="Get the user's alias">
+You get it when the user opens your mini app (see [User ids](/server-api/user-ids)). Keep it with the order.
+</Step>
+<Step title="Choose an idempotency key">
+For example your order id plus an attempt number: `order-8841-1`. Store it with the order before you call.
+</Step>
+<Step title="Send the signed request">
+Use the client from [Signing](/server-api/signing#complete-code) (code below).
+</Step>
+<Step title="Keep the paymentId">
+Save `paymentId` with your order and give it to your page.
+</Step>
+<Step title="Wait for the callback">
+Ship the order only after a verified `payment.succeeded`. See [Callbacks](/payments/callbacks).
+</Step>
+</Steps>
+
+## Real answers from the sandbox
+
+These were sent by Bridge Lab's server, Adera's test mini app, in Stripe test mode. Signatures are shortened.
+
+### Created: 201
+
+<Exchange title="Real request and answer from the sandbox" status="201">
+
+```http
+POST $ADERA_API/v1/payments
+X-Adera-Key-Id: ak_dev_…
+X-Adera-Timestamp: …
+X-Adera-Signature: …
+Content-Type: application/json
+
+{
+  "amount": 2500,
+  "currency": "USD",
+  "userAlias": "u_p_…",
+  "orderRef": "lab-mxopawv9-104f",
+  "idempotencyKey": "lab-mxopawv9-104f",
+  "description": {"en": "Bridge Lab test payment", "am": "የብሪጅ ላብ ሙከራ ክፍያ"}
+}
+```
+
+```json
+{
+  "paymentId": "93b15262-d9c3-4af9-95cc-4bb6bd6ccd01",
+  "status": "CREATED",
+  "amount": 2500,
+  "currency": "USD",
+  "expiresAt": "2026-12-15T13:21:55.192682Z"
+}
+```
+
+</Exchange>
+
+`status` is `CREATED` and `expiresAt` is 30 minutes later. (Bridge Lab also sent a small `metadata` object, left out here.)
+
+### A currency your app may not take: 400
+
+<Exchange title="Real request and answer from the sandbox" status="400">
+
+```http
+POST $ADERA_API/v1/payments
+Content-Type: application/json
+
+{"amount": 2500, "currency": "ETB", "userAlias": "u_p_…", "orderRef": "…", "idempotencyKey": "…"}
+```
+
+```json
+{"error": "currency_not_allowed", "fields": {"currency": "allowed: USD"}}
+```
+
+</Exchange>
+
+### More than your app's maximum: 400
+
+<Exchange title="Real request and answer from the sandbox" status="400">
+
+```http
+POST $ADERA_API/v1/payments
+Content-Type: application/json
+
+{"amount": 900000, "currency": "USD", "userAlias": "u_p_…", "orderRef": "…", "idempotencyKey": "…"}
+```
+
+```json
+{"error": "amount_above_maximum", "maximum": 50000, "fields": {"amount": "at most 50000 (minor units)"}}
+```
+
+</Exchange>
+
+Both refused requests were otherwise like the `201` above. Nothing was created and no user saw anything.
+
+### The same request again: 200
+
+```json title="Response 200 (example)"
+{
+  "paymentId": "93b15262-d9c3-4af9-95cc-4bb6bd6ccd01",
+  "status": "CREATED",
+  "amount": 2500,
+  "currency": "USD",
+  "expiresAt": "2026-12-15T13:21:55.192682Z",
+  "replayed": true
+}
+```
+
+The same `idempotencyKey` with the same body returns the same payment with `"replayed": true`. Treat it like the `201`. `status` shows the payment as it is now.
+
+## Code
+
+The examples use the signed clients from [Signing](/server-api/signing#complete-code) (`adera-client.js` and `adera_client.py`). They read `ADERA_API`, `ADERA_KEY_ID` and `ADERA_PRIVATE_KEY_FILE`.
+
+<CodeTabs>
+
+```bash title="curl"
+# adera_call.sh is the curl + openssl script from the Signing page
+printf '%s' '{"amount":2500,"currency":"USD","userAlias":"u_p_a77cb65c9b1b3057f9b66260f9142a30","orderRef":"order-8841","idempotencyKey":"order-8841-1","description":{"en":"2 tickets to the Timket concert"}}' > pay.json
+./adera_call.sh POST /v1/payments pay.json
+```
+
+```js title="Node.js"
+// create-payment.js: node create-payment.js u_p_a77cb65c9b1b3057f9b66260f9142a30 order-8841 2500
+const { call } = require("./adera-client");
+
+async function createPayment(userAlias, orderId, amountCents, attempt = 1) {
+  const r = await call("POST", "/v1/payments", {
+    amount: amountCents,
+    currency: "USD",
+    userAlias,
+    orderRef: orderId,
+    idempotencyKey: orderId + "-" + attempt,        // the same key on every retry of this attempt
+    description: { en: "2 tickets to the Timket concert" },
+    metadata: { orderId },
+  });
+  if (r.status === 201 || r.status === 200) return r.body;   // 200 = a retry of the same request
+  const err = new Error("payment refused: " + r.status + " " + (r.body && r.body.error));
+  err.answer = r;
+  throw err;
+}
+
+if (require.main === module) {
+  const [alias, orderId, amount] = process.argv.slice(2);
+  createPayment(alias, orderId, Number(amount)).then(
+    (p) => console.log("open this in your page:", p.paymentId, p.status, p.expiresAt),
+    (e) => console.error(e.message, JSON.stringify(e.answer && e.answer.body)));
+}
+
+module.exports = { createPayment };
+```
+
+```python title="Python"
+# create_payment.py: python create_payment.py u_p_a77cb65c9b1b3057f9b66260f9142a30 order-8841 2500
+import sys
+from adera_client import call
+
+class PaymentRefused(Exception):
+    pass
+
+def create_payment(user_alias: str, order_id: str, amount_cents: int, attempt: int = 1) -> dict:
+    r = call("POST", "/v1/payments", {
+        "amount": amount_cents,
+        "currency": "USD",
+        "userAlias": user_alias,
+        "orderRef": order_id,
+        "idempotencyKey": f"{order_id}-{attempt}",   # the same key on every retry of this attempt
+        "description": {"en": "2 tickets to the Timket concert"},
+        "metadata": {"orderId": order_id},
+    })
+    if r.status_code in (200, 201):                  # 200 = a retry of the same request
+        return r.json()
+    raise PaymentRefused(f"{r.status_code} {r.json()}")
+
+if __name__ == "__main__":
+    p = create_payment(sys.argv[1], sys.argv[2], int(sys.argv[3]))
+    print("open this in your page:", p["paymentId"], p["status"], p["expiresAt"])
+```
+
+</CodeTabs>
+
+## Every answer
+
+| Status | Body | When | What to do |
+| --- | --- | --- | --- |
+| `201` | `paymentId`, `status`, `amount`, `currency`, `expiresAt` | Created. | Open it in your page. |
+| `200` | the same, plus `"replayed": true` | The same `idempotencyKey` and the same body again. | Treat it like the `201`: it is the same payment. |
+| `400` | `validation_failed` and `fields` | A field is missing, wrong, or unknown. `fields` names each one. | Fix the request. |
+| `400` | `currency_not_allowed` and `fields.currency` (for example "allowed: USD") | Your app may not take this currency, or no currency yet. | Use an allowed currency, or send a Payment settings request. |
+| `400` | `amount_below_minimum` and `minimum` | Below your app's minimum (USD: at least 50). | Raise the amount. |
+| `400` | `amount_above_maximum` and `maximum` | Above your app's maximum. | Split the order, or send a Payment settings request. |
+| `403` | `capability_not_granted` and `capability` | Your app does not have `pay.request`. | Ask for the capability. |
+| `403` | `provider_disabled` | Adera switched card payments off. | Tell the user payments are not available now; try later. |
+| `403` | `unknown_app` | Your app is not set up for payments. | Contact Adera support. |
+| `409` | `idempotency_key_reused` | The key was used before with a different body. | Use a new key for a new payment. |
+| `422` | `user_unreachable` | No Adera user has this alias in your app, or the account is gone. | Check the alias. |
+| `503` | `payments_disabled` | Adera stopped all payments for a while. | Try later. |
+| `401`, `403` | signature errors | A signing, key, environment or server address check failed. | See [Errors](/server-api/errors). |
+| `429` | from the gateway | More than 600 calls a minute. | Slow down and retry. |
+
+Validation errors look like this:
+
+```json title="Response 400 (example)"
+{
+  "error": "validation_failed",
+  "fields": {
+    "amount": "required: a whole number of minor units (cents, santim), 1 to 99999999",
+    "userAlias": "required: the user's id for your app (u_p_...)"
+  }
+}
+```
+
+## Retrying safely
+
+- On a timeout, a network error or a `5xx`, send **exactly the same body** with the **same `idempotencyKey`**. You get the same payment back, never a second one.
+- The repeat check runs before the other checks. So a retry of a request that was created answers `200` even if your settings changed meanwhile.
+- After `payment.failed` (declined, expired), the order needs a **new** payment: raise the attempt number to get a new key.
+- Do not send the same key with a different amount or user: that is `409 idempotency_key_reused`.
+
+## Checklist
+
+- [ ] Payments are created on your server, never in your page.
+- [ ] Amounts are whole numbers in minor units.
+- [ ] Each payment has its own `idempotencyKey`, stored before the call.
+- [ ] Retries send the same body and key.
+- [ ] Your server checks the signature of Adera's answer (the clients from [Signing](/server-api/signing) do).
+- [ ] You keep `paymentId` with your order.
+
+## Related
+
+- [Open the payment in your page](/payments/open)
+- [Callbacks](/payments/callbacks)
+- [Errors](/server-api/errors)

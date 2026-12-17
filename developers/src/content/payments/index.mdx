@@ -1,0 +1,118 @@
+---
+title: Payments
+description: Take a card payment from an Adera user. Your server asks Adera to charge the user, your page opens Adera's payment screen, and Adera tells your server the result.
+order: 10
+---
+
+Your mini app can ask a user to pay: for a ride, a ticket, an order. **Your server** asks Adera to charge the user. **Your page** opens Adera's payment screen. Adera tells your server the result with a **signed callback**. You never see card numbers.
+
+<Flow steps={["Your server: POST /v1/payments", "Your page: adera.requestPayment", "User pays on Adera's screen", "Adera: signed callback to your server", "Money in your balance"]} />
+
+## What you can take today
+
+| | Today | Later |
+| --- | --- | --- |
+| Methods | Cards that Stripe, Adera's card processor, accepts (mostly cards issued outside Ethiopia) | Apple Pay and Google Pay on the same screen: coming soon. Nothing changes for you. |
+| Currencies | USD | ETB: the API already accepts it, but a way to collect ETB is coming soon. |
+| Environment | Sandbox, with Stripe test cards (no real money) | Production: coming soon |
+
+## What the user sees
+
+<Steps>
+<Step title="Your page">
+The user taps your own **Pay** button.
+</Step>
+<Step title="Adera's payment screen">
+A sheet opens over your page. It shows your app's logo and name, what the user pays for (your description), and the amount in large letters, with the line "You pay exactly this amount. No fee is added."
+</Step>
+<Step title="The card">
+The user types a card number, expiry and CVC into Stripe's card fields. If the bank asks for an extra check (3-D Secure), the bank's screen appears inside the app. If a card is declined, the user sees why in plain words and can try another card.
+</Step>
+<Step title="Back to your page">
+The sheet closes. Your page gets a short result (`succeeded`, `failed`, `cancelled` or `pending`) and shows the next screen.
+</Step>
+</Steps>
+
+## How it works
+
+<Steps>
+<Step title="Your server creates the payment">
+It calls `POST /v1/payments`, signed with your key, with the amount, the currency, the user's alias and your order reference. Adera answers with a `paymentId`. See [Ask a user to pay](/payments/request).
+</Step>
+<Step title="Your page opens it">
+Your server gives the `paymentId` to your page. Your page calls `adera.requestPayment(paymentId)`. See [Open the payment](/payments/open).
+</Step>
+<Step title="The card goes to Stripe">
+The card goes from the phone straight to Stripe. Adera reads the result from Stripe.
+</Step>
+<Step title="Adera tells your server">
+Adera calls your callback URL with a signed `payment.succeeded` or `payment.failed`. You can also read the payment with `GET /v1/payments/{id}`. See [Callbacks](/payments/callbacks) and [Check a payment](/payments/status).
+</Step>
+<Step title="The money reaches you">
+The amount, minus Adera's fee, goes to your app's **pending** balance in the partner portal. After the holding period it becomes **available**, and you ask for a **withdrawal**. See [Money and fees](/payments/money-and-fees).
+</Step>
+</Steps>
+
+<Callout type="info" title="Why it works this way">
+Card data never touches your servers or Adera's, so neither of you needs card-data certification. The payment screen is Adera's, so users see the same trusted screen in every mini app, and a page can not change the amount. The result reaches your server from Adera, signed, so a faked page can not mark an order paid.
+</Callout>
+
+## The rules
+
+| Rule | What it means for you |
+| --- | --- |
+| Capability `pay.request` | Adera must grant it to your app. Without it, `POST /v1/payments` answers `403 capability_not_granted`. |
+| Currencies and limits | Adera sets, per app, which currencies you may take and a minimum and maximum amount. USD has a floor of 0.50 USD. |
+| Minor units | Amounts are whole numbers of the smallest unit: cents for USD, santim for ETB. `2500` USD is 25.00 USD. |
+| Idempotency | Every request carries your `idempotencyKey`. A retry with the same key and body returns the same payment, never a second charge. |
+| Your own users only | You name the user by their alias in your app (`u_p_...`). Only that user can see and pay the payment. |
+| 30 minutes | A payment nobody pays expires after 30 minutes. You get `payment.failed` with status `EXPIRED`. |
+| Trust the callback, not the page | Ship the order only after a verified `payment.succeeded`, or when `GET /v1/payments/{id}` says `SUCCEEDED`. |
+| Fee | Adera keeps a fee from each successful payment (5% on the sandbox). The user pays exactly the amount you asked. |
+
+## Before you start
+
+<Steps>
+<Step title="A key and your server's address">
+You can already sign calls to the server API. See [Signing](/server-api/signing).
+</Step>
+<Step title="The capability pay.request">
+In the partner portal: **Requests › New request › Grant a capability**, pick `pay.request`. See [Change requests](/portal/change-requests).
+</Step>
+<Step title="Payment settings">
+A **Payment settings** request: the currencies you want and your minimum and maximum amount. Leave a limit empty for none.
+</Step>
+<Step title="A callback URL">
+A **URLs** request with your callback URL, if you do not have one yet. Payment results arrive there, next to your other callbacks. See [Callbacks](/server-api/callbacks).
+</Step>
+</Steps>
+
+## The API at a glance
+
+| Who calls | Call | What it does | Page |
+| --- | --- | --- | --- |
+| Your server calls Adera | `POST /v1/payments` | Ask a user to pay | [Ask a user to pay](/payments/request) |
+| Your page calls the Adera app | `adera.requestPayment(paymentId)` | Open Adera's payment screen | [Open the payment](/payments/open) |
+| Adera calls your server | `POST` your callback URL | `payment.succeeded` or `payment.failed`, signed | [Callbacks](/payments/callbacks) |
+| Your server calls Adera | `GET /v1/payments/{paymentId}` | The payment now | [Check a payment](/payments/status) |
+
+## Words used in this section
+
+| Word | Meaning |
+| --- | --- |
+| Payment | One charge you asked for. Its id is the `paymentId` (a UUID). |
+| Alias | The user's id in your app (`u_p_...`). You get it when the user opens your mini app. |
+| `orderRef` | Your own order reference. It comes back in every callback. |
+| Minor units | Cents (USD) or santim (ETB). 100 minor units are 1 USD or 1 ETB. |
+| Stripe | Adera's card processor. |
+| Fee, net | Adera's share of a successful payment, and what remains for you (`net = amount - fee`). |
+| Holding period | Days before a payment's net amount can be withdrawn (7 on the sandbox). |
+
+## Next steps
+
+<Cards>
+<Card title="Ask a user to pay" href="/payments/request" icon="card">Create a payment with a signed POST /v1/payments.</Card>
+<Card title="Open the payment" href="/payments/open" icon="code">Call adera.requestPayment from your page.</Card>
+<Card title="Callbacks" href="/payments/callbacks" icon="bell">Get payment.succeeded and payment.failed, signed.</Card>
+<Card title="Test payments" href="/payments/testing" icon="flask">Stripe test cards and Bridge Lab.</Card>
+</Cards>
