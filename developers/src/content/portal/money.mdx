@@ -1,0 +1,117 @@
+---
+title: Money
+description: Balances per currency, pending and available money, the holding period, fees, transactions and statements.
+order: 70
+---
+
+When users pay in your mini app, the money comes to Adera first. Adera keeps it for a **holding period**, takes its
+**fee**, and then you can **withdraw** it. The **Money** page shows where every amount is.
+
+Who sees it: Owner, Manager, Finance and Viewer (per mini app). Developers do not see money.
+See [Team and roles](/portal/team-and-roles). How your app takes payments: [Payments](/payments).
+
+<Flow steps={["User pays", "Pending (holding period)", "Available", "In withdrawal", "Paid out"]} />
+
+## Where the money is
+
+Money is kept **per mini app and per currency** (USD and ETB). The same app can have a USD balance and an ETB balance.
+
+| Bucket | Meaning |
+| --- | --- |
+| **Pending** | Payments that succeeded and are still in the holding period. You cannot withdraw them yet. |
+| **Available** | Out of the holding period. You can withdraw it. |
+| **In withdrawal** | You asked for a withdrawal and Adera has not paid it out yet. |
+| **Paid out** | Sent to your payout account. |
+
+The amounts in each bucket are **net**: the payment amount minus Adera's fee.
+
+## Holding period
+
+Card payments stay **pending for 7 days** (the normal holding period), then become **available**. Each transaction
+shows the date it becomes available (**Available from**). The **Balances** tab shows the **Next release** date for
+each app and currency. Adera moves due money every day, and also each time you open your balances.
+
+## Fees
+
+Adera takes a fee on each successful payment: **5% of the amount** for card payments, rounded to the nearest minor
+unit. The fee is fixed when the payment is created, so a later fee change never changes an old payment.
+
+| Example | Value |
+| --- | --- |
+| User pays | 200.00 ETB (`20000` minor units) |
+| Fee (5%) | 10.00 ETB |
+| Net to you | 190.00 ETB, pending for 7 days, then available |
+
+Adera sets the fee and the holding period for all partners and may change them; the change never applies to payments already made. Each transaction shows its own fee and its own **Available from** date.
+
+## Balances tab
+
+One row per mini app and currency:
+
+| Column | Meaning |
+| --- | --- |
+| Available | You can withdraw this now |
+| Pending | Still in the holding period |
+| Next release | When the next pending money becomes available |
+| In withdrawal | Waiting to be paid out |
+| Total received | Everything users paid, before fees |
+| Fees | Everything Adera took as fees |
+| Paid out | Everything already sent to you |
+
+## Transactions tab
+
+Every payment users made in your mini apps.
+
+- **Filter** by mini app, currency, status and date range, or search an **order reference** (the `orderRef` your
+  server sent when it created the payment).
+- **Columns**: date, mini app, order reference, amount, fee, net, status and available from.
+- Click a row to see the **details**: payment id, description, amount, fee, net, method, card (brand and last 4
+  digits only), paid date, available date, the withdrawal it went into, and a **timeline** of what happened.
+
+| Status | Meaning |
+| --- | --- |
+| <Badge tone="gray">Created</Badge> | Your server created it; the user has not paid yet |
+| <Badge tone="amber">Needs action</Badge> | The user must finish a step, such as 3-D Secure |
+| <Badge tone="blue">Processing</Badge> | The card network is working on it |
+| <Badge tone="green">Succeeded</Badge> | Paid. The net amount is pending. |
+| <Badge tone="red">Failed</Badge> | Not paid |
+| <Badge tone="gray">Expired</Badge> | The user did not pay in time (30 minutes) |
+
+Only **Succeeded** payments add money to your balance.
+
+## Statement tab
+
+A statement is **every movement of money** for one mini app and one currency, oldest first, with the balances after
+each line. Pick a mini app, a currency and (optionally) a date range.
+
+| Line | What happened |
+| --- | --- |
+| Payment received (pending) | A payment succeeded. Net amount into Pending. |
+| Holding period over (now available) | Money moved from Pending to Available. |
+| Withdrawal requested | Money moved from Available to In withdrawal. |
+| Withdrawal cancelled or rejected (back to available) | Money moved back to Available. |
+| Withdrawal paid out | Money left Adera to your payout account. |
+
+Each line shows its reference, the change in Pending, Available, In withdrawal and Paid out, the available balance and
+the total balance. The statement starts with an **opening balance** and ends with a **closing balance**.
+
+<Callout type="info" title="Nothing is ever edited">
+Adera keeps money in an append-only ledger: a line is never changed or deleted. A correction is always a new line, so
+your statement always adds up.
+</Callout>
+
+## Download as CSV
+
+Both **Transactions** and **Statement** have **Download CSV**. The file has the same filters you picked on screen.
+Open it in a spreadsheet or import it into your accounting tool.
+
+## Amounts and minor units
+
+The portal shows normal amounts (`10.50 USD`). The API uses minor units (`1050`). See
+[Core concepts](/get-started/core-concepts#minor-units).
+
+## Related pages
+
+- [Withdrawals and payout accounts](/portal/withdrawals-and-payout-accounts)
+- [Payments](/payments)
+- [Request a payment](/payments/request)

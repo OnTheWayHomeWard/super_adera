@@ -1,0 +1,68 @@
+---
+title: Security
+description: See where you are signed in, replace your authenticator app, and (owner) read what your team did.
+order: 90
+---
+
+Open **Security** in the menu. Everyone sees their own sessions and authenticator app. The owner also sees the
+team's activity.
+
+## Where you are signed in
+
+A table of every session of **your** account:
+
+| Column | Meaning |
+| --- | --- |
+| Device | The browser and system. The one you use now has a green **This device** tag. |
+| IP address | Where the sign-in came from |
+| Signed in | When |
+| Expires | When the session ends by itself (up to 30 days after sign-in) |
+
+- **Sign out** on a row ends that one session.
+- **Sign out all other devices** ends every session except this one. Use it if you signed in on a shared computer, or
+  lost a laptop.
+
+## Authenticator app
+
+You use an authenticator app for the second sign-in step. If you got a new phone, set it up again here.
+
+<Steps>
+  <Step title="Start">
+    Click **Set up a new authenticator app** and confirm "Your current authenticator app will stop working. Continue?"
+  </Step>
+  <Step title="Scan">
+    Scan the new QR code with the app on your new phone (or type the secret).
+  </Step>
+  <Step title="Confirm">
+    Enter the code the new app shows. The portal says "The new authenticator app is set up." The old one stops working.
+  </Step>
+</Steps>
+
+For safety this needs a **recent sign-in**. If the portal says "For safety, sign out and sign in again, then retry
+within a few minutes", do exactly that.
+
+Lost the old phone and cannot sign in at all? See [Sign in](/portal/sign-in#lost-your-phone-or-authenticator-app).
+
+## Team activity (owner)
+
+The owner sees **what people in your company did in the portal**: who, what action, about what, and when.
+For example: a change request created, cancelled or discussed, a member added, changed or removed, contact details
+changed, a document uploaded, a session signed out.
+
+Money actions (payout accounts and withdrawals) are recorded too, and are visible to Adera.
+
+## Good habits
+
+- Each person uses their own account. Never share a sign-in or an authenticator.
+- Use a work email that your company controls, so access ends when someone leaves.
+- When someone leaves, the owner removes them under **Team** at once: they are signed out immediately.
+- Give each person the smallest role that works. See [Team and roles](/portal/team-and-roles).
+- Check **Payout accounts** from time to time. A new account for a currency you already use waits 48 hours before it
+  can be used: if you did not add it, tell Adera at once.
+- Keep your Server API private key out of the portal, email and chat. Adera never asks for it.
+
+## Related pages
+
+- [Sign in](/portal/sign-in)
+- [Team and roles](/portal/team-and-roles)
+- [Withdrawals and payout accounts](/portal/withdrawals-and-payout-accounts)

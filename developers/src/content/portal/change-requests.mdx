@@ -1,0 +1,172 @@
+---
+title: Change requests
+description: Ask Adera to change your mini app's settings. Every request type, what to fill in, and how Adera decides.
+order: 50
+---
+
+You cannot change your mini app's settings yourself. You **ask** with a change request, and Adera **approves** or
+**declines** it with a reason. When Adera approves, the change is made at once. This keeps users safe: no mini app
+can give itself new powers.
+
+Owners, Managers and Developers can create, cancel and discuss requests. Finance and Viewer can only read them.
+See [Team and roles](/portal/team-and-roles).
+
+<Flow steps={["You send a request", "Adera's rules check it", "Pending", "Approved or Declined"]} />
+
+## Send a request
+
+<Steps>
+  <Step title="Start a new request">
+    Click **Requests → New request**, or a **Request ...** button on your mini app's page (it fills in the app and the type for you).
+  </Step>
+  <Step title="Choose the mini app and the type">
+    Pick the app, then what to change. The form shows the fields for that type, filled in with the current values.
+  </Step>
+  <Step title="Fill in the change">
+    See the table for each type below.
+  </Step>
+  <Step title="Add a message to Adera (optional)">
+    Explain why you need the change. Up to 1,000 characters. A good reason makes the review faster.
+  </Step>
+  <Step title="Send">
+    Click **Send request**. The portal says "Request sent. Adera will review it." The request is <Badge tone="amber">Pending</Badge>.
+  </Step>
+</Steps>
+
+Your request is checked with **the same rules Adera's own staff use**, the moment you send it. If something is not
+acceptable (a bad URL, a number out of range, a missing logo for going Live), you get the error at once, next to
+the field, and nothing is saved. Fix it and send again.
+
+A request changes the settings of the environment whose portal you use: the sandbox portal changes sandbox settings.
+
+## Request types
+
+### Grant a capability
+
+Ask Adera to let your app use a capability, for example `user.full_name` or `notify.sms`.
+
+| Field | Rule |
+| --- | --- |
+| Capability | Required. Pick from the list. |
+| Why you need it (English) | Required. 5 to 200 characters. Users read this in the permission dialog. |
+| Why you need it (Amharic), (Afaan Oromo) | Optional. 5 to 200 characters each. |
+
+Write the purpose for users, in plain words: "Show drivers near you." not "Location data for the dispatch module."
+
+### Remove a capability
+
+Stop using a capability your app has. Field: **Capability** (required).
+
+### Notification limits
+
+Change how many notifications your app may send on one channel.
+
+| Field | Rule |
+| --- | --- |
+| Channel | Required: `IN_APP`, `SMS` or `EMAIL` |
+| Per user per day, Per day, Distinct users per day, Total | Whole numbers, 0 or more. Empty means unlimited; 0 means none. |
+
+### Activity settings
+
+Change how your app's activity cards work. See [Activities](/activities).
+
+| Field | Rule |
+| --- | --- |
+| Activities on | On or off |
+| Allowed card types | Any of `info`, `yes_no`, `choice`, `dropdown`, `multi_choice`, `rating`, `text`, `status` |
+| Max cards | 1 to 10 |
+| Max hours a card stays | 1 to 720 |
+| Min refresh (seconds) | 30 to 3,600 |
+| Max card size (bytes) | 512 to 8,192 |
+| Feed URL, Answer URL | `https://` addresses |
+
+If Adera has stopped activities for your app, you cannot switch them back on with a request.
+
+### Payment settings
+
+Change which currencies and amounts your app may ask users to pay. See [Payments](/payments).
+
+| Field | Rule |
+| --- | --- |
+| Allowed currencies | At least one of `USD`, `ETB` |
+| Minimum amount, Maximum amount | In normal units, for example `10.50`. Empty means no limit. The minimum cannot be more than the maximum. |
+
+### URLs
+
+Change where your app is loaded from and where Adera sends callbacks. Fill in at least one field; empty fields keep
+their current value.
+
+| Field | Rule |
+| --- | --- |
+| Entry URL | `https://` (only `http://localhost` or `http://127.0.0.1` for local tests) |
+| Allowed origins | One per line. An origin only, like `https://app.example.com`: no path, no trailing `/` |
+| Callback URL | `https://` |
+
+### Server IPs
+
+The server addresses allowed to call the Server API for your app. This **replaces** the whole list.
+
+| Field | Rule |
+| --- | --- |
+| Allowed IPs | Required. One per line. IPv4 or IPv6 address, or a range like `203.0.113.0/24`. Up to 50 entries. |
+
+Give your public egress address, not a private one. A range that matches every address is refused in live.
+
+### Listing
+
+Change how your app appears in Adera. The fields show what is set now; change only what you need.
+
+| Field | Rule |
+| --- | --- |
+| Name (English, Amharic, Afaan Oromo) | Up to 100 characters each. English is required when you change the name. |
+| Description (English, Amharic, Afaan Oromo) | Up to 1,000 characters each. English is required when you change the description. |
+| Category | Up to 40 characters |
+
+The logo is not part of this form: send it to your Adera contact.
+
+### Status
+
+Pause your app, or bring it back live.
+
+| Field | Rule |
+| --- | --- |
+| New status | `LIVE` or `PAUSED` |
+
+Going **Live** needs a logo and a support email on the app. If Adera stopped your app, contact Adera instead.
+
+## How Adera decides
+
+| Status | Meaning |
+| --- | --- |
+| <Badge tone="amber">Pending</Badge> | Waiting for Adera. You can still cancel it. |
+| <Badge tone="green">Approved</Badge> | Adera approved it, and the change is made. It takes up to 15 seconds to reach every Adera service. |
+| <Badge tone="red">Declined</Badge> | Adera said no. The request page shows **Reason given by Adera**. |
+| <Badge tone="gray">Cancelled</Badge> | You cancelled it. Adera will not look at it any more. |
+
+The decision is always shown as made by "Adera", with the date.
+
+## Talk with Adera about a request
+
+Each request has a **Messages** thread. Open the request from **Requests**, write in **Write a message to Adera** (up to
+2,000 characters) and click **Send**. Adera's answers appear in the same thread, marked **Adera**; yours are marked **You**.
+Use it to answer Adera's questions or add details.
+
+## Cancel a request
+
+Open the request and click **Cancel request**, then confirm. Only <Badge tone="amber">Pending</Badge> requests can be
+cancelled. If Adera decided in the meantime, the portal says "This request is no longer pending."
+
+## Errors
+
+| Message | What to do |
+| --- | --- |
+| "Some fields are not acceptable. Fix the marked fields and try again." | Fix the fields shown in red. |
+| "This request is no longer pending." | Adera has already decided, or it was cancelled. Refresh. |
+| "Your role does not allow this." | Ask someone with the Owner, Manager or Developer role. |
+| "Your company's access is suspended." | Requests are blocked while your company is suspended. Contact Adera support. |
+
+## Related pages
+
+- [Your mini apps](/portal/your-mini-apps)
+- [Permissions](/mini-app/permissions)
+- [Notifications](/notifications)

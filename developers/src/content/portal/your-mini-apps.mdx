@@ -1,0 +1,116 @@
+---
+title: Your mini apps
+description: What you see for each mini app in the portal - settings, capabilities, limits, users, reviews and reports.
+order: 40
+---
+
+Click **Mini apps** in the menu to see every mini app linked to your company, with its status and your role.
+Click **Open** to see one app. Its page has tabs:
+
+| Tab | What it shows |
+| --- | --- |
+| **Overview** | Status, listing, entry URL, allowed origins, server IPs, callback URL per environment |
+| **Capabilities & permissions** | What your app may ask users for, and the sentence users read |
+| **Limits & settings** | Notification limits, activity settings, payment settings |
+| **Users** | Counts, anonymous ids and consent choices. Never names or phone numbers. |
+| **Reviews** | Ratings and review texts users wrote |
+| **Reports** | Problems users reported about your app or its activity cards |
+| **Requests** | Change requests for this app |
+| **Money** | Balances and transactions for this app (only roles with money) |
+
+Everything here is read-only. To change something, use the **Request ...** buttons: they open a
+[change request](/portal/change-requests) already filled in for this app. Adera creates and links mini apps; if an app
+is missing, contact Adera.
+
+## Overview
+
+| Card | What it is | Change it with |
+| --- | --- | --- |
+| Status | <Badge tone="gray">Draft</Badge>, <Badge tone="green">Live</Badge>, <Badge tone="amber">Paused</Badge> or <Badge tone="red">Stopped by Adera</Badge> | **Request status change** |
+| Listing | Name, description, category and languages users see | **Request listing change** |
+| Entry URL and allowed origins | Where the super app opens your page, and the other origins your page may use | **Request URL change** |
+| Allowed server IPs | The server addresses allowed to call the Server API for this app | **Request IP change** |
+| Environments | Per environment (sandbox, live): the allowed IPs and the callback URL | **Request URL change**, **Request IP change** |
+
+See [Core concepts](/get-started/core-concepts#entry-url-and-allowed-origins) for what these words mean.
+
+## Capabilities & permissions
+
+A table of every capability, with:
+
+- **Capability**: its name and key, for example "Text messages (SMS)" and `notify.sms`. Sensitive ones (personal
+  data) have an orange **Sensitive** tag.
+- **Group**: Your details, Location, Payments, Notifications or Activities.
+- **State**: <Badge tone="green">Granted</Badge> or not.
+- **What users are told**: the purpose sentence shown in the permission dialog.
+- A button: **Request** (ask Adera to grant it) or **Request removal**.
+
+Remember: a granted capability only means your app **may ask**. Each user still decides. See
+[Permissions](/mini-app/permissions).
+
+## Limits & settings
+
+**Notification limits**, one row per channel (in-app, SMS, email):
+
+| Column | Meaning |
+| --- | --- |
+| Per user per day | How many messages one user can get from your app in a day |
+| Per day | How many messages your app can send in a day |
+| Distinct users per day | How many different users your app can message in a day |
+| Total | How many messages in total (empty means no limit) |
+| Used today | What you used so far today |
+
+The starting limits Adera sets when it grants a channel:
+
+| Channel | Per user per day | Per day | Distinct users per day | Total |
+| --- | --- | --- | --- | --- |
+| In-app | 20 | 10,000 | 10,000 | Unlimited |
+| SMS | 3 | 100 | 100 | 1,000 |
+| Email | 5 | 500 | 500 | 10,000 |
+
+**Activity settings**: on or off, allowed card types, max cards, max hours a card stays, minimum refresh time, max card
+size, feed URL and answer URL. If Adera stopped activities for your app, a notice says so. See [Activities](/activities).
+
+**Payment settings**: allowed currencies and the minimum and maximum amount per payment. See [Payments](/payments).
+
+Ask for different values with a **Notification limits**, **Activity settings** or **Payment settings** request.
+
+## Users
+
+To protect people's privacy you see **counts and anonymous ids only**: never names, phone numbers or emails.
+
+- **Counts**: Users, Active (7 days), Active (30 days), New (30 days).
+- **Consent per capability**: how many users allowed, denied or were never asked, for each capability.
+- **The list**: each user's **anonymous id** (the same id your server gets as `sub`), first opened, last opened, and
+  their consent choices.
+
+Each id is only valid for your app. You can match it with your own records, because your server stores the same id.
+
+## Reviews
+
+The average rating, the number of reviews, and each review's rating and text. Click **Load more** for older ones.
+You cannot answer or hide reviews in the portal.
+
+## Reports
+
+Reports users made about your app or about one of its activity cards. **Who reported is never shown.**
+
+| Column | Values |
+| --- | --- |
+| About | The app, or an activity card |
+| Reason | `SPAM`, `SCAM`, `INAPPROPRIATE`, `BROKEN` or `OTHER` |
+| Note | What the user wrote, if anything |
+| Status | <Badge tone="amber">Open</Badge>, <Badge tone="blue">Reviewed</Badge>, <Badge tone="gray">Dismissed</Badge>, <Badge tone="red">Actioned</Badge> |
+
+Adera handles reports. Many reports can lead Adera to pause your app while it looks into them, so fix real problems fast.
+
+## Requests and Money
+
+- **Requests** lists this app's change requests. See [Change requests](/portal/change-requests).
+- **Money** shows this app's balances and transactions. See [Money](/portal/money).
+
+## Related pages
+
+- [Change requests](/portal/change-requests)
+- [Core concepts](/get-started/core-concepts)
+- [Go-live checklist](/get-started/checklist-go-live)

@@ -1,0 +1,97 @@
+---
+title: Team and roles
+description: The owner adds people and gives each one a role per mini app. What each role can do.
+order: 30
+---
+
+Every person at your company signs in with their own email and their own authenticator app. The **owner** adds
+them under **Team** and picks a **role for each mini app** they work on. A person can be a Developer on one app and a
+Viewer on another.
+
+## The roles
+
+| Role | In one sentence |
+| --- | --- |
+| **Owner** | The company owner: everything, on every mini app. There is one owner, set by Adera. |
+| **Manager** | Runs the app: sees everything, asks for changes, sees money. Cannot withdraw money. |
+| **Developer** | Builds the app: sees settings and users, asks for technical changes. Does not see money. |
+| **Finance** | Handles money: sees balances and transactions, asks for withdrawals. Cannot ask for app changes. |
+| **Viewer** | Reads only: sees settings, users, reviews and money. Cannot change or ask for anything. |
+
+## What each role can do
+
+This is the exact table Adera's servers enforce. The portal hides what your role cannot do; if you try anyway, the
+server refuses it.
+
+| Ability | Owner | Manager | Developer | Finance | Viewer |
+| --- | :---: | :---: | :---: | :---: | :---: |
+| Read the app's settings, capabilities, limits, users, reviews and reports | Yes | Yes | Yes | Yes | Yes |
+| Create, cancel and write messages on change requests | Yes | Yes | Yes | No | No |
+| Read money: balances, transactions, statement, withdrawals | Yes | Yes | No | Yes | Yes |
+| Request and cancel withdrawals | Yes | No | No | Yes | No |
+| Payout accounts, team, company details and documents | Yes | No | No | No | No |
+
+Everyone can read **Company & KYC** and use their own **Security** page. Only the owner sees **Team** and the
+team activity log.
+
+<Callout type="tip" title="Give the smallest role that works">
+A developer rarely needs money. A finance person rarely needs to change the app. Fewer rights mean fewer mistakes.
+</Callout>
+
+## Add a member
+
+Only the owner can do this.
+
+<Steps>
+  <Step title="Open Team">
+    Click **Team** in the menu, then **Add member**.
+  </Step>
+  <Step title="Fill in who they are">
+    | Field | Rule |
+    | --- | --- |
+    | Name | Required |
+    | Email | Required. Their own work email: they sign in with it. |
+    | Phone | Optional, with country code, for example `+251911234567` |
+  </Step>
+  <Step title="Pick their access">
+    Under **Access**, click **Add an app**, choose a mini app and a role. Repeat for each app they work on.
+    Pick at least one app.
+  </Step>
+  <Step title="Save">
+    The portal says "Member added. They get an email with how to sign in." The new member has the status
+    <Badge tone="blue">Invited</Badge> until their first sign-in, then <Badge tone="green">Active</Badge>.
+  </Step>
+</Steps>
+
+The new member follows [Sign in](/portal/sign-in): emailed code, then they set up their own authenticator app.
+
+## Change, resend, remove
+
+| Action | How | What happens |
+| --- | --- | --- |
+| Change access | **Edit access** on the member's row | Add or remove apps, or change the role per app. Takes effect within a minute. |
+| Resend the invitation | **Resend invite** | The invitation email is sent again ("Invite sent again."). |
+| Remove a member | **Remove**, then confirm | They are **signed out at once** and can no longer sign in. Status: <Badge tone="gray">Removed</Badge>. |
+
+The team list also shows each person's last sign-in and when they were invited.
+
+## The owner
+
+- The owner has every mini app of the company with the Owner role. The owner's row says "Company owner: every app".
+- The owner cannot be removed or edited in the portal. To change who the owner is, contact Adera support.
+- If your company is suspended, the team is read-only.
+
+## Errors
+
+| Message | Meaning |
+| --- | --- |
+| "A member with this email already exists." | This person is already on your team. Edit their access instead. |
+| "This email is already used by another account." | The address belongs to another Adera account. Use a different work email. |
+| "The owner cannot be removed here." | Contact Adera support to change the owner. |
+| "Only the company owner manages the team." | You are not the owner. |
+
+## Related pages
+
+- [Sign in](/portal/sign-in)
+- [Security](/portal/security)
+- [Change requests](/portal/change-requests)

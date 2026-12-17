@@ -1,0 +1,60 @@
+---
+title: The partner portal
+description: What the partner portal is, where it is, and what you do there.
+order: 10
+---
+
+The **partner portal** (Adera Partners) is the website where your company works with Adera. You see your mini apps,
+ask Adera for changes, manage your team, upload KYC documents, follow your money and ask for withdrawals.
+
+| Environment | Portal address |
+| --- | --- |
+| Sandbox | `$ADERA_API/partners`, where `$ADERA_API` is <Placeholder name="ADERA_API" /> |
+| Live | Coming soon |
+
+You get the address in your invitation email. There is no sign-up page: Adera creates the first account (the owner),
+and the owner adds the rest of the team. See [How partnership works](/get-started/how-partnership-works).
+
+## The menu
+
+| Menu item | What you find there | Who sees it |
+| --- | --- | --- |
+| **Home** | KYC state, your mini apps and your role in each, money at a glance, open requests | Everyone |
+| **Mini apps** | Each app's overview, capabilities, limits, users, reviews, reports, requests and money | Everyone, per app |
+| **Requests** | Every change request, its status and its messages; **New request** | Everyone |
+| **Money** | Balances, transactions, statement, withdrawals, payout accounts | Roles with money |
+| **Team** | Members and their roles per app | Owner |
+| **Company & KYC** | Company details, requested and uploaded documents | Everyone reads; the owner changes |
+| **Security** | Where you are signed in, your authenticator app, team activity | Everyone (team activity: owner) |
+
+What each person can do depends on their role in each mini app: see [Team and roles](/portal/team-and-roles).
+The portal hides what your role cannot do, and Adera's servers refuse it too. If you see
+"Not available for your role", ask your company owner.
+
+## Home
+
+Home shows four things at once:
+
+- **KYC**: whether your company is verified. If not, it lists what is still needed and links to **Company & KYC**.
+- **Your mini apps**: each app with its status and your role.
+- **Money**: available, pending (with the next release date), in withdrawal, and this month's payments and net
+  amount. Only shown if your role includes money.
+- **Open requests**: your pending change requests.
+
+<Callout type="warning" title="Suspended company">
+If Adera suspends your company, Home shows a red notice. You can still sign in and read, but requests and
+withdrawals are blocked. Contact Adera support.
+</Callout>
+
+## Pages in this section
+
+<Cards>
+  <Card title="Sign in" href="/portal/sign-in" icon="key">Email code plus authenticator app. No passwords.</Card>
+  <Card title="Team and roles" href="/portal/team-and-roles" icon="users">Add people and pick a role per mini app.</Card>
+  <Card title="Your mini apps" href="/portal/your-mini-apps" icon="code">Settings, capabilities, users, reviews and reports.</Card>
+  <Card title="Change requests" href="/portal/change-requests" icon="book">Ask Adera to change a setting.</Card>
+  <Card title="Company and KYC" href="/portal/company-and-kyc" icon="shield">Company details and documents.</Card>
+  <Card title="Money" href="/portal/money" icon="wallet">Balances, transactions and statements.</Card>
+  <Card title="Withdrawals and payout accounts" href="/portal/withdrawals-and-payout-accounts" icon="card">Get your money out.</Card>
+  <Card title="Security" href="/portal/security" icon="shield">Sessions, authenticator and team activity.</Card>
+</Cards>

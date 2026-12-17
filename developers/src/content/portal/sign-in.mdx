@@ -1,0 +1,99 @@
+---
+title: Sign in
+description: Sign in with an emailed code and an authenticator app. No passwords.
+order: 20
+---
+
+The portal has **no passwords**. Each sign-in uses two codes:
+
+1. a 6-digit code sent to your work email, and
+2. a 6-digit code from an **authenticator app** on your phone.
+
+So there is nothing to forget and no password reset. Someone who steals your email still cannot sign in without
+your phone.
+
+<Flow steps={["Work email", "Emailed code", "Authenticator code", "Home"]} />
+
+## Before you start
+
+- You need an invitation. Adera invites the owner; the owner invites the team. The email's subject is
+  "You are invited to the Adera partner portal".
+- Install an authenticator app on your phone: Google Authenticator, Microsoft Authenticator, Authy, 1Password or similar.
+
+## First sign-in
+
+<Steps>
+  <Step title="Open the portal">
+    Use the address in your invitation email. In the sandbox it is `$ADERA_API/partners`.
+  </Step>
+  <Step title="Enter your work email">
+    Type the email address you were invited with and click **Send me a code**.
+    The portal says: "If this address belongs to a partner account, we emailed a 6-digit code to it."
+    It says this for every address, so nobody can use the form to find out who has an account.
+  </Step>
+  <Step title="Enter the emailed code">
+    Type the 6-digit code and click **Continue**. Use it within 5 minutes. If nothing arrives within a minute, wait a
+    little and request a new code.
+  </Step>
+  <Step title="Set up your authenticator app">
+    The portal shows "First time here: set up an authenticator app", a **QR code** and a **secret**.
+    In your authenticator app, add an account and scan the QR code (or type the secret). The app shows the account
+    as **Adera**.
+  </Step>
+  <Step title="Confirm">
+    Type the 6-digit code your authenticator app shows and click **Confirm and sign in**. You are on **Home**.
+  </Step>
+</Steps>
+
+<Callout type="warning" title="Keep the secret private">
+Anyone who has the secret can make your codes. Do not save a screenshot of the QR code and do not send it to anyone.
+</Callout>
+
+## Every next sign-in
+
+<Steps>
+  <Step title="Email">Enter your work email and click **Send me a code**.</Step>
+  <Step title="Emailed code">Enter the code from your email and click **Continue**.</Step>
+  <Step title="Authenticator code">Enter the code your authenticator app shows and click **Sign in**.</Step>
+</Steps>
+
+A code from the authenticator app works only once. If the portal refuses a code you just used, wait for the next one.
+
+## Limits on codes
+
+To protect your inbox, each email address can receive at most **10 codes per hour** and **20 per day**. The portal
+tells you how many are left this hour. When the limit is reached it says how long to wait, and sends nothing.
+There is also a limit of 10 sign-in attempts per minute from one address.
+
+## Sessions
+
+- After sign-in you stay signed in on that browser for up to 30 days, or until you click **Sign out**.
+- You can see every device where you are signed in, and sign them out, under **Security**. See [Security](/portal/security).
+- When the owner removes you from the team, or Adera suspends your company, you are signed out at once.
+
+## Problems
+
+| You see | What to do |
+| --- | --- |
+| No email arrives | Check spam. Make sure you typed the address you were invited with. Wait a minute, then request a new code. |
+| "Too many sign-in codes were requested for this address" | Wait the time shown, then try again. |
+| "This sign-in attempt expired. Start again." | Start again from your email address. |
+| "This account is not an active member of a partner company." | You were removed, or never invited. Ask your company owner. |
+| "Your company's access is suspended." | Contact Adera support. |
+| "The authenticator step is required." | Enter the code from your authenticator app. |
+
+## Lost your phone or authenticator app?
+
+You cannot sign in without your authenticator app, and there is no password to reset.
+
+- If you have a **new phone** and can still sign in on a computer, set up the new app yourself under
+  **Security → Set up a new authenticator app**. See [Security](/portal/security#authenticator-app).
+- If you **cannot sign in at all**, tell your company owner and contact Adera support. Your owner cannot reset it in
+  the portal; Adera support checks who you are and helps you get access again.
+
+If your phone was stolen, also ask your owner to check **Security → Team activity** for anything you did not do.
+
+## Related pages
+
+- [Security](/portal/security)
+- [Team and roles](/portal/team-and-roles)
