@@ -1,0 +1,497 @@
+---
+title: "Launch token"
+description: "Adera opens your entry URL with a short-lived launch token. Verify it on your server with Adera's public key to learn who opened your mini app."
+order: 20
+group: Basics
+---
+
+When a user opens your mini app, Adera adds a **launch token** to your entry URL. The token is a signed JWT (a JSON
+Web Token) that says "this Adera user opened this mini app, just now". Your server checks the signature with Adera's
+public key and then knows the user's private id for your app. No password, no sign-up form.
+
+Use it **every time your mini app opens**, before you show anything that belongs to the user.
+
+## The launch URL
+
+Adera loads your entry URL with one extra query parameter, `launch`:
+
+```text title="Your entry URL without a query"
+https://app.example.com/adera?launch=eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImFk…
+```
+
+```text title="Your entry URL with a query (entryUrl https://app.example.com/?from=adera)"
+https://app.example.com/?from=adera&launch=eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImFk…
+```
+
+Adera adds `?launch=` when your URL has no query yet, and `&launch=` when it already has one.
+
+## What is inside the token
+
+A launch token has three parts separated by dots: a header, the claims and a signature. Here is a real token from the
+sandbox, decoded:
+
+```json title="Header"
+{"alg": "RS256", "typ": "JWT", "kid": "adera-sig-202610"}
+```
+
+```json title="Claims"
+{
+  "iss": "adera",
+  "aud": "4e831b72-a33b-4d93-a7ba-65e19b9dbd0a",
+  "sub": "u_p_5496f0de1378750142d148c9ea19b2c9",
+  "env": "dev",
+  "scopes": ["notify.inapp", "notify.sms", "user.basic"],
+  "iat": 1793824051,
+  "exp": 1793824351,
+  "jti": "d73f34b8-021e-420f-9f57-4fe89757e898"
+}
+```
+
+<Params>
+
+| Claim | Type | What it means | What you check |
+| --- | --- | --- | --- |
+| `iss` | string | Who issued the token. Always `adera`. | Must be `adera`. |
+| `aud` | string | Your mini app's id (a UUID). | Must be **your** app id. A token for another mini app must be refused. |
+| `sub` | string | The user's private id for your app, like `u_p_5496…b2c9`. See [User ids](/server-api/user-ids). | Must start with `u_p_`. Use it as your user key. |
+| `env` | string | `dev` (sandbox) or `prod` (live). | Must match the environment your server runs in. |
+| `scopes` | list | The permissions the user had allowed when the app opened. | Nothing. It is a **hint** only: Adera checks consent again on every data call. |
+| `iat` | number | Issued at, in Unix seconds. | Optional. |
+| `exp` | number | Expiry, in Unix seconds. Five minutes after `iat`. | Must be in the future. |
+| `jti` | string | A random id for this token. | Refuse a second use (see [Replay](#replay)). |
+
+</Params>
+
+The header `alg` is always `RS256` (an RSA signature with SHA-256). The header `kid` names the Adera key that signed
+it. You find that key in Adera's public key set.
+
+## Adera's public keys (JWKS)
+
+<Endpoint method="GET" path="/.well-known/jwks.json" auth="None (public)" />
+
+Adera publishes its public keys as a standard JWK set (JWKS). No signature is needed to read it. The same key signs
+launch tokens, API answers and callbacks.
+
+<Exchange title="Real request and answer from the sandbox" status="200">
+
+```http
+GET $ADERA_API/.well-known/jwks.json
+```
+
+```json
+{
+  "keys": [
+    {
+      "kty": "RSA",
+      "use": "sig",
+      "alg": "RS256",
+      "kid": "adera-sig-202610",
+      "n": "1hZGZIorMnraX4Ou21BKv-KaiT3an6XHPZPI9oXyGAbDE9_WZhGIPHpqkvO2LOZpXI6bhq…",
+      "e": "AQAB"
+    }
+  ]
+}
+```
+
+</Exchange>
+
+- **Cache it** for one hour. The answer says `Cache-Control: max-age=3600, public`, and the address allows only
+  120 requests per minute from one IP address.
+- **Pick the key by `kid`.** Do not assume there is only one key or that the `kid` never changes.
+- **Unknown `kid`?** Fetch the JWKS again **once**, then refuse the token if the key is still missing.
+- Fetch the JWKS from the same environment you verify for. Sandbox and live may use different keys.
+
+## Verify the token step by step
+
+<Steps>
+  <Step title="Your page reads the token">
+    Read `launch` from the page URL and post it to your server. Then remove it from the address bar.
+  </Step>
+  <Step title="Split the token">
+    Split it at the dots into header, claims and signature. Decode header and claims from base64url to JSON.
+  </Step>
+  <Step title="Check the algorithm">
+    The header `alg` must be exactly `RS256`. Never accept `none` or `HS256`: an attacker chooses the header.
+  </Step>
+  <Step title="Find the key">
+    Take the key with the header's `kid` from the JWKS (cached; refetch once for an unknown `kid`).
+  </Step>
+  <Step title="Verify the signature">
+    Verify RSASSA-PKCS1-v1_5 with SHA-256 over the ASCII bytes of `header.claims` (the first two parts and the dot).
+  </Step>
+  <Step title="Check the claims">
+    `iss` is `adera`, `aud` is your app id, `exp` is in the future, `env` is your environment, `sub` starts with `u_p_`.
+  </Step>
+  <Step title="Refuse a replay">
+    Remember the `jti` until the token expires. Refuse the same `jti` a second time.
+  </Step>
+  <Step title="Start your own session">
+    Create or find the user in your database by `sub` and give the page your own session (for example a cookie).
+  </Step>
+</Steps>
+
+## In your page
+
+```js title="Send the token to your server"
+const params = new URLSearchParams(location.search);
+const launch = params.get("launch");
+
+if (launch) {
+  const res = await fetch("/api/adera/session", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ launch }),
+  });
+  // remove the token from the address bar (and from any link the user may share)
+  params.delete("launch");
+  const rest = params.toString();
+  history.replaceState(null, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
+  if (!res.ok) showScreen("Please close this mini app and open it again from Adera.");
+}
+```
+
+## On your server: complete code
+
+Each example reads three settings from the environment:
+
+```bash title="Settings"
+export ADERA_API=https://…            # the base URL of the environment (see Environments)
+export ADERA_APP_ID=4e831b72-…        # your mini app's id (the aud claim)
+export ADERA_ENV=dev                  # dev in the sandbox, prod in live
+```
+
+<CodeTabs>
+
+```js title="Node.js"
+// verify-launch.js: Node 18 or newer, no dependencies.
+// Run: node verify-launch.js "<launch token>"
+const crypto = require("node:crypto");
+
+const API = process.env.ADERA_API.replace(/\/$/, "");
+const APP_ID = process.env.ADERA_APP_ID;
+const ENV = process.env.ADERA_ENV || "dev";
+
+// Adera's public keys, cached for one hour, refetched once for an unknown kid
+let jwks = { at: 0, keys: new Map() };
+async function aderaKey(kid) {
+  if (!jwks.keys.has(kid) || Date.now() - jwks.at > 3600_000) {
+    const res = await fetch(API + "/.well-known/jwks.json");
+    if (!res.ok) throw new Error("JWKS answered HTTP " + res.status);
+    const { keys } = await res.json();
+    jwks = { at: Date.now(), keys: new Map(keys.map((k) => [k.kid, crypto.createPublicKey({ key: k, format: "jwk" })])) };
+  }
+  const key = jwks.keys.get(kid);
+  if (!key) throw new Error("unknown key id " + kid);
+  return key;
+}
+
+// jti -> exp, to refuse a token used twice (use Redis or your database with several servers)
+const seenJti = new Map();
+
+async function verifyLaunchToken(token) {
+  const parts = String(token).split(".");
+  if (parts.length !== 3) throw new Error("not a JWT");
+  const [h, c, s] = parts;
+  const header = JSON.parse(Buffer.from(h, "base64url"));
+  if (header.alg !== "RS256") throw new Error("unexpected alg " + header.alg); // never none or HS256
+  const key = await aderaKey(header.kid);
+  const ok = crypto.verify("sha256", Buffer.from(h + "." + c, "ascii"), key, Buffer.from(s, "base64url")); // RSASSA-PKCS1-v1_5
+  if (!ok) throw new Error("bad signature");
+
+  const claims = JSON.parse(Buffer.from(c, "base64url"));
+  const now = Math.floor(Date.now() / 1000);
+  if (claims.iss !== "adera") throw new Error("wrong issuer");
+  if (claims.aud !== APP_ID) throw new Error("this token is for another app");
+  if (typeof claims.exp !== "number" || claims.exp <= now) throw new Error("expired");
+  if (claims.env !== ENV) throw new Error("token of the " + claims.env + " environment");
+  if (!/^u_p_[A-Za-z0-9_]{1,60}$/.test(claims.sub)) throw new Error("bad sub");
+
+  for (const [jti, exp] of seenJti) if (exp < now) seenJti.delete(jti);
+  if (seenJti.has(claims.jti)) throw new Error("token already used");
+  seenJti.set(claims.jti, claims.exp);
+  return claims; // claims.sub is the user's id for your app
+}
+
+module.exports = { verifyLaunchToken };
+
+if (require.main === module) {
+  verifyLaunchToken(process.argv[2]).then(
+    (claims) => console.log(JSON.stringify(claims, null, 2)),
+    (e) => { console.error("INVALID:", e.message); process.exit(1); },
+  );
+}
+```
+
+```python title="Python"
+"""verify_launch.py: Python 3.9+. Needs: pip install cryptography
+Run: python verify_launch.py "<launch token>" """
+import base64, json, os, re, sys, time, urllib.request
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+API = os.environ["ADERA_API"].rstrip("/")
+APP_ID = os.environ["ADERA_APP_ID"]
+ENV = os.environ.get("ADERA_ENV", "dev")
+
+
+def b64url(s: str) -> bytes:
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+_jwks = {"at": 0.0, "keys": {}}
+
+
+def adera_key(kid: str):
+    """Adera's public key for this kid, cached for one hour, refetched once for an unknown kid."""
+    if kid not in _jwks["keys"] or time.time() - _jwks["at"] > 3600:
+        with urllib.request.urlopen(API + "/.well-known/jwks.json", timeout=10) as r:
+            keys = json.load(r)["keys"]
+        _jwks["keys"] = {
+            k["kid"]: rsa.RSAPublicNumbers(int.from_bytes(b64url(k["e"]), "big"),
+                                           int.from_bytes(b64url(k["n"]), "big")).public_key()
+            for k in keys
+        }
+        _jwks["at"] = time.time()
+    if kid not in _jwks["keys"]:
+        raise ValueError("unknown key id " + str(kid))
+    return _jwks["keys"][kid]
+
+
+_seen_jti = {}  # jti -> exp; use Redis or your database with several servers
+
+
+def verify_launch_token(token: str) -> dict:
+    parts = token.split(".")
+    if len(parts) != 3:
+        raise ValueError("not a JWT")
+    h, c, s = parts
+    header = json.loads(b64url(h))
+    if header.get("alg") != "RS256":          # never accept none or HS256
+        raise ValueError("unexpected alg " + str(header.get("alg")))
+    key = adera_key(header.get("kid"))
+    # raises cryptography.exceptions.InvalidSignature if the signature is wrong
+    key.verify(b64url(s), (h + "." + c).encode("ascii"), padding.PKCS1v15(), hashes.SHA256())
+
+    claims = json.loads(b64url(c))
+    now = int(time.time())
+    if claims.get("iss") != "adera":
+        raise ValueError("wrong issuer")
+    if claims.get("aud") != APP_ID:
+        raise ValueError("this token is for another app")
+    if not isinstance(claims.get("exp"), int) or claims["exp"] <= now:
+        raise ValueError("expired")
+    if claims.get("env") != ENV:
+        raise ValueError("token of the " + str(claims.get("env")) + " environment")
+    if not re.fullmatch(r"u_p_[A-Za-z0-9_]{1,60}", str(claims.get("sub"))):
+        raise ValueError("bad sub")
+
+    for jti, exp in list(_seen_jti.items()):
+        if exp < now:
+            del _seen_jti[jti]
+    if claims.get("jti") in _seen_jti:
+        raise ValueError("token already used")
+    _seen_jti[claims.get("jti")] = claims["exp"]
+    return claims  # claims["sub"] is the user's id for your app
+
+
+if __name__ == "__main__":
+    print(json.dumps(verify_launch_token(sys.argv[1]), indent=2))
+```
+
+```java title="Java"
+// LaunchToken.java: Java 17 or newer. Needs Jackson (com.fasterxml.jackson.core:jackson-databind).
+// Run: java -cp "jackson-databind.jar:jackson-core.jar:jackson-annotations.jar" LaunchToken.java "<launch token>"
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.math.BigInteger;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyFactory;
+import java.security.PublicKey;
+import java.security.Signature;
+import java.security.spec.RSAPublicKeySpec;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+public class LaunchToken {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final HttpClient HTTP = HttpClient.newHttpClient();
+
+    private final String api;
+    private final String appId;
+    private final String env;
+    private Map<String, PublicKey> keys = new HashMap<>();
+    private long keysLoadedAt = 0;
+    private final Map<String, Long> seenJti = new ConcurrentHashMap<>(); // use Redis or your database with several servers
+
+    public LaunchToken(String api, String appId, String env) {
+        this.api = api.replaceAll("/$", "");
+        this.appId = appId;
+        this.env = env;
+    }
+
+    private static byte[] b64url(String s) {
+        return Base64.getUrlDecoder().decode(s); // padding is optional for this decoder
+    }
+
+    /** Adera's public key for this kid, cached for one hour, refetched once for an unknown kid. */
+    private synchronized PublicKey aderaKey(String kid) throws Exception {
+        if (!keys.containsKey(kid) || System.currentTimeMillis() - keysLoadedAt > 3_600_000) {
+            HttpResponse<String> res = HTTP.send(
+                    HttpRequest.newBuilder(URI.create(api + "/.well-known/jwks.json")).GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+            if (res.statusCode() != 200) throw new IllegalStateException("JWKS answered HTTP " + res.statusCode());
+            Map<String, PublicKey> fresh = new HashMap<>();
+            for (JsonNode k : JSON.readTree(res.body()).path("keys")) {
+                BigInteger n = new BigInteger(1, b64url(k.path("n").asText()));
+                BigInteger e = new BigInteger(1, b64url(k.path("e").asText()));
+                fresh.put(k.path("kid").asText(), KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(n, e)));
+            }
+            keys = fresh;
+            keysLoadedAt = System.currentTimeMillis();
+        }
+        PublicKey key = keys.get(kid);
+        if (key == null) throw new SecurityException("unknown key id " + kid);
+        return key;
+    }
+
+    /** Returns the claims of a valid token; throws for anything else. claims.get("sub") is the user's id for your app. */
+    public JsonNode verify(String token) throws Exception {
+        String[] parts = token.split("\\.", -1);
+        if (parts.length != 3) throw new SecurityException("not a JWT");
+        JsonNode header = JSON.readTree(b64url(parts[0]));
+        if (!"RS256".equals(header.path("alg").asText())) throw new SecurityException("unexpected alg"); // never none or HS256
+
+        Signature sig = Signature.getInstance("SHA256withRSA"); // RSASSA-PKCS1-v1_5 with SHA-256
+        sig.initVerify(aderaKey(header.path("kid").asText()));
+        sig.update((parts[0] + "." + parts[1]).getBytes(StandardCharsets.US_ASCII));
+        if (!sig.verify(b64url(parts[2]))) throw new SecurityException("bad signature");
+
+        JsonNode claims = JSON.readTree(b64url(parts[1]));
+        long now = Instant.now().getEpochSecond();
+        if (!"adera".equals(claims.path("iss").asText())) throw new SecurityException("wrong issuer");
+        if (!appId.equals(claims.path("aud").asText())) throw new SecurityException("this token is for another app");
+        if (!claims.path("exp").canConvertToLong() || claims.path("exp").asLong() <= now) throw new SecurityException("expired");
+        if (!env.equals(claims.path("env").asText())) throw new SecurityException("token of another environment");
+        if (!claims.path("sub").asText().matches("u_p_[A-Za-z0-9_]{1,60}")) throw new SecurityException("bad sub");
+
+        seenJti.values().removeIf(exp -> exp < now);
+        if (seenJti.putIfAbsent(claims.path("jti").asText(), claims.path("exp").asLong()) != null) {
+            throw new SecurityException("token already used");
+        }
+        return claims;
+    }
+
+    public static void main(String[] args) throws Exception {
+        LaunchToken verifier = new LaunchToken(System.getenv("ADERA_API"), System.getenv("ADERA_APP_ID"),
+                System.getenv().getOrDefault("ADERA_ENV", "dev"));
+        System.out.println(verifier.verify(args[0]).toPrettyString());
+    }
+}
+```
+
+</CodeTabs>
+
+<Callout type="info" title="Java key and token libraries">
+If you already use a JWT library (for example Nimbus JOSE + JWT or jjwt), you can use it instead. Configure it to accept
+**only** `RS256`, load the keys from Adera's JWKS, and check `iss`, `aud`, `exp` and `env` yourself.
+</Callout>
+
+### A real run
+
+Real runs against the sandbox with a Python verifier that makes the same checks as the one above:
+
+```text title="Valid token"
+$ python verify_launch.py "$LAUNCH_TOKEN"
+{
+  "iss": "adera",
+  "aud": "4e831b72-a33b-4d93-a7ba-65e19b9dbd0a",
+  "sub": "u_p_5496f0de1378750142d148c9ea19b2c9",
+  "env": "dev",
+  "scopes": ["notify.inapp", "notify.sms", "user.basic"],
+  "iat": 1793824403,
+  "exp": 1793824703,
+  "jti": "d63f1747-6ff5-46be-b4b4-e6e5f1cd24ee"
+}
+```
+
+```text title="Tampered token, and a token for another app"
+$ python verify_launch.py "$TAMPERED_TOKEN"     # the last characters of the signature changed
+cryptography.exceptions.InvalidSignature
+
+$ ADERA_APP_ID=00000000-0000-0000-0000-000000000000 python verify_launch.py "$LAUNCH_TOKEN"
+ValueError: this token is for another app
+```
+
+## Use it in your server
+
+This Node.js endpoint turns a valid launch token into your own session cookie. Any web framework works the same way.
+
+```js title="Node.js: POST /api/adera/session"
+const http = require("node:http");
+const crypto = require("node:crypto");
+const { verifyLaunchToken } = require("./verify-launch");
+
+const sessions = new Map(); // session id -> user; use your real session store
+
+http.createServer((req, res) => {
+  if (req.method !== "POST" || req.url !== "/api/adera/session") return res.writeHead(404).end();
+  let body = "";
+  req.on("data", (c) => (body += c));
+  req.on("end", async () => {
+    try {
+      const { launch } = JSON.parse(body || "{}");
+      const claims = await verifyLaunchToken(launch);
+      const sid = crypto.randomBytes(32).toString("base64url");
+      sessions.set(sid, { aderaUser: claims.sub }); // find or create your user by claims.sub
+      res.writeHead(204, { "Set-Cookie": `sid=${sid}; HttpOnly; Secure; SameSite=Lax; Path=/` }).end();
+    } catch (e) {
+      console.warn("launch token refused:", e.message); // log the reason, never the token
+      res.writeHead(401, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "invalid_launch" }));
+    }
+  });
+}).listen(3000);
+```
+
+## Replay
+
+The `jti` claim is a random id for each token. Keep the ids you have accepted until their `exp` has passed, and
+refuse an id you have already seen. With more than one server, keep them in a shared store (for example Redis with
+an expiry, or a database table with a unique key).
+
+A reload of your page can bring back the same token in the URL. That is fine: if the browser already has your
+session cookie, keep using that session and ignore the token.
+
+## When the token is invalid
+
+| What went wrong | What it usually means | What to do |
+| --- | --- | --- |
+| No `launch` in the URL | The page was opened outside Adera, or by a link. | If you have a session, continue. If not, show "Open this from the Adera app". |
+| `expired` | The page was reloaded or resumed after more than five minutes. | Keep the existing session if there is one. If not, ask the user to close the mini app and open it again. |
+| `bad signature`, `unexpected alg`, `bad sub` | The token was changed or is fake. | Refuse it. Answer 401. Do not show user data. |
+| `unknown key id` (after one refetch) | A forged token, or JWKS from the wrong environment. | Refuse it. Check that `ADERA_API` points to the right environment. |
+| `this token is for another app` | The token was issued for another mini app. | Refuse it. Check `ADERA_APP_ID`. |
+| `token of the … environment` | A sandbox token on your live server, or the reverse. | Refuse it. Check `ADERA_ENV`. |
+| `token already used` | A replay. | Refuse it, unless the browser already has your session. |
+| JWKS cannot be fetched | Network problem. | Answer 503 and let the page retry in a few seconds. Never skip the check. |
+
+Show the user a short, friendly screen. Never show the error text from your verifier, and never log the token itself.
+
+## Checklist
+
+- [ ] The page sends `launch` to your server and removes it from the URL.
+- [ ] Your server accepts only `RS256` and verifies the signature with the key named by `kid`.
+- [ ] `iss`, `aud`, `exp`, `env` and `sub` are checked.
+- [ ] The JWKS is cached for an hour and refetched once for an unknown `kid`.
+- [ ] A used `jti` is refused.
+- [ ] You start your own session and never keep the token.
+- [ ] `scopes` is used as a hint only. Data calls are checked by Adera anyway (see [Profile](/mini-app/profile)).

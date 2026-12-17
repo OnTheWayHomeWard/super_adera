@@ -1,0 +1,75 @@
+---
+title: "Design guidelines"
+description: "How your page fits inside the super app frame: the top bar, safe areas, loading, languages and sign-in."
+order: 70
+group: Basics
+---
+
+Your mini app runs inside the Adera super app. These short rules help it feel at home.
+
+## The frame and the top bar
+
+Adera draws a thin **top bar** in your app's color above your page. On its right side is the **capsule** with two
+buttons:
+
+- **•••** opens your mini app's menu, with its permission switches and the Disconnect button.
+- **✕** closes your mini app.
+
+Your page starts **below** the top bar. Adera owns that bar: do not try to draw over it or copy it.
+
+- Do not add your own "close" or "back to Adera" button. The ✕ does that.
+- Put your own header, title or menu inside your page as usual. It is not covered.
+- Your page fills the rest of the screen. Design for phones first (360 pixels wide and up).
+
+## Safe areas
+
+Phones have rounded corners, notches and a home indicator at the bottom. Keep buttons and text away from the edges.
+
+```css title="Respect the safe area at the bottom"
+/* in your page's <head>: <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"> */
+.bottom-bar {
+  padding-bottom: calc(12px + env(safe-area-inset-bottom));
+}
+```
+
+- Keep fixed bottom bars above the home indicator with `env(safe-area-inset-bottom)`.
+- Do not depend on the top inset: the Adera top bar is above your page.
+- Use tap targets of at least 44 by 44 pixels.
+
+## Loading
+
+- Make the entry page fast. Show something useful in under two seconds on a mobile network.
+- Show a simple skeleton or spinner while your server checks the launch token.
+- Do not show a blank white page. Do not show a full-screen splash with your logo for seconds.
+- Keep images small and lazy-load what is below the fold.
+
+## Languages
+
+Adera users read **English** (`en`), **Amharic** (`am`) and **Afaan Oromo** (`om`).
+
+- Offer your mini app in the languages of your users. At least English; Amharic and Afaan Oromo when you can.
+- Adera's own dialogs and screens (permissions, payment) are already shown in the user's language.
+- Use fonts that show the Ethiopic script well (for example Noto Sans Ethiopic) if you show Amharic.
+- Give your app name, description and permission purposes in all three languages in the partner portal.
+
+## No own login
+
+Users are already signed in to Adera. **Do not** show a sign-up or login form when your mini app opens.
+
+- Use the [launch token](/mini-app/launch) to know who the user is.
+- Ask for the name, phone or email through [permissions](/mini-app/permissions), not with your own form.
+- If your service needs extra data (for example a delivery note), ask for that only, in your own screen, when it is
+  needed.
+
+## Light and dark
+
+Many users run their phone in dark mode. Support `prefers-color-scheme` if you can, and test both. Keep enough
+contrast in both.
+
+## Checklist
+
+- [ ] Nothing of yours is placed under or over the Adera top bar.
+- [ ] No own close button, no own login form.
+- [ ] Bottom bars respect the safe area.
+- [ ] The first screen shows in under two seconds.
+- [ ] English at least; Amharic and Afaan Oromo when you can.

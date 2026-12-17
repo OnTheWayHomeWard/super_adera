@@ -1,0 +1,204 @@
+---
+title: "The bridge (window.adera)"
+description: "The JavaScript object the super app adds to your page. Every method, what it returns, the message format, the error codes and how to detect it."
+order: 30
+group: Basics
+---
+
+The **bridge** is a small JavaScript object, `window.adera`, that the super app adds to your page. Your page uses it
+to ask the super app for things only the super app can do: show a permission dialog, read the phone's location, or
+open Adera's payment screen. Every method returns a Promise.
+
+The bridge has no power of its own. Adera's servers decide every answer. Your page never receives the user's session,
+real account id or personal data through it.
+
+## When the bridge is there
+
+- Only inside the Adera super app. In a normal browser `window.adera` does not exist.
+- Only on pages whose origin is your entry URL's origin or one of your allowed origins
+  (see [How a mini app runs](/mini-app#allowed-origins)).
+- Only in the top page or frames of those origins. Messages from other frames are ignored.
+
+## Feature detection
+
+Always check before you call. A method can be missing in an older super app version, and the whole object is missing
+outside Adera.
+
+```js title="Detect the bridge"
+function hasBridge(method) {
+  return typeof window.adera === "object" && window.adera !== null && typeof window.adera[method] === "function";
+}
+
+// The super app may add the object a moment after your script starts: wait a little before deciding.
+async function waitForBridge(ms = 2000) {
+  const start = Date.now();
+  while (!window.adera && Date.now() - start < ms) await new Promise((r) => setTimeout(r, 100));
+  return !!window.adera;
+}
+
+if (!(await waitForBridge())) {
+  showScreen("Open this mini app from the Adera app.");
+} else if (!hasBridge("requestPayment")) {
+  showScreen("Please update the Adera app to pay here.");
+}
+```
+
+## The methods
+
+| Method | Resolves with | Shows a dialog? |
+| --- | --- | --- |
+| `adera.requestPermission(capability)` | `"granted"`, `"denied"`, `"blocked"` or `"not_available"` | Yes, when one is allowed |
+| `adera.getPermission(capability)` | the same four, plus `"not_asked"` | Never |
+| `adera.openPermissionSettings()` | `{ permissions: { "<capability>": "<state>" } }` | Opens your app's permission sheet |
+| `adera.getLocation(options?)` | `{ state, location? , place? }` | Never by itself |
+| `adera.requestPayment(paymentId)` | `{ status, paymentId }` | Opens Adera's payment screen |
+
+States on the bridge are always lower case: `granted`, `denied`, `blocked`, `not_asked`, `not_available`.
+They are explained on [Permissions](/mini-app/permissions#the-four-states).
+
+### requestPermission
+
+```ts title="Signature"
+adera.requestPermission(capability: string): Promise<"granted" | "denied" | "blocked" | "not_available">
+```
+
+Asks for **one** permission, for example `"location.fine"` or `"user.full_name"`. There is no batch call.
+
+- If the user has not decided yet, or said no once, Adera shows its dialog and the Promise resolves with the user's
+  answer.
+- If the permission is already `granted` or `blocked`, it resolves at once with no dialog.
+- If Adera did not grant your app this capability, it resolves `"not_available"` at once.
+- If the user closes the dialog without choosing (back button), it **rejects** with `dialog_dismissed`.
+
+```js title="Example"
+const answer = await window.adera.requestPermission("user.full_name");
+if (answer === "granted") await fetch("/api/profile/refresh", { method: "POST", credentials: "include" });
+```
+
+### getPermission
+
+```ts title="Signature"
+adera.getPermission(capability: string): Promise<"granted" | "denied" | "blocked" | "not_asked" | "not_available">
+```
+
+Reads the current state. **Never** shows a dialog. Use it to decide what to show before you ask: your own
+explanation, a different screen, or a button to the settings.
+
+### openPermissionSettings
+
+```ts title="Signature"
+adera.openPermissionSettings(): Promise<{ permissions: Record<string, "granted" | "denied" | "blocked" | "not_asked" | "not_available"> }>
+```
+
+Opens your mini app's permission sheet in the super app: one switch per permission. It resolves when the user closes
+the sheet, with every state at that moment. This is the only way out of `blocked`.
+
+```json title="Resolves with"
+{ "permissions": { "location.fine": "granted", "user.full_name": "denied", "notify.sms": "blocked" } }
+```
+
+### getLocation
+
+```ts title="Signature"
+adera.getLocation(options?: { precision?: "fine" | "coarse" }): Promise<
+  | { state: "granted"; location: { latitude: number; longitude: number; accuracyMeters: number; at: string } }
+  | { state: "granted"; place: { countryCode: string; region: string; city: string } }
+  | { state: "denied" | "blocked" | "not_asked" | "not_available" }
+>
+```
+
+Reads the location from the phone. It never shows Adera's dialog by itself: ask with `requestPermission` first.
+`precision: "fine"` (the default) needs `location.fine` and returns coordinates. `precision: "coarse"` needs
+`location.coarse` and returns only a city. Details on [Location](/mini-app/location).
+
+### requestPayment
+
+```ts title="Signature"
+adera.requestPayment(paymentId: string): Promise<{ status: "succeeded" | "failed" | "cancelled" | "pending"; paymentId: string }>
+```
+
+Opens Adera's payment screen for a payment your **server** created. It resolves when the screen closes. The result
+is a hint for your page only: your server must trust only the signed callback or its own check. See
+[Open the payment in your page](/payments/open).
+
+## Messages on the wire
+
+You do not need this to use `window.adera`: the object does it for you. It helps when you debug.
+
+Every message is a JSON object with the marker `"adera": 1` (the protocol version). A request has an `id` you choose
+(a string of at most 64 characters), a `method` and `params`. The answer repeats the `id` and has either
+`"ok": true` with a `result`, or `"ok": false` with an `error`.
+
+```json title="Page to super app"
+{"adera": 1, "id": "m_17", "method": "requestPermission", "params": {"capability": "location.fine"}}
+```
+
+```json title="Super app to page: success"
+{"adera": 1, "id": "m_17", "ok": true, "result": {"state": "granted"}}
+```
+
+```json title="Super app to page: failure"
+{"adera": 1, "id": "m_17", "ok": false, "error": {"code": "busy", "message": "A permission dialog is already open."}}
+```
+
+**Transport.** Inside the app the page posts the JSON string to a JavaScript channel named `AderaBridge`, and the
+super app answers by calling `window.adera._receive(json)`. A message that is not an object, has no `"adera": 1`, has
+an unknown method or `params` over 1 KB is answered with an error and nothing else happens.
+
+## Errors
+
+When a call fails, the Promise **rejects** with an error that has a `code` and a `message`. Use the `code`; the
+`message` is for people and can change.
+
+| `code` | When | What to do |
+| --- | --- | --- |
+| `invalid_message` | The message is not valid (no `"adera": 1`, a bad `id`, `params` over 1 KB). | A bug in a custom transport. Use `window.adera`. |
+| `unknown_method` | A method the super app does not know. | Use feature detection. |
+| `invalid_params` | The capability is not a key like `location.fine`, or the payment id is missing or not yours. | Fix the call. |
+| `busy` | A permission dialog or payment screen is already open. | Wait for the first call to finish. Never call twice in parallel. |
+| `dialog_dismissed` | The user closed the dialog without Allow or Deny. | Nothing was decided. Ask again later, when the user tries again. |
+| `prompt_expired` | The user answered after more than five minutes. | You may call `requestPermission` again. |
+| `app_not_live` | Adera paused or stopped your mini app while it was open. | Show that the service is unavailable. |
+| `session_expired` | The user's Adera session ended. | The super app signs the user in again. Then you may retry. |
+| `account_not_active` | The user's Adera account is suspended or deleted. | Stop. Show a neutral message. |
+| `too_many_requests` | More than 30 `requestPermission` calls per minute, or a network limit. | Slow down. Never call in a loop. |
+| `service_unavailable` | Adera cannot be reached, or the feature is switched off for now. | Retry later. |
+| `internal_error` | Anything else. Never carries details about the user or the phone. | Retry later. |
+
+`denied`, `blocked`, `not_asked` and `not_available` are **answers**, not errors. A user closing the payment screen is
+the answer `{ "status": "cancelled" }`, not an error.
+
+```js title="Handle errors"
+try {
+  const state = await window.adera.requestPermission("location.fine");
+  // use state
+} catch (e) {
+  if (e.code === "dialog_dismissed") return;           // the user changed their mind
+  if (e.code === "busy") return;                        // another dialog is open
+  showToast("Something went wrong. Please try again."); // everything else
+}
+```
+
+## Timeouts
+
+Adera does not set a time limit on a call that shows something to the user: the Promise waits while the dialog, the
+settings sheet or the payment screen is open. A permission dialog answered after five minutes gives `prompt_expired`.
+
+Calls that show nothing (`getPermission`, and `getLocation` after the permission was given) answer quickly. If you
+want a guard in your page, use a generous one (for example 10 seconds) on those calls only, and never on calls that
+show a dialog or a screen.
+
+## Rules
+
+- **One at a time.** Wait for one dialog call to finish before you start the next. A second one gets `busy`.
+- **Ask at the moment of need.** Not when the app opens. See [Permissions](/mini-app/permissions#ask-at-the-moment-of-need).
+- **The text is Adera's.** The dialog shows Adera's approved label and purpose. You cannot change or style it.
+- **Check again before each use.** The user can switch a permission off at any time in the menu.
+- **Never trust the page for money or identity.** Your server verifies the launch token and checks payments itself.
+
+## Checklist
+
+- [ ] You check `window.adera` and each method before calling.
+- [ ] You never run two dialog calls at the same time.
+- [ ] You handle every answer and the error codes above.
+- [ ] Your page works, with a clear message, when the bridge is missing.

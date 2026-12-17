@@ -1,0 +1,224 @@
+---
+title: "Read the user's profile"
+description: "Your server reads the name, contact or address the user allowed, with one signed call. Fields come only with the user's consent."
+order: 50
+group: Permissions and data
+---
+
+Your **server** reads what the user allowed with one signed call: `GET /v1/users/{alias}/profile`. Adera answers with
+only the fields the user said yes to. Personal data never travels through your page.
+
+Use it after the launch, when your product needs the user's name, phone, email or address. If a field is missing
+because the user has not allowed it, your page asks with [`requestPermission`](/mini-app/permissions).
+
+## Which fields come with which consent
+
+| Capability the user allowed | Fields in the answer |
+| --- | --- |
+| `user.basic` | `alias` and `granted` (always, while the user is connected) |
+| `user.full_name` | `fullName` |
+| `user.contact` | `phone` and `email`, each only if the user has one |
+| `user.address` | `address`: `countryCode`, `region`, `city` (never coordinates) |
+
+A field the user did not allow is **absent**, never `null`. A field the user has no value for is absent too. Look at
+`granted` to tell the two apart.
+
+## The call
+
+<Endpoint method="GET" path="/v1/users/{alias}/profile" auth="Signed (ADERA-SIG-1)" />
+
+<Params>
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `alias` (path) | string | yes | The user's id for your app: the `sub` of the launch token, like `u_p_5496…b2c9`. |
+| `fields` (query) | string | no | What you **need**, comma separated, among `user.basic`, `user.full_name`, `user.contact`, `user.address`. If one is not allowed you get `403 consent_required` naming it. Without `fields` you get whatever is allowed. |
+
+</Params>
+
+The request is signed like every Server API call (see [Signing](/server-api/signing)). The signature covers the path
+**with** the query string. It must come from one of your allowed server addresses.
+
+## Real exchanges
+
+<Exchange title="Real request and answer from the sandbox: only user.basic allowed" status="200">
+
+```http
+GET $ADERA_API/v1/users/u_p_5496f0de1378750142d148c9ea19b2c9/profile
+X-Adera-Key-Id: ak_dev_…
+X-Adera-Timestamp: <unix seconds>
+X-Adera-Signature: <RS256 signature>
+```
+
+```json
+{
+  "alias": "u_p_5496f0de1378750142d148c9ea19b2c9",
+  "granted": ["user.basic"]
+}
+```
+
+</Exchange>
+
+<Exchange title="Real request and answer from the sandbox: the user allowed the name" status="200">
+
+```http
+GET $ADERA_API/v1/users/u_p_5496f0de1378750142d148c9ea19b2c9/profile
+X-Adera-Key-Id: ak_dev_…
+X-Adera-Timestamp: <unix seconds>
+X-Adera-Signature: <RS256 signature>
+```
+
+```json
+{
+  "alias": "u_p_5496f0de1378750142d148c9ea19b2c9",
+  "granted": ["user.basic", "user.full_name"],
+  "fullName": "Demo Hana Tesfaye"
+}
+```
+
+</Exchange>
+
+<Exchange title="Real request and answer from the sandbox: name, contact and address allowed" status="200">
+
+```http
+GET $ADERA_API/v1/users/u_p_0221b6aa2c859fa03869ed5534a97823/profile
+X-Adera-Key-Id: ak_dev_…
+X-Adera-Timestamp: <unix seconds>
+X-Adera-Signature: <RS256 signature>
+```
+
+```json
+{
+  "alias": "u_p_0221b6aa2c859fa03869ed5534a97823",
+  "granted": ["user.basic", "user.full_name", "user.contact", "user.address"],
+  "fullName": "Demo Hana Tesfaye",
+  "email": "demo.hana@example.com"
+}
+```
+
+</Exchange>
+
+This user signed up with an email only and has no saved place, so `phone` and `address` are absent even though they
+are allowed. When a user has a saved place, the answer also has:
+
+```json title="Example: the address field"
+"address": { "countryCode": "ET", "region": "Addis Ababa", "city": "Addis Ababa" }
+```
+
+<Exchange title="Real request and answer from the sandbox: your server needs the name, the user switched it off" status="403">
+
+```http
+GET $ADERA_API/v1/users/u_p_5496f0de1378750142d148c9ea19b2c9/profile?fields=user.full_name
+X-Adera-Key-Id: ak_dev_…
+X-Adera-Timestamp: <unix seconds>
+X-Adera-Signature: <RS256 signature>
+```
+
+```json
+{
+  "error": "consent_required",
+  "capability": "user.full_name",
+  "state": "DENIED"
+}
+```
+
+</Exchange>
+
+<Exchange title="Real request and answer from the sandbox: after the user pressed Disconnect" status="403">
+
+```http
+GET $ADERA_API/v1/users/u_p_5496f0de1378750142d148c9ea19b2c9/profile
+X-Adera-Key-Id: ak_dev_…
+X-Adera-Timestamp: <unix seconds>
+X-Adera-Signature: <RS256 signature>
+```
+
+```json
+{
+  "error": "consent_required",
+  "capability": "user.basic",
+  "state": "DENIED"
+}
+```
+
+</Exchange>
+
+## Code
+
+These use the signing clients from [Signing](/server-api/signing#complete-code) (`adera-client.js`,
+`adera_client.py`, `adera_call.sh`). The clients also check Adera's signature on the answer.
+
+<CodeTabs>
+
+```js title="Node.js"
+// get-profile.js: node get-profile.js u_p_... [user.full_name,user.contact]
+const { call } = require("./adera-client");
+
+(async () => {
+  const [alias, fields] = process.argv.slice(2);
+  const path = `/v1/users/${encodeURIComponent(alias)}/profile` + (fields ? `?fields=${fields}` : "");
+  const { status, body } = await call("GET", path);
+  console.log(status, JSON.stringify(body, null, 2));
+})();
+```
+
+```python title="Python"
+# get_profile.py: python get_profile.py u_p_... [user.full_name,user.contact]
+import json, sys
+from adera_client import call
+
+alias = sys.argv[1]
+fields = sys.argv[2] if len(sys.argv) > 2 else None
+path = f"/v1/users/{alias}/profile" + (f"?fields={fields}" if fields else "")
+r = call("GET", path)
+print(r.status_code, json.dumps(r.json(), indent=2))
+```
+
+```bash title="curl"
+./adera_call.sh GET "/v1/users/u_p_5496f0de1378750142d148c9ea19b2c9/profile?fields=user.full_name"
+```
+
+</CodeTabs>
+
+The comma in `fields` is sent as is. Sign exactly the path you send.
+
+## Errors
+
+| Status | `error` | When | What your server does |
+| --- | --- | --- | --- |
+| 403 | `consent_required`, `state` `NOT_ASKED` | The user was never asked for that capability. | Tell your page to call `requestPermission`, then try again. |
+| 403 | `consent_required`, `state` `DENIED` | The user said no once, or switched it off. | Your page may explain why and ask once more. |
+| 403 | `consent_required`, `state` `BLOCKED` | The user said no twice. | Do not ask. Continue without it, or offer `openPermissionSettings()`. |
+| 403 | `consent_required` for `user.basic` | The user pressed Disconnect. | Delete what you keep about the user, as your agreement says. |
+| 403 | `capability_not_granted` | Adera did not grant your app that capability. | Request it in the partner portal. Not a user problem. |
+| 422 | `user_unreachable` | Unknown id (or one of another app), deleted or suspended user. | Do not retry. |
+| 422 | `synthetic_user_not_allowed` | A `u_p_test_…` id in live. | Test ids work in the sandbox only. |
+| 400 | `validation_failed` | A bad alias, or `fields` with an unknown key. | Fix the request. |
+| 401, 403 | signature, key, environment or address errors | See [Errors](/server-api/errors). | Fix signing or setup. |
+
+## Test users in the sandbox
+
+In the sandbox these ids work without a real user:
+
+| Id | Answer |
+| --- | --- |
+| `u_p_test_ok` | Everything allowed, with fake data (`Test User`, `+251900000000`, `sandbox@example.test`, Addis Ababa). |
+| `u_p_test_noconsent` | Every permission except `user.basic` is `NOT_ASKED`. |
+| `u_p_test_denied` | Every permission except `user.basic` is `DENIED`. |
+| `u_p_test_blocked` | Every permission except `user.basic` is `BLOCKED`. |
+| `u_p_test_unreachable` | `422 user_unreachable`. |
+
+## Good practice
+
+- Ask for the profile when you need it, not on every page view.
+- Keep only the fields you need. Never log names, phones or emails.
+- Delete the data when you get `user.disconnected` (see [Callbacks](/server-api/callbacks)).
+- Every read is recorded on Adera's side (which app, which permissions, not the values).
+
+## Checklist
+
+- [ ] The alias comes from a verified launch token.
+- [ ] You use `fields` when your feature cannot work without a field.
+- [ ] You treat an absent field as "not allowed or not set", not as an error.
+- [ ] You send `consent_required` back to your page so it can ask.
+- [ ] You delete personal data on `user.disconnected`.

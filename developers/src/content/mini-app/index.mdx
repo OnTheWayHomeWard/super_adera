@@ -1,0 +1,100 @@
+---
+title: "How a mini app runs"
+description: "Your mini app is a web page that Adera opens inside the super app. This page explains the entry URL, allowed origins and the launch flow."
+order: 10
+group: Basics
+---
+
+A mini app is **your own web page**. Adera opens it in a full screen web view inside the super app, below a thin
+Adera top bar. You build it with any web tools you like. Adera tells your server who opened it, and your page can ask
+the super app for things like a permission, the user's location or a payment.
+
+<Flow steps={["User taps your mini app", "Adera opens your entry URL with a launch token", "Your page sends the token to your server", "Your server verifies it"]} />
+
+## What runs where
+
+| Part | Who builds it | What it does |
+| --- | --- | --- |
+| The super app | Adera | The Adera app on the phone. The user is signed in there. It draws the top bar, the permission dialogs and the payment screen. |
+| Your page | You | A normal web page (HTML, CSS, JavaScript, any framework) loaded in a web view. |
+| The bridge | Adera | A small JavaScript object, `window.adera`, that the super app adds to your page. See [The bridge](/mini-app/bridge). |
+| Your server | You | Your own backend. It verifies the launch token and calls the [Server API](/server-api) with signed requests. |
+
+Your page never gets the user's Adera session, real account id, name or phone number. Personal data only travels
+from Adera to **your server**, and only when the user allowed it.
+
+## Entry URL
+
+The **entry URL** is the address Adera loads when a user opens your mini app, for example
+`https://app.example.com/adera`. You give it to Adera in the [partner portal](/portal) (Request URL change).
+
+- Use `https://`. (The sandbox also accepts `http://` for local testing.)
+- The URL may already have a query string. Adera adds the launch token at the end: `?launch=…` or `&launch=…`.
+- Keep the entry page light. It shows first, so it decides how fast your mini app feels.
+
+## Allowed origins
+
+An **origin** is the scheme, host and port of a page, for example `https://app.example.com`. The bridge is only added
+to pages whose origin is:
+
+- the origin of your entry URL, or
+- one of your **allowed origins** (up to 10, no path), set in the [partner portal](/portal) with the entry URL.
+
+If your page navigates to any other origin, the bridge is removed before that page loads. Messages from frames of
+other origins (for example an embedded advert) are ignored and get no answer.
+
+<Callout type="tip" title="Several domains">
+If your login, checkout or content lives on a second domain (for example `https://pay.example.com`), add it to the
+allowed origins. Otherwise `window.adera` will be missing on those pages.
+</Callout>
+
+## The launch flow
+
+Every time a user opens your mini app, this happens. No dialog is shown at this point.
+
+<Steps>
+  <Step title="The user taps your mini app">
+    The super app asks Adera for a fresh **launch token** for this user and your app.
+  </Step>
+  <Step title="Adera opens your entry URL">
+    The web view loads your entry URL with the token added: `https://app.example.com/adera?launch=eyJhbGciOi…`.
+  </Step>
+  <Step title="Your page sends the token to your server">
+    Read `launch` from the URL and post it to your own backend. Do not trust it in the page.
+  </Step>
+  <Step title="Your server verifies the token">
+    Check the signature with Adera's public key and check the claims. You learn `sub`, the user's private id for your
+    app. See [Launch token](/mini-app/launch).
+  </Step>
+  <Step title="Your server starts its own session">
+    Create your own session (for example a cookie) for this user. From now on your page talks to your server as usual.
+  </Step>
+  <Step title="Your page asks for more when it needs it">
+    When the user does something that needs a permission, the page asks through the bridge. See
+    [Permissions](/mini-app/permissions).
+  </Step>
+</Steps>
+
+<Callout type="warning" title="The token lives five minutes">
+A launch token expires five minutes after it is issued. Verify it once, right away, and keep your own session.
+Do not keep the token and do not verify it again on every page load.
+</Callout>
+
+## What a mini app can do
+
+<Cards>
+  <Card title="Know who opened it" href="/mini-app/launch" icon="key">Verify the launch token on your server and get the user's private id.</Card>
+  <Card title="Talk to the super app" href="/mini-app/bridge" icon="code">Use `window.adera` for permissions, location and payments.</Card>
+  <Card title="Ask for permissions" href="/mini-app/permissions" icon="shield">Ask at the moment you need something. The user decides.</Card>
+  <Card title="Read the profile" href="/mini-app/profile" icon="users">Your server reads the name, contact or address the user allowed.</Card>
+  <Card title="Get the location" href="/mini-app/location" icon="bolt">City level or precise, from the phone, with consent.</Card>
+  <Card title="Fit the design" href="/mini-app/design-guidelines" icon="book">The top bar, safe areas, loading and languages.</Card>
+</Cards>
+
+## Checklist
+
+- [ ] Your entry URL is `https://` and loads fast.
+- [ ] Every domain your pages use is in the allowed origins.
+- [ ] Your page sends `launch` to your server, and your server verifies it.
+- [ ] Your server starts its own session after the token is verified.
+- [ ] No dialog or permission request when the app opens.

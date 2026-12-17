@@ -1,0 +1,242 @@
+---
+title: "Permissions and consent"
+description: "What your mini app can ask for, how Adera and the user both decide, the four states, the dialog the user sees, and how to ask well."
+order: 40
+group: Permissions and data
+---
+
+A **permission** (also called a capability) is one thing your mini app may use: the user's name, their location,
+sending them SMS, asking them to pay, and so on. Two parties must say yes before it works:
+
+1. **Adera** grants the capability to your mini app (once, for all users).
+2. **Each user** allows it for your mini app (their own choice, which they can change at any time).
+
+Adera checks both on every call. Your page asks the user through the [bridge](/mini-app/bridge); your server can
+never open a dialog.
+
+## The capabilities
+
+| Capability | What it gives your mini app | Where you use it |
+| --- | --- | --- |
+| `user.basic` | The user's private id for your app (`sub`). The connection itself. | Launch token, all server calls |
+| `user.full_name` | First and last name. | [Profile](/mini-app/profile) (server) |
+| `user.contact` | Phone number and email (each only if the user has one). | [Profile](/mini-app/profile) (server) |
+| `user.address` | One saved address: country, region, city. Never coordinates. | [Profile](/mini-app/profile) (server) |
+| `location.coarse` | City-level location from the phone. Never coordinates. | [getLocation](/mini-app/location) (page) |
+| `location.fine` | Precise location from the phone, while your app is open. | [getLocation](/mini-app/location) (page) |
+| `notify.inapp` | Send messages to the user's Adera inbox, with a push. | [Notifications](/notifications) (server) |
+| `notify.sms` | Send text messages. | [Notifications](/notifications) (server) |
+| `notify.email` | Send emails. | [Notifications](/notifications) (server) |
+| `pay.request` | Ask the user to pay. | [Payments](/payments) (server and page) |
+| `activity.post` | Show cards (questions and updates) in the user's Activity tab. | [Activities](/activities) |
+
+## Step 1: Adera grants the capability
+
+Ask for a capability in the [partner portal](/portal): **Requests, New request, Capability grant**. For most
+capabilities you write a **purpose**: one plain sentence that says why you need it, in English, and if you can in
+Amharic and Afaan Oromo. Adera reviews it. The approved sentence is what users read in the dialog.
+
+Good purpose sentences:
+
+- "To find the closest driver to you" (for `location.fine`)
+- "To address you by name" (for `user.full_name`)
+
+Avoid vague text like "To improve your experience".
+
+A capability Adera did not grant is `not_available` on the bridge and `capability_not_granted` on the Server API.
+It will never work until Adera grants it: do not show the feature.
+
+## Step 2: the user decides
+
+### The four states
+
+| State | Meaning | What `requestPermission` does |
+| --- | --- | --- |
+| `not_asked` | The user was never asked. | Shows the dialog. |
+| `granted` | The user said yes. | Answers `granted` at once. No dialog. |
+| `denied` | The user said no once. | Shows the dialog **one more time**. |
+| `blocked` | The user said no twice in a row. | Answers `blocked` at once. **Never** a dialog. |
+
+On the Server API the same states are upper case: `NOT_ASKED`, `GRANTED`, `DENIED`, `BLOCKED`.
+
+The rules:
+
+- **Allow** sets `granted`.
+- The first **Deny** sets `denied`. A second Deny in a row sets `blocked`.
+- **Only the user** can leave `blocked`, with the switch in the menu. There is no timer.
+- Consent does not expire.
+
+### user.basic is special
+
+`user.basic` needs no dialog. It is `granted` as soon as Adera granted it to your app, and it stays so until the user
+presses **Disconnect** in your app's menu. Then everything the user allowed becomes `denied`, `user.basic` included.
+When the user opens your mini app again, `user.basic` is connected again; the other permissions must be asked again.
+
+## The dialog the user sees
+
+When a dialog is allowed, the super app shows Adera's own dialog over your page:
+
+- a headline (the label), for example **Your precise location**;
+- your approved purpose sentence, for example *To find the closest driver to you*;
+- two buttons: **Allow** and **Deny**.
+
+The text comes from Adera, in the user's language. Your page cannot change it, add to it or style it. Only one dialog
+is open at a time.
+
+For location, the phone's own system dialog may follow the first time. Adera's dialog always comes first.
+
+## Ask at the moment of need
+
+Opening your mini app shows **no** dialog. Ask when the user does the thing that needs the permission, and only for
+that one permission.
+
+| Good | Bad |
+| --- | --- |
+| Ask for `location.fine` when the user taps "Find a ride near me". | Ask for location as soon as the app opens. |
+| Ask for `notify.sms` when the user books and wants an SMS with the driver's code. | Ask for SMS, email and in-app messages in a row on the first screen. |
+| Show your own short screen that explains why, before you ask a second time. | Ask again right after a Deny. |
+
+## Denial and blocking
+
+You get only **two** dialogs. After the second Deny the state is `blocked` and you can no longer ask.
+
+- After a first `denied`, explain in your own screen what the user gets, then offer a button that calls
+  `requestPermission` again.
+- After `blocked`, do not ask. Offer a way to continue without it, and a button that calls `openPermissionSettings()`.
+- There is no "required" flag. You decide what a refusal means for your product, and you say it kindly.
+
+## The menu switch
+
+Your mini app's menu in the super app (the ••• button in the top bar) has one switch per permission and a
+**Disconnect** button. The user can:
+
+- switch a permission **on**: it becomes `granted`, even if it was `blocked`;
+- switch a permission **off**: it becomes `denied`, so you may ask again later;
+- press **Disconnect**: everything becomes `denied`.
+
+Your page can open this sheet with `adera.openPermissionSettings()`. It resolves with all the states when the user
+closes it.
+
+## Read the state: getPermission
+
+`adera.getPermission(capability)` returns the state without a dialog. Use it to choose what to show:
+
+```js title="Choose before you ask"
+const state = await window.adera.getPermission("location.fine");
+// "not_asked" | "granted" | "denied" | "blocked" | "not_available"
+```
+
+Always read it again before you use a permission. The user may have switched it off in the menu a minute ago.
+
+## Tell your server: consent callbacks
+
+When a user changes a permission or disconnects, Adera sends a signed callback to your server's callback URL. Your
+server then stops using what was taken back.
+
+| Event | When | Body |
+| --- | --- | --- |
+| `user.consent_changed` | The user answered a dialog, flipped a switch, or reconnected (`user.basic` becomes `GRANTED` again). | `event`, `alias`, `capability`, `state`, `at`, `environment` |
+| `user.disconnected` | The user pressed Disconnect. | `event`, `alias`, `capabilities` (everything taken back), `at`, `environment` |
+
+```http title="Real callback from the sandbox (signature shortened)"
+POST /adera/events HTTP/1.1
+Content-Type: application/json
+User-Agent: Adera-Callbacks/1
+X-Adera-Event: user.consent_changed
+X-Adera-Key-Id: adera-sig-202610
+X-Adera-Timestamp: 1793827315
+X-Adera-Signature: CsjFYCfNP/CVi/Qjf7JDnCDO…
+Idempotency-Key: 21269340-c299-4d81-9326-d6ab4dde9210
+
+{
+  "at": "2026-11-04T21:21:54.888252828Z",
+  "alias": "u_p_5496f0de1378750142d148c9ea19b2c9",
+  "event": "user.consent_changed",
+  "state": "GRANTED",
+  "capability": "location.fine",
+  "environment": "DEV"
+}
+```
+
+Your endpoint answers any 2xx, for example 204 with an empty body. On `user.disconnected`, delete the name, contact or
+address you kept for that user. How to verify and de-duplicate callbacks: [Callbacks](/server-api/callbacks).
+
+Callbacks are a help, not the truth: every profile read and every notification is checked again by Adera.
+
+## Step by step example: "Find a ride"
+
+<Steps>
+  <Step title="Ask Adera for the capability">
+    In the partner portal request `location.fine` with the purpose "To find the closest driver to you". Wait until
+    it is approved.
+  </Step>
+  <Step title="Do not ask at launch">
+    Show your home screen. The user taps **Find a ride**.
+  </Step>
+  <Step title="Read the state">
+    Call `getPermission("location.fine")`.
+  </Step>
+  <Step title="Ask, or explain, or point to settings">
+    `not_asked`: ask. `denied`: show your explanation first, then ask. `blocked`: show a settings button.
+  </Step>
+  <Step title="Use it">
+    On `granted`, call `getLocation()` and search near the user.
+  </Step>
+  <Step title="Handle no">
+    Let the user type an address instead.
+  </Step>
+</Steps>
+
+```js title="Find a ride"
+async function findRide() {
+  if (!window.adera) return showScreen("Open this mini app from the Adera app.");
+
+  const state = await window.adera.getPermission("location.fine");
+
+  if (state === "not_available") return askForAddress();           // Adera did not grant it to the app
+  if (state === "blocked") {
+    return showChoice("Location is off for this app.", {
+      "Type an address": askForAddress,
+      "Open settings": async () => {
+        const { permissions } = await window.adera.openPermissionSettings();
+        if (permissions["location.fine"] === "granted") findRide();
+      },
+    });
+  }
+  if (state === "denied") {
+    const ok = await showExplain("We use your location only to find the closest driver.");
+    if (!ok) return askForAddress();
+  }
+
+  let answer = state;
+  if (state !== "granted") {
+    try {
+      answer = await window.adera.requestPermission("location.fine");
+    } catch (e) {
+      if (e.code === "dialog_dismissed" || e.code === "busy") return;
+      return showToast("Something went wrong. Please try again.");
+    }
+  }
+  if (answer !== "granted") return askForAddress();
+
+  const r = await window.adera.getLocation({ precision: "fine" });
+  if (r.state === "granted") return searchDriversNear(r.location);
+  return askForAddress(); // the phone's own location setting is off, or the user changed their mind
+}
+```
+
+## Best practices
+
+- Ask for the fewest permissions you need, one at a time, at the moment of need.
+- Explain in your own words **before** the second ask.
+- Never call `requestPermission` in a loop, and never more than one at a time.
+- Always offer a way to continue without the permission when you can.
+- Treat personal data with care: keep the minimum, never log it, delete it on `user.disconnected`.
+
+## Checklist
+
+- [ ] Every capability you use is granted to your app in the partner portal, with a clear purpose.
+- [ ] No dialog at launch.
+- [ ] You handle `granted`, `denied`, `blocked`, `not_asked` and `not_available`.
+- [ ] After `blocked` you offer `openPermissionSettings()` and never ask again.
+- [ ] Your server handles `user.consent_changed` and `user.disconnected`.

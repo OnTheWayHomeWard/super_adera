@@ -1,0 +1,105 @@
+---
+title: "Location"
+description: "Get the user's city or precise position from the phone, with the user's consent. Coarse versus fine, and every answer of getLocation."
+order: 60
+group: Permissions and data
+---
+
+Your page can read the user's location from the phone with `adera.getLocation()`. Adera checks the user's consent
+first, then asks the phone. Adera never stores a position: the reading goes straight to your page.
+
+## Coarse or fine
+
+| | `location.coarse` | `location.fine` |
+| --- | --- | --- |
+| What you get | A place: country code, region, city | Coordinates: latitude, longitude, accuracy in meters, time |
+| Coordinates? | **Never** | Yes |
+| Good for | "Show offers in your city", language or currency hints | Pickup points, delivery, "closest to you" |
+| Call | `getLocation({ precision: "coarse" })` | `getLocation()` or `getLocation({ precision: "fine" })` |
+
+Ask for the lowest precision that does the job. Users say yes more easily to "your city" than to "your exact
+position". Each one is a separate capability that Adera must grant to your app (see
+[Permissions](/mini-app/permissions#step-1-adera-grants-the-capability)).
+
+## Step by step
+
+<Steps>
+  <Step title="Ask for the permission">
+    When the user needs it, call `adera.requestPermission("location.fine")` (or `"location.coarse"`). This shows
+    Adera's dialog when one is allowed. The first time, the phone's own location dialog may follow.
+  </Step>
+  <Step title="Read the location">
+    Call `adera.getLocation()`. It never shows Adera's dialog by itself.
+  </Step>
+  <Step title="Check the state">
+    Use the reading only when `state` is `granted`.
+  </Step>
+  <Step title="Send it to your server if you need it there">
+    Your server cannot read the location from Adera. Your page sends it, like any other user input.
+  </Step>
+</Steps>
+
+## The answers of getLocation
+
+```js title="Fine: granted"
+{ "state": "granted",
+  "location": { "latitude": 9.0054, "longitude": 38.7636, "accuracyMeters": 12, "at": "2026-11-04T09:12:44Z" } }
+```
+
+```js title="Coarse: granted"
+{ "state": "granted",
+  "place": { "countryCode": "ET", "region": "Addis Ababa", "city": "Addis Ababa" } }
+```
+
+```js title="Not allowed"
+{ "state": "denied" }        // or "blocked", "not_asked", "not_available"
+```
+
+These are examples of the format.
+
+| `state` | Meaning | What to do |
+| --- | --- | --- |
+| `granted` | You have a reading: `location` (fine) or `place` (coarse). | Use it now. Read it again later instead of keeping it. |
+| `not_asked` | The user was never asked. | Call `requestPermission` first. |
+| `denied` | The user said no in Adera's dialog or in the menu, **or** the phone's location permission is off. | Explain, ask once more, or let the user type an address. |
+| `blocked` | The user said no twice, **or** the phone refuses. | Do not ask. Let the user type an address, or offer `openPermissionSettings()`. |
+| `not_available` | Adera did not grant your app this capability. | Do not show the feature. |
+
+You get a reading only when **both** Adera's consent and the phone's own permission are yes. When one of them says
+no, you get `denied` or `blocked` without knowing which one. This protects the user's phone settings.
+
+`getLocation` can also reject with a bridge error (for example `session_expired`); see
+[The bridge](/mini-app/bridge#errors).
+
+## Example
+
+```js title="Show restaurants near the user"
+async function nearMe() {
+  let state = await window.adera.getPermission("location.coarse");
+  if (state === "not_asked" || state === "denied") {
+    state = await window.adera.requestPermission("location.coarse");
+  }
+  if (state !== "granted") return askForCity();
+
+  const r = await window.adera.getLocation({ precision: "coarse" });
+  if (r.state !== "granted") return askForCity();
+
+  const res = await fetch(`/api/restaurants?city=${encodeURIComponent(r.place.city)}`, { credentials: "include" });
+  showList(await res.json());
+}
+```
+
+## Good practice
+
+- Ask at the moment the user needs it, never at launch.
+- Read the location when you need it. Do not track the user in the background: `location.fine` is for the time your
+  mini app is open.
+- If you send coordinates to your server, treat them as personal data: keep them only as long as you need them.
+- Always offer a way without location (type an address, pick a city).
+
+## Checklist
+
+- [ ] You ask for `location.coarse` when a city is enough.
+- [ ] You call `requestPermission` before `getLocation`.
+- [ ] You use the reading only when `state` is `granted`.
+- [ ] The user can continue without location.
