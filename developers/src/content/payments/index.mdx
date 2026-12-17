@@ -49,7 +49,7 @@ The card goes from the phone straight to Stripe. Adera reads the result from Str
 Adera calls your callback URL with a signed `payment.succeeded` or `payment.failed`. You can also read the payment with `GET /v1/payments/{id}`. See [Callbacks](/payments/callbacks) and [Check a payment](/payments/status).
 </Step>
 <Step title="The money reaches you">
-The amount, minus Adera's fee, goes to your app's **pending** balance in the partner portal. After the holding period it becomes **available**, and you ask for a **withdrawal**. See [Money and fees](/payments/money-and-fees).
+The amount, minus Adera's fee, is **paid out to your company automatically** right away: USD to your Stripe account, ETB to your bank account (once the owner has set up a payout account in the partner portal). See [Money and fees](/payments/money-and-fees).
 </Step>
 </Steps>
 
@@ -106,7 +106,8 @@ A **URLs** request with your callback URL, if you do not have one yet. Payment r
 | Minor units | Cents (USD) or santim (ETB). 100 minor units are 1 USD or 1 ETB. |
 | Stripe | Adera's card processor. |
 | Fee, net | Adera's share of a successful payment, and what remains for you (`net = amount - fee`). |
-| Holding period | Days before a payment's net amount can be withdrawn (7 on the sandbox). |
+| Automatic payout | Right after a payment succeeds, its net amount is sent to your company's payout account for the currency. |
+| Holding period | Only for money left in your balance (no payout account yet): days before it can be withdrawn by request (7 on the sandbox). |
 
 ## Next steps
 

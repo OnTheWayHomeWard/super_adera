@@ -1,31 +1,38 @@
 ---
 title: Money and fees
-description: Where the money of a successful payment goes, Adera's fee, the holding period, and how you withdraw it in the partner portal.
+description: Where the money of a successful payment goes (paid out to you automatically), Adera's fee, and what you see in the partner portal.
 order: 60
 ---
 
-Users pay Adera. Adera keeps its fee and holds the rest for you, **per mini app and per currency**. You see every amount in the partner portal and withdraw it to your own account.
+Users pay Adera. Adera keeps its fee and **pays the rest out to your company automatically**, right after the payment
+succeeds, **per mini app and per currency**. You see every payment and every payout in the partner portal.
 
-<Flow steps={["Payment succeeds", "Pending (holding period)", "Available", "Withdrawal", "Paid out"]} />
+<Flow steps={["Payment succeeds", "Adera keeps its fee", "Payout at once", "Your Stripe account (USD) / your bank (ETB)"]} />
 
 ## From payment to your bank, step by step
 
 <Steps>
+<Step title="Once: set up a payout account">
+The company Owner connects **Stripe** for USD (on Stripe's own pages; ready as soon as Stripe has verified your company)
+and adds an **ETB bank account** (checked by Adera). Your company's KYC must be verified.
+</Step>
 <Step title="A payment succeeds">
-Its **net** amount (amount minus Adera's fee) goes to your app's **pending** balance in that currency. The callback and `GET /v1/payments/{id}` show `fee` and `net`.
+The callback and `GET /v1/payments/{id}` show `fee` and `net`, as always.
 </Step>
-<Step title="The holding period passes">
-After the holding period (7 days on the sandbox) the net amount moves to **available**. `GET /v1/payments/{id}` shows when, in `availableAt`.
+<Step title="Adera pays the net out at once">
+**USD**: a Stripe transfer of `net` to your Stripe account, made from that payment's charge; Stripe then pays your bank on
+its own schedule. **ETB**: `net` is paid to your bank account (for now Adera's staff send each ETB payout by bank transfer
+and record the bank's reference). The portal shows the payout on the transaction ("Transferred to Stripe" with the
+transfer id, or "Paid to your bank" with the reference).
 </Step>
-<Step title="You ask for a withdrawal">
-An Owner or Finance member asks for a withdrawal from the available balance in the portal. Your company must be verified. The amount is reserved.
-</Step>
-<Step title="Adera pays it out">
-Adera approves the withdrawal. USD goes to your Stripe account (connected from the portal); ETB goes to your approved bank account.
+<Step title="If there is nowhere to send it yet">
+Without a ready payout account the money waits in your app's balance and is paid out automatically as soon as one is
+ready. Money left in the balance can also be withdrawn by request after the holding period (`availableAt`).
 </Step>
 </Steps>
 
-See [Withdrawals and payout accounts](/portal/withdrawals-and-payout-accounts) for the screens.
+See [Payouts and payout accounts](/portal/withdrawals-and-payout-accounts) for the screens. Your integration does not
+change: the payout is between Adera and your company.
 
 ## Fees
 
@@ -42,23 +49,24 @@ Adera keeps a percentage of each **successful** payment: **5%** for card payment
 | --- | --- |
 | The user pays | 25.00 USD (`amount` 2500) |
 | Adera's fee, 5% | 1.25 USD (`fee` 125) |
-| Your share | 23.75 USD (`net` 2375), pending for 7 days, then available |
+| Your share | 23.75 USD (`net` 2375), transferred to your Stripe account right away |
 
 These are the numbers of the real sandbox payment on [Payment callbacks](/payments/callbacks#a-real-paymentsucceeded).
 
-## Holding period and minimums
+## Payout settings
 
 | Setting | Sandbox value |
 | --- | --- |
-| Holding period | 7 days after the payment |
-| Smallest withdrawal | 20 USD, or 500 ETB |
-| A new payout account can be used | 48 hours after Adera approves it |
+| Automatic payouts | On for USD and ETB (Adera can pause them per currency) |
+| Holding period | None for automatic payouts; 7 days for money left in the balance before it can be withdrawn by request |
+| Smallest withdrawal request | 20 USD, or 500 ETB |
+| A changed payout account can be used | 48 hours after it is approved |
 
 Adera sets these for all partners and may change them (the fee can also be set per mini app). A change never applies to payments already made.
 
 ## Who may see and move money
 
-| Role | Balances and transactions | Withdraw | Payout accounts |
+| Role | Balances, transactions, payouts | Withdraw by request | Payout accounts |
 | --- | --- | --- | --- |
 | Owner | yes | yes (company verified) | yes |
 | Finance | yes | yes (company verified) | no |
@@ -67,15 +75,16 @@ Adera sets these for all partners and may change them (the fee can also be set p
 
 ## In the partner portal
 
-- **Money › Balances**: available, pending, next release, in withdrawal, and your fee, per app and currency.
-- **Money › Transactions**: every payment with its fee, net and **Available from** date.
-- **Money › Statement**: a monthly statement, also as CSV.
-- **Money › Withdrawals** and **Payout accounts**.
+- **Money › Balances**: where each currency's money goes now (automatic payouts to which account, or why it waits),
+  anything left in the balance, and your fee, per app and currency.
+- **Money › Transactions**: every payment with its fee, net and **payout** (Stripe transfer id or bank reference).
+- **Money › Statement**: every ledger movement, also as CSV.
+- **Money › Payouts** (automatic payouts and withdrawal requests) and **Payout accounts**.
 
 See [Money in the partner portal](/portal/money).
 
 ## Related
 
 - [Money in the partner portal](/portal/money)
-- [Withdrawals and payout accounts](/portal/withdrawals-and-payout-accounts)
+- [Payouts and payout accounts](/portal/withdrawals-and-payout-accounts)
 - [Team and roles](/portal/team-and-roles)

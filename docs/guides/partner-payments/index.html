@@ -30,7 +30,7 @@
 <li>Your backend gives the <code>paymentId</code> to your page; your page calls <code>adera.requestPayment(paymentId)</code>. The super app shows Adera's payment screen (your app's name, your description, the amount) and the user pays with a card, Apple Pay or Google Pay. See <a href="opening.html">Opening the payment</a>.</li>
 <li>The card goes from the phone to Stripe, Adera's card processor. Adera reads the result from Stripe.</li>
 <li>Adera calls your callback address with a signed <code>payment.succeeded</code> or <code>payment.failed</code>. You can also ask <code>GET /v1/payments/{id}</code>. See <a href="callbacks.html#events">Callbacks</a>.</li>
-<li>The money, minus Adera's fee, lands in your app's balance in the partner portal, and becomes available for withdrawal after the holding period. See <a href="money.html">Your money</a>.</li>
+<li>The money, minus Adera's fee, is paid out to your company automatically right away (USD to your Stripe account, ETB to your bank account); the partner portal shows every payout. See <a href="money.html">Your money</a>.</li>
 </ol>
 <div class="callout why"><span class="label">Why it works this way</span><p>Card data never touches your servers or Adera's, so neither of you needs card-data certification. The payment screen is Adera's, so users see the same trusted screen in every mini app, and a page cannot change the amount. The result reaches your backend from Adera, signed, so a faked page cannot mark an order paid.</p></div>
 
@@ -71,8 +71,9 @@
 <tr><td>Minor units</td><td>Cents (USD) or santim (ETB): 100 minor units = 1.</td></tr>
 <tr><td>Stripe</td><td>Adera's card processor.</td></tr>
 <tr><td>Fee, net</td><td>Adera's share of a successful payment, and what remains for you (<code>net = amount - fee</code>).</td></tr>
-<tr><td>Holding period</td><td>Days before a payment's net amount becomes available for withdrawal (7 on staging).</td></tr>
-<tr><td>Partner portal</td><td>Adera's website for partners: balances, transactions, withdrawals.</td></tr>
+<tr><td>Automatic payout</td><td>Right after a payment succeeds, its net amount is sent to your default payout account for the currency (USD: a Stripe transfer; ETB: your bank account).</td></tr>
+<tr><td>Holding period</td><td>Only for money left in your balance (no payout account yet, payouts paused): days before it can be withdrawn by request (7 on staging).</td></tr>
+<tr><td>Partner portal</td><td>Adera's website for partners: balances, transactions, payouts, payout accounts.</td></tr>
 </tbody></table></div>
 
 <h2 id="contents">Contents</h2>
@@ -80,7 +81,7 @@
 <div class="card"><h3>Asking a user to pay</h3><p><code>POST /v1/payments</code>: fields, real answers, errors.</p><a class="stretch" href="request.html" aria-label="Asking a user to pay"></a></div>
 <div class="card"><h3>Opening the payment</h3><p>Send the id to your page, call <code>adera.requestPayment</code>.</p><a class="stretch" href="opening.html" aria-label="Opening"></a></div>
 <div class="card"><h3>Callbacks and checking</h3><p><code>payment.succeeded</code>, <code>payment.failed</code>, signatures, retries, <code>GET /v1/payments/{id}</code>.</p><a class="stretch" href="callbacks.html" aria-label="Callbacks"></a></div>
-<div class="card"><h3>Your money</h3><p>Balances, holding period, fees, withdrawals in the partner portal.</p><a class="stretch" href="money.html" aria-label="Money"></a></div>
+<div class="card"><h3>Your money</h3><p>Automatic payouts, payout accounts, fees and balances in the partner portal.</p><a class="stretch" href="money.html" aria-label="Money"></a></div>
 <div class="card"><h3>Testing with Bridge Lab</h3><p>Test cards and Adera's test mini app.</p><a class="stretch" href="testing.html" aria-label="Testing"></a></div>
 <div class="card"><h3>Errors</h3><p>Every error code and what to do.</p><a class="stretch" href="errors.html" aria-label="Errors"></a></div>
 </div>

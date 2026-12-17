@@ -20,18 +20,19 @@
 </nav>
 <main>
 <h1>Your money in the partner portal</h1>
-<p class="lead">Where the money of successful payments goes, when you can withdraw it, and who in your team may.</p>
+<p class="lead">Where the money of successful payments goes (it is paid out to you automatically), and who in your team may see and manage it.</p>
 
 <h2 id="overview">Overview</h2>
 <p>Adera collects the card payments on its own Stripe account and keeps a ledger per app and currency. You see it in the <strong>partner portal</strong>, Adera's website for partners: on the staging server <a href="http://157.245.133.250:9080/partners">http://157.245.133.250:9080/partners</a>. Sign in with your partner account (email code and authenticator app).</p>
 
-<h2 id="flow">From payment to bank</h2>
+<h2 id="flow">From payment to bank: automatic payouts</h2>
 <ol>
-<li id="money-pending">A payment succeeds: its <code>net</code> (amount minus Adera's fee) goes to your app's <strong>pending</strong> balance in that currency.</li>
-<li id="money-available">After the <strong>holding period</strong> (7 days on staging; set by Adera) it moves to <strong>available</strong>. The callback's payment has an <code>availableAt</code> time.</li>
-<li id="money-withdraw">An OWNER or FINANCE member asks for a withdrawal from the available balance (at least 20 USD or 500 ETB on staging). The amount is reserved.</li>
-<li id="money-approve">Adera staff approve or reject it. USD goes to your Stripe Connect account (set up from the portal); ETB to your approved bank account (staff mark it paid).</li>
+<li id="money-account">Once, the company OWNER sets up a <strong>payout account</strong> per currency in the portal (Money &gt; Payout accounts). <strong>USD</strong>: "Connect Stripe for USD" opens Stripe's own pages; the account is ready as soon as Stripe has verified your company (no extra approval by Adera). <strong>ETB</strong>: a bank account from Adera's bank list, checked and approved by Adera.</li>
+<li id="money-pending">A payment succeeds: Adera keeps its fee and <strong>pays the rest (<code>net</code>) out at once</strong> to your default payout account for that currency. <strong>USD</strong>: a Stripe transfer to your Stripe account (the transfer id <code>tr_...</code> is shown on the transaction); Stripe then pays your bank on its own schedule. <strong>ETB</strong>: paid to your bank account (for now Adera's staff send each ETB payout by bank transfer and record the bank's reference; an automatic bank connection comes later).</li>
+<li id="money-available">Money only stays in your app's <strong>balance</strong> while you have no approved payout account for the currency (it is paid out automatically once one is approved), while Adera has paused automatic payouts, or when a payout could not be made (Adera tries again by itself). The callback's payment still has <code>availableAt</code>: when money left in the balance could be withdrawn by request (after the holding period, 7 days on staging).</li>
+<li id="money-withdraw">For money left in the balance, an OWNER or FINANCE member can still ask for a <strong>withdrawal</strong> (at least 20 USD or 500 ETB on staging); Adera staff approve it. You normally do not need this.</li>
 </ol>
+<p>Every payout is listed under Money &gt; Payouts (automatic ones and requests), and each transaction says where its money is: "Transferred to Stripe", "Paid to your bank", "Being paid to your bank by Adera", "Not paid out yet (in your balance)". Your mini app's callback is unchanged: <code>fee</code> and <code>net</code> are as before; the payout is between Adera and your company.</p>
 
 <h2 id="fees">Fees</h2>
 <p>A percentage of each successful payment (5% on staging), fixed when the payment is created and taken from your share, never added to the user's amount. Adera may agree a different fee for one of your apps: the portal shows the fee your app's new payments get (app &gt; Limits &amp; settings, app &gt; Money, and Money &gt; Balances). A change applies to payments created afterwards; each payment keeps the fee it was created with. The callback and <code>GET /v1/payments/{id}</code> show <code>fee</code> and <code>net</code>; the portal's transactions and monthly statement (also as CSV) list them.</p>
@@ -43,7 +44,7 @@
 <tr><td>MANAGER, VIEWER</td><td>yes</td><td>no</td><td>no</td></tr>
 <tr><td>DEVELOPER</td><td>no</td><td>no</td><td>no</td></tr>
 </tbody></table></div>
-<p>A second payout account for a currency can be used 48 hours after Adera approves it (a protection against account takeover).</p>
+<p>Payouts (automatic and requested) go only to a company whose KYC is verified. A second payout account for a currency can be used 48 hours after it is approved (a protection against account takeover); until then payouts keep waiting in the balance.</p>
 
 <div class="pager"><a class="prev" href="callbacks.html"><small>Previous</small>Callbacks and checking a payment</a><a class="next" href="testing.html"><small>Next</small>Testing with Bridge Lab</a></div>
 <p class="footer">Adera guides &middot; payments for mini apps &middot; written 2026-12-15 against payment-service and Bridge Lab; examples marked as captured come from the staging server on 2026-12-15</p>

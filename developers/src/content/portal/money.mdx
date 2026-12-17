@@ -1,16 +1,37 @@
 ---
 title: Money
-description: Balances per currency, pending and available money, the holding period, fees, transactions and statements.
+description: Automatic payouts, fees, balances per currency, transactions and statements.
 order: 70
 ---
 
-When users pay in your mini app, the money comes to Adera first. Adera keeps it for a **holding period**, takes its
-**fee**, and then you can **withdraw** it. The **Money** page shows where every amount is.
+When users pay in your mini app, the money comes to Adera first. Adera takes its **fee** and **pays the rest out to you
+automatically**, right after the payment succeeds: USD to your Stripe account, ETB to your bank account. The **Money**
+page shows every payment, every payout and anything still waiting in your balance.
 
 Who sees it: Owner, Manager, Finance and Viewer (per mini app). Developers do not see money.
 See [Team and roles](/portal/team-and-roles). How your app takes payments: [Payments](/payments).
 
-<Flow steps={["User pays", "Pending (holding period)", "Available", "In withdrawal", "Paid out"]} />
+<Flow steps={["User pays", "Adera keeps its fee", "Payout to your account (at once)", "Paid out"]} />
+
+## Automatic payouts
+
+Once your company has a ready **payout account** for a currency ([Payouts and payout accounts](/portal/withdrawals-and-payout-accounts)):
+
+- **USD**: each successful payment's net is **transferred to your Stripe account** at once. The transaction shows
+  "Transferred to Stripe" and the Stripe transfer id (`tr_...`). Stripe then pays your bank on its own payout schedule.
+- **ETB**: each successful payment's net is paid to your **bank account**. For now Adera's staff send each ETB payout by
+  bank transfer ("Being paid to your bank by Adera") and record the bank's reference ("Paid to your bank").
+
+The **Balances** tab says, per currency, where your money goes now, for example "USD: paid out automatically to Stripe
+\*\*\*\*7xQ2." or why it waits ("not paid out yet, because there is no approved payout account for ETB").
+
+Money stays in your balance only while:
+
+- there is no approved payout account for the currency (it is paid out automatically once one is approved),
+- your company's KYC is not verified yet,
+- a changed payout account is in its 48-hour wait,
+- Adera has paused automatic payouts for the currency, or
+- a payout failed (Adera tries again by itself).
 
 ## Where the money is
 
@@ -18,18 +39,18 @@ Money is kept **per mini app and per currency** (USD and ETB). The same app can 
 
 | Bucket | Meaning |
 | --- | --- |
-| **Pending** | Payments that succeeded and are still in the holding period. You cannot withdraw them yet. |
-| **Available** | Out of the holding period. You can withdraw it. |
-| **In withdrawal** | You asked for a withdrawal and Adera has not paid it out yet. |
-| **Paid out** | Sent to your payout account. |
+| **Pending** | Not paid out yet and still in the holding period. |
+| **Available** | Not paid out yet, out of the holding period: you can withdraw it by request. |
+| **In withdrawal** | In a payout that is being sent (or a withdrawal request not paid yet). |
+| **Paid out** | Sent to your payout account (automatic payouts and withdrawals). |
 
 The amounts in each bucket are **net**: the payment amount minus Adera's fee.
 
-## Holding period
+## Holding period (money left in the balance)
 
-Card payments stay **pending for 7 days** (the normal holding period), then become **available**. Each transaction
-shows the date it becomes available (**Available from**). The **Balances** tab shows the **Next release** date for
-each app and currency. Adera moves due money every day, and also each time you open your balances.
+Automatic payouts have no holding period. Money that stays in your balance (see above) is **pending for 7 days** (the
+normal holding period), then **available** to withdraw by request. The **Balances** tab shows the **Next release** date
+for each app and currency.
 
 ## Fees
 
@@ -45,11 +66,10 @@ payments: USD 4.5%, ETB 5%"), on its **Limits & settings** tab (Payment settings
 | --- | --- |
 | User pays | 200.00 ETB (`20000` minor units) |
 | Fee (5%) | 10.00 ETB |
-| Net to you | 190.00 ETB, pending for 7 days, then available |
+| Net to you | 190.00 ETB, paid out to your bank account |
 
 Adera sets the general fee and the holding period for all partners, can set a different fee for one mini app, and may
-change them; a change never applies to payments already made. Each transaction shows its own fee and its own
-**Available from** date.
+change them; a change never applies to payments already made. Each transaction shows its own fee.
 
 ## Balances tab
 
@@ -72,16 +92,18 @@ Every payment users made in your mini apps.
 
 - **Filter** by mini app, currency, status and date range, or search an **order reference** (the `orderRef` your
   server sent when it created the payment).
-- **Columns**: date, mini app, order reference, amount, fee, net, status and available from.
+- **Columns**: date, mini app, order reference, amount, fee, net, status and **payout** (for example "Transferred to
+  Stripe" with the transfer id, "Paid to your bank", "Not paid out yet (in your balance)").
 - Click a row to see the **details**: payment id, description, amount, fee, net, method, card (brand and last 4
-  digits only), paid date, available date, the withdrawal it went into, and a **timeline** of what happened.
+  digits only), paid date, its **payout** (with the Stripe transfer id or bank reference and when it was paid), and a
+  **timeline** of what happened.
 
 | Status | Meaning |
 | --- | --- |
 | <Badge tone="gray">Created</Badge> | Your server created it; the user has not paid yet |
 | <Badge tone="amber">Needs action</Badge> | The user must finish a step, such as 3-D Secure |
 | <Badge tone="blue">Processing</Badge> | The card network is working on it |
-| <Badge tone="green">Succeeded</Badge> | Paid. The net amount is pending. |
+| <Badge tone="green">Succeeded</Badge> | Paid. The net amount is paid out to you (or waits in your balance). |
 | <Badge tone="red">Failed</Badge> | Not paid |
 | <Badge tone="gray">Expired</Badge> | The user did not pay in time (30 minutes) |
 
@@ -95,10 +117,12 @@ each line. Pick a mini app, a currency and (optionally) a date range.
 | Line | What happened |
 | --- | --- |
 | Payment received (pending) | A payment succeeded. Net amount into Pending. |
-| Holding period over (now available) | Money moved from Pending to Available. |
-| Withdrawal requested | Money moved from Available to In withdrawal. |
-| Withdrawal cancelled or rejected (back to available) | Money moved back to Available. |
-| Withdrawal paid out | Money left Adera to your payout account. |
+| Holding period over (now available) | Money moved from Pending to Available (for an automatic payout this happens at once). |
+| Payout started (or withdrawal requested) | Money moved from Available to In withdrawal. |
+| Payout failed, cancelled or rejected (back to available) | Money moved back to Available. |
+| Paid out | Money left Adera to your payout account. |
+
+A payment paid out automatically shows four lines at the same moment: received, available, payout started, paid out.
 
 Each line shows its reference, the change in Pending, Available, In withdrawal and Paid out, the available balance and
 the total balance. The statement starts with an **opening balance** and ends with a **closing balance**.
@@ -110,7 +134,8 @@ your statement always adds up.
 
 ## Download as CSV
 
-Both **Transactions** and **Statement** have **Download CSV**. The file has the same filters you picked on screen.
+Both **Transactions** and **Statement** have **Download CSV**. The file has the same filters you picked on screen. The
+transactions file includes each payment's payout status and reference (`payoutStatus`, `payoutReference`).
 Open it in a spreadsheet or import it into your accounting tool.
 
 ## Amounts and minor units
@@ -120,6 +145,6 @@ The portal shows normal amounts (`10.50 USD`). The API uses minor units (`1050`)
 
 ## Related pages
 
-- [Withdrawals and payout accounts](/portal/withdrawals-and-payout-accounts)
+- [Payouts and payout accounts](/portal/withdrawals-and-payout-accounts)
 - [Payments](/payments)
 - [Request a payment](/payments/request)

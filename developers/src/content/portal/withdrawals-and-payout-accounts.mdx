@@ -1,24 +1,27 @@
 ---
-title: Withdrawals and payout accounts
-description: Add where your money goes (Stripe for USD, a bank for ETB), then ask Adera to pay out your available balance.
+title: Payouts and payout accounts
+description: Add where your money goes (Stripe for USD, a bank for ETB). After that every payment's money is paid out to you automatically.
 order: 80
 ---
 
-To get your money out of Adera you need two things:
+Adera pays your money out **automatically**. You set up a **payout account** once per currency; after that, every time a
+card payment succeeds, Adera keeps its fee and sends the rest to that account at once. You do not ask for it.
 
-1. a **payout account**: where Adera sends the money. USD goes to a **Stripe** account; ETB goes to a **bank account**.
-2. a **withdrawal**: you ask for an amount from your available balance, and Adera approves it by hand.
+- **USD** goes to your own **Stripe** account as a Stripe transfer. Stripe then pays your bank on its own schedule.
+- **ETB** goes to your **bank account**. For now Adera's staff send each ETB payout by bank transfer and record the bank's
+  reference; an automatic bank connection comes later.
 
-<Flow steps={["Owner adds a payout account", "Adera approves it", "You request a withdrawal", "Adera approves", "Paid"]} />
+<Flow steps={["Owner adds a payout account", "Ready (Stripe verified / Adera approved)", "A payment succeeds", "Paid out at once"]} />
 
 | Who | Can do |
 | --- | --- |
 | Owner | Add, remove and choose the default payout account. Request and cancel withdrawals. |
 | Finance | Request and cancel withdrawals for the apps where they have the Finance role. |
-| Manager, Viewer | See withdrawals and payout accounts. |
+| Manager, Viewer | See payouts, withdrawals and payout accounts. |
 | Developer | Nothing here. |
 
-Before your first withdrawal, your company's **KYC must be Verified**. See [Company and KYC](/portal/company-and-kyc).
+Payouts go only to a company whose **KYC is Verified**. See [Company and KYC](/portal/company-and-kyc). Until then the
+money waits in your balance, and it is paid out automatically once KYC is verified and a payout account is ready.
 
 ## Payout accounts
 
@@ -27,7 +30,9 @@ Open **Money → Payout accounts**. Each account shows its currency, type (Strip
 
 ### Connect Stripe for USD
 
-USD is paid to your own Stripe account through Stripe Connect. Only the owner can do this.
+USD is paid to your own Stripe account (a Stripe connected account that Adera creates for your company, in your company's
+country, with the owner's email). Only the owner can do this. Stripe offers this in many countries but not all (not in
+Ethiopia, for example); if your country is not supported, the portal shows Stripe's message.
 
 <Steps>
   <Step title="Start">
@@ -38,8 +43,9 @@ USD is paid to your own Stripe account through Stripe Connect. Only the owner ca
     never sees your bank login.
   </Step>
   <Step title="Come back">
-    Stripe sends you back to the portal: "Welcome back from Stripe. The account status is updated below."
-    When Stripe has everything it needs, the account moves to <Badge tone="amber">Waiting for approval</Badge>.
+    Stripe sends you back to the portal: "Welcome back from Stripe. The account status is updated below; once Stripe has
+    verified you, payouts start automatically." As soon as Stripe has verified your company the account is
+    <Badge tone="green">Approved</Badge> ("Stripe verified: ready for payouts"). Adera does not need to approve it.
   </Step>
   <Step title="Finish later if needed">
     If you stopped early, the status is <Badge tone="amber">Finish Stripe setup</Badge>. Click **Continue Stripe setup**.
@@ -66,36 +72,56 @@ Only the owner can do this.
     Exactly as the bank has it, usually the company's legal name (2 to 140 characters).
   </Step>
   <Step title="Save">
-    The portal says "Account added. Adera will check it." Status: <Badge tone="amber">Waiting for approval</Badge>.
+    The portal says "Account added. Adera will check it; payouts start once it is approved." Status:
+    <Badge tone="amber">Waiting for approval</Badge>.
   </Step>
 </Steps>
 
 ### Approval and the 48-hour wait
 
-Adera checks every new payout account by hand.
+A Stripe account is approved by itself once Stripe has verified it. Adera checks every bank account by hand.
 
 | Status | Meaning |
 | --- | --- |
-| <Badge tone="amber">Finish Stripe setup</Badge> | Stripe still needs details from you. |
-| <Badge tone="amber">Waiting for approval</Badge> | Adera is checking it. |
-| <Badge tone="green">Approved</Badge> | Usable from the date in **Usable from**. |
-| <Badge tone="red">Rejected</Badge> | Adera rejected it. Read the note and add a different account. |
+| <Badge tone="amber">Finish Stripe setup</Badge> | Stripe still needs details from you (or is still checking them). |
+| <Badge tone="amber">Waiting for approval</Badge> | Bank account: Adera is checking it. |
+| <Badge tone="green">Approved</Badge> | Payouts go to it from the date in **Usable from**. |
+| <Badge tone="red">Rejected</Badge> | Adera rejected (or stopped) it. Read the note and add a different account. |
 
-- Your **first** account for a currency can be used as soon as Adera approves it.
+- Your **first** account for a currency can be used as soon as it is approved. The money that was waiting in your
+  balance for that currency is then paid out automatically.
 - When you **add another account** for a currency you already had an approved account for, it can be used only
   **48 hours after approval**. This protects you: if someone takes over an account and changes where money goes, you
   have time to notice and stop it.
 
 ### Default and remove
 
-- **Make default**: the default account is picked first when you request a withdrawal. Only approved accounts can be default.
-- **Remove**: removes the account from your list (it stays in the history of old withdrawals). You cannot remove an
-  account while a withdrawal to it is not finished.
+- **Make default**: automatic payouts go to the default account of each currency (the first approved account becomes the
+  default). Only approved accounts can be default.
+- **Remove**: removes the account from your list (it stays in the history of old payouts). You cannot remove an
+  account while a payout to it is not finished.
 
-## Withdrawals
+## Payouts
 
-Open **Money → Withdrawals**. The page says: "Every withdrawal is approved by Adera staff by hand. USD goes to your
-Stripe account; ETB is paid to your bank by Adera."
+Open **Money → Payouts**. It lists every payout: the **automatic** ones (one per successful card payment) and any
+withdrawal you asked for. Each transaction (Money → Transactions) also says where its money is.
+
+| Status | Meaning | Money |
+| --- | --- | --- |
+| <Badge tone="green">Paid</Badge> | Sent. USD: "Transferred to Stripe" with the Stripe transfer id (`tr_...`). ETB: "Paid to your bank" with the bank's reference. | Paid out |
+| <Badge tone="amber">Pending</Badge> | Being sent (Stripe was briefly unreachable; Adera sends it again by itself). | In withdrawal |
+| <Badge tone="amber">Being paid by Adera</Badge> | ETB: Adera's staff are sending the bank transfer. | In withdrawal |
+| <Badge tone="red">Failed</Badge> | The payout could not be made (for example your Stripe account is restricted). Adera tries again by itself. | Back to available |
+| <Badge tone="red">Rejected</Badge> | Adera could not pay it to that account. | Back to available |
+
+Money stays in your balance (and shows as "Not paid out yet") only while there is no approved payout account for the
+currency, while your company's KYC is not verified, while Adera has paused automatic payouts, or after a failed payout.
+
+## Withdrawals (by request)
+
+You normally do not need to ask for your money. A withdrawal request is for money still in your balance, for example
+while Adera had paused automatic payouts. Requests are approved by Adera staff, and only money that is past the
+**holding period** (7 days on staging) can be requested.
 
 ### Request a withdrawal
 
@@ -126,7 +152,7 @@ Stripe account; ETB is paid to your bank by Adera."
 
 Adera may change the minimums. The form always shows the current one.
 
-### Withdrawal statuses
+### Withdrawal request statuses
 
 | Status | Meaning | Money |
 | --- | --- | --- |
@@ -159,6 +185,11 @@ available. After Adera has approved it, you cannot cancel it.
 | "This payout account was rejected by Adera. Add a different one." | Add another account. |
 | "Stripe could not be reached." / "The payment provider could not be reached." | Try again shortly. |
 | "Only the company owner can add or change payout accounts." | Ask your owner. |
+
+## For developers of your mini app
+
+Nothing changes in your integration: the `payment.succeeded` callback and `GET /v1/payments/{id}` still carry `fee`
+and `net`. The payout is between Adera and your company.
 
 ## Related pages
 
