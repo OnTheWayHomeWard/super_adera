@@ -6,14 +6,19 @@ public key, allowed server addresses and a callback URL; a partner (KYC VERIFIED
 partner-service does not answer); an ETB bank. A real app user. The mini app backend (signed ADERA-SIG-1) creates payments; the
 user opens one, checks out (a Stripe PaymentIntent) and pays with a test card; the app gets the signed payment.succeeded callback.
 The ledger and the owner's summary show gross, the 5% fee (whatever the settings say), net, pending and availableAt; staff end the
-holding period; the owner withdraws (USD to Stripe Connect, ETB to a bank with mark-paid); rejections and cancellations return
-the money. The app's own fee: staff set 4.5% for the app (a new payment pays it, the owner's summary shows it), then clear it
+holding period. Automatic payouts: the owner connects Stripe (Accounts v2); once Stripe has verified the account it is approved
+by itself and the USD money waiting in the balance is transferred to it (a real Stripe TEST transfer from the payment's charge),
+and a new USD payment is transferred the moment it succeeds. ETB with automatic payouts switched off: the owner withdraws by
+request to a bank (mark-paid, rejections and cancellations return the money); switched back on, a new ETB payment becomes a
+PENDING_MANUAL payout (placeholder local provider: staff pay by hand and mark it paid) and the payout job sweeps out what was left. The app's own fee: staff set 4.5% for the app (a new payment pays it, the owner's summary shows it), then clear it
 (the next payment pays the general fee again, the earlier one keeps 4.5%). Refusals: wrong currency, over the maximum, a declined card (payment.failed callback). Everything made is removed again.
 
 Card provider: whatever payment-service runs with. With the FAKE provider (no STRIPE_SECRET_KEY) the card is "entered" through
 payment-service's /dev/fake-stripe endpoint. With Stripe TEST mode the PaymentIntent is confirmed through the Stripe API with
 payment method pm_card_visa, using the TEST secret key from STRIPE_SECRET_KEY or deploy/local/payment-secrets.env (never printed;
-a live key is refused). In TEST mode the Stripe Connect onboarding cannot be completed by a script, so the USD withdrawal is skipped.
+a live key is refused). In TEST mode an Express account's onboarding cannot be completed by a script (Stripe refuses accepting its
+terms of service by API), so a connected account filled with Stripe's test values (dashboard none) stands in for the finished
+onboarding: its id is put on the partner's payout account with psql; everything after that is the real flow.
 
 Needs DEV mode and PARTNER_ALLOW_PRIVATE_CALLBACKS=true (the callback receiver is on this machine).
 Run from the repo root:  python3 -I tests/e2e/payments.py        (ADERA_PAYMENT_URL overrides http://127.0.0.1:8089)"""
@@ -167,6 +172,17 @@ def stripe_api(method, path, form=None):
         return e.code, json.loads(e.read() or b"{}")
 
 
+def stripe_v2(method, path, body=None):
+    """Accounts v2 (JSON, Stripe-Version 2026-11-18.endive), TEST key only."""
+    data = json.dumps(body).encode() if body is not None else None
+    h = {"Authorization": "Bearer " + STRIPE_KEY, "Stripe-Version": "2026-11-18.endive", "Content-Type": "application/json"}
+    try:
+        r = urllib.request.urlopen(urllib.request.Request("https://api.stripe.com" + path, data=data, method=method, headers=h), timeout=30)
+        return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+
+
 def pay_with(intent_id, card):
     """The user enters a card in the payment sheet. card: visa | declined."""
     if FAKE:
@@ -224,6 +240,8 @@ def admin(method, path, body=None): return staff.call(method, G + "/admin/api/v1
 tag = uuid.uuid4().hex[:6]
 slug = "e2e-pay-" + tag
 app_id = partner_id = user_id = bank_id = None
+etb_switched_off = False
+extra_usd_fees = 0  # fees of USD payments made by the automatic payout checks
 owner_token = None
 stripe_accounts = []
 try:
@@ -252,7 +270,8 @@ try:
 
     print("a partner owning the app")
     owner_email = f"e2e-payowner-{tag}@adera.local"
-    st, p = admin("POST", "/partners", {"company": {"legalName": "E2E Pay PLC", "country": "ET"}, "owner": {"name": "E2E Pay Owner", "email": owner_email}})
+    # a US company: Stripe offers connected accounts (stripe_transfers) in the US, not in ET
+    st, p = admin("POST", "/partners", {"company": {"legalName": "E2E Pay PLC", "country": "US"}, "owner": {"name": "E2E Pay Owner", "email": owner_email}})
     if st == 404:
         skip("partner, portal money and withdrawals", "partner-service staff API answers 404")
     else:
@@ -365,34 +384,84 @@ try:
         usd = next((x for x in sm.get("apps", []) if x.get("appId") == app_id and x.get("currency") == "USD"), {})
         ok("USD now available", usd.get("available") == 10_000 - expected_fee and usd.get("pending") == 0, usd)
 
-        print("USD withdrawal to Stripe Connect")
+        print("USD: automatic payout to the partner's Stripe account")
         st, s = staff.call("POST", G + "/partner/api/v1/money/payout-accounts/stripe", {"currency": "USD"}, O)
         connect_off = st == 502 and s.get("providerCode") == "connect_not_enabled"
         if connect_off:
-            skip("Stripe Connect payout account and USD withdrawal", "the Stripe account has not activated Connect (dashboard.stripe.com/connect)")
+            skip("Stripe connected account and automatic USD payouts", "the Stripe account has not activated Connect (dashboard.stripe.com/connect)")
         else:
-            ok("Stripe Connect Express account + onboarding link", st == 201 and s.get("onboardingUrl"), f"{st} {s}")
+            ok("Stripe connected account (Accounts v2) + onboarding link", st == 201 and s.get("onboardingUrl"), f"{st} {s}")
         acct = (s.get("payoutAccount") or {})
         if acct.get("stripe", {}).get("accountId"):
             stripe_accounts.append(acct["stripe"]["accountId"])
-        if not FAKE and st == 201:
+        usd_net = 10_000 - expected_fee
+        if not connect_off and not FAKE:
             ok("the link is Stripe's hosted onboarding", (s.get("onboardingUrl") or "").startswith("https://connect.stripe.com/"), s.get("onboardingUrl", "")[:40])
-        st, rf = staff.call("GET", G + f"/partner/api/v1/money/payout-accounts/{acct.get('id')}/refresh", headers=O) if acct.get("id") else (0, {})
-        if connect_off:
-            pass
-        elif FAKE:
-            ok("after onboarding: PENDING_APPROVAL", rf.get("status") == "PENDING_APPROVAL", rf.get("status"))
+            sta, a2 = stripe_v2("GET", f"/v2/core/accounts/{acct.get('stripe', {}).get('accountId')}?include=configuration.recipient")
+            ok("Stripe has it: Express dashboard, recipient configuration asking for stripe_transfers", sta == 200 and a2.get("dashboard") == "express"
+               and "recipient" in (a2.get("applied_configurations") or []), f"{sta} {a2.get('dashboard')} {a2.get('applied_configurations')}")
+            st, rf = staff.call("GET", G + f"/partner/api/v1/money/payout-accounts/{acct.get('id')}/refresh", headers=O)
+            ok("onboarding not finished yet -> NEEDS_STRIPE_ONBOARDING, transfers not active", rf.get("status") == "NEEDS_STRIPE_ONBOARDING"
+               and not rf.get("stripe", {}).get("transfersActive"), f"{rf.get('status')} {rf.get('stripe')}")
+            # An Express account's onboarding (Stripe's terms of service) can only be completed by a person on Stripe's pages: Stripe
+            # refuses tos acceptance by API when it collects the requirements. So, TEST mode only, a connected account that Adera
+            # fills with Stripe's test values (dashboard none: requirements collected by the platform) stands in for the partner's
+            # finished onboarding: its id is put on the partner's payout account, everything after that is the real flow.
+            sta, test_acct = stripe_v2("POST", "/v2/core/accounts", {
+                "contact_email": owner_email, "display_name": "E2E Pay PLC (test stand-in)", "dashboard": "none",
+                "identity": {"country": "us", "entity_type": "individual", "individual": {"given_name": "Jenny", "surname": "Rosen", "email": owner_email},
+                             "attestations": {"terms_of_service": {"account": {"date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "ip": "8.8.8.8"}}}},
+                "defaults": {"profile": {"business_url": "https://accessible.stripe.com"},
+                             "responsibilities": {"fees_collector": "application", "losses_collector": "application"}},
+                "configuration": {"recipient": {"capabilities": {"stripe_balance": {"stripe_transfers": {"requested": True}}}}},
+                "include": ["configuration.recipient"]})
+            transfers_status = (((test_acct.get("configuration") or {}).get("recipient") or {}).get("capabilities") or {}).get("stripe_balance", {}).get("stripe_transfers", {}).get("status")
+            ok("TEST stand-in account: stripe_transfers active at once", sta == 200 and transfers_status == "active", f"{sta} {transfers_status} {test_acct.get('error')}")
+            if test_acct.get("id"):
+                stripe_accounts.append(test_acct["id"])
+                psql("payments", f"UPDATE payout_account SET stripe_account_id = '{test_acct['id']}' WHERE id = '{acct.get('id')}'")
+        if not connect_off and acct.get("id"):
+            # the partner comes back from Stripe: the account is read again; transfers active -> approved, no staff step; the sweep pays
+            st, rf = staff.call("GET", G + f"/partner/api/v1/money/payout-accounts/{acct.get('id')}/refresh", headers=O)
+            ok("Stripe verified -> APPROVED by itself, default, usable now", rf.get("status") == "APPROVED" and rf.get("isDefault") and rf.get("usableNow")
+               and rf.get("stripe", {}).get("transfersActive"), f"{rf.get('status')} {rf.get('stripe')}")
             st, a = admin("POST", f"/payout-accounts/{acct.get('id')}/approve", {})
-            ok("staff approve the Stripe account", st == 200 and a.get("status") == "APPROVED", st)
-            st, w = staff.call("POST", G + "/partner/api/v1/money/withdrawals", {"appId": app_id, "currency": "USD", "amount": 5_000, "payoutAccountId": acct.get("id")}, O)
-            ok("owner requests 50.00 USD", st == 201 and w.get("status") == "REQUESTED", f"{st} {w}")
-            st, wa = admin("POST", f"/withdrawals/{w.get('id')}/approve", {})
-            ok("staff approve -> Stripe transfer -> PAID", st == 200 and wa.get("status") == "PAID" and (wa.get("reference") or "").startswith("tr_"), f"{st} {wa}")
-        else:
-            ok("onboarding not finished yet -> NEEDS_STRIPE_ONBOARDING", rf.get("status") == "NEEDS_STRIPE_ONBOARDING", rf.get("status"))
-            skip("USD withdrawal and Stripe transfer", "Stripe-hosted onboarding cannot be completed by a script in TEST mode")
+            ok("staff approval is not needed (409)", st == 409, st)
+            st, tx = staff.call("GET", G + f"/partner/api/v1/money/transactions/{usd_id}", headers=O)
+            pay = tx.get("payout") or {}
+            ok("the USD money waiting in the balance was swept out: payout PAID, transferred to Stripe", st == 200 and tx.get("payoutStatus") == "PAID"
+               and pay.get("transferred") and (pay.get("reference") or "").startswith("tr_") and pay.get("amount") == usd_net, f"{st} {tx.get('payoutStatus')} {pay}")
+            if not FAKE and (pay.get("reference") or "").startswith("tr_"):
+                stt, tr = stripe_api("GET", f"/v1/transfers/{pay['reference']}")
+                sti, pi = stripe_api("GET", f"/v1/payment_intents/{intent}")
+                ok("Stripe has the transfer: the net, to the partner's account, from the payment's charge, grouped by the payment", stt == 200
+                   and tr.get("amount") == usd_net and tr.get("currency") == "usd" and tr.get("destination") == test_acct.get("id")
+                   and tr.get("source_transaction") == pi.get("latest_charge") and tr.get("transfer_group") == usd_id, f"{stt} {tr.get('amount')} {tr.get('destination')} {tr.get('source_transaction')}")
+            st, sm = staff.call("GET", G + "/partner/api/v1/money/summary", headers=O)
+            usd = next((x for x in sm.get("apps", []) if x.get("appId") == app_id and x.get("currency") == "USD"), {})
+            ok("USD balance empty, all paid out", usd.get("available") == 0 and usd.get("pending") == 0 and usd.get("reserved") == 0
+               and usd.get("lifetimePaidOut") == usd_net and sm.get("autoPayout", {}).get("USD") is True, usd)
+            st, wl = admin("GET", f"/withdrawals?kind=AUTO&appId={app_id}&currency=USD")
+            row = next((x for x in wl.get("items", []) if x.get("paymentId") == usd_id), {})
+            ok("the staff payouts queue shows it: AUTO, stripe, the transfer id", st == 200 and row.get("kind") == "AUTO" and row.get("provider") == "stripe"
+               and row.get("status") == "PAID" and row.get("reference") == pay.get("reference"), f"{st} {row}")
+            st, d = admin("GET", f"/payments/{usd_id}")
+            ok("staff payment detail: the payout journals are in its ledger lines", st == 200 and any(l.get("journal") == "WITHDRAWAL_PAID" for l in d.get("ledger", [])), st)
+            print("  a new USD payment is transferred the moment it succeeds")
+            (code, r, _), _ = new_payment(5_000, "USD", "usd-2-" + tag)
+            usd2 = r.get("paymentId")
+            st, c = staff.call("POST", f"{G}/api/v1/payments/{usd2}/checkout", {"method": "card"}, U)
+            pay_with(c.get("paymentIntentId"), "visa")
+            st, cf = staff.call("POST", f"{G}/api/v1/payments/{usd2}/confirm", None, U)
+            extra_usd_fees += (5_000 * fee_bps["USD"] + 5_000) // 10_000
+            st, tx2 = staff.call("GET", G + f"/partner/api/v1/money/transactions/{usd2}", headers=O)
+            ok("confirm -> SUCCEEDED and already transferred to Stripe", cf.get("status") == "SUCCEEDED" and tx2.get("payoutStatus") == "PAID"
+               and (tx2.get("payout") or {}).get("transferred"), f"{cf.get('status')} {tx2.get('payoutStatus')} {tx2.get('payout')}")
 
-        print("ETB withdrawals to a bank")
+        print("ETB: with automatic payouts switched off, the money stays and partners withdraw by request (the fallback)")
+        st, sw = admin("PUT", "/payment-settings", {"autoPayout": {"ETB": False}})
+        ok("staff switch ETB automatic payouts off", st == 200 and sw.get("autoPayout", {}).get("ETB") is False and sw.get("autoPayout", {}).get("USD") is True, f"{st} {sw.get('autoPayout')}")
+        etb_switched_off = True
         st, bad = staff.call("POST", G + "/partner/api/v1/money/payout-accounts/bank", {"currency": "ETB", "bankId": bank_id, "accountNumber": "2000123456789",
                                                                                        "accountHolder": "E2E Pay PLC"}, O)
         ok("account number not matching the bank's pattern -> 400", st == 400 and "accountNumber" in bad.get("fields", {}), st)
@@ -422,6 +491,40 @@ try:
         ok("more than available -> 409 insufficient_funds", st == 409 and over.get("error") == "insufficient_funds", f"{st} {over}")
         st, chk = admin("GET", "/money/ledger-check"); ok("ledger still consistent", chk.get("ok"), chk)
 
+        print("ETB: automatic payouts back on -> the local provider placeholder (staff pay by hand)")
+        st, sw = admin("PUT", "/payment-settings", {"autoPayout": {"ETB": True}})
+        ok("staff switch ETB automatic payouts on", st == 200 and sw.get("autoPayout", {}).get("ETB") is True, st)
+        etb_switched_off = False
+        (code, r, _), _ = new_payment(100_000, "ETB", "etb-2-" + tag)
+        etb2 = r.get("paymentId")
+        st, c = staff.call("POST", f"{G}/api/v1/payments/{etb2}/checkout", {"method": "card"}, U)
+        pay_with(c.get("paymentIntentId"), "visa")
+        staff.call("POST", f"{G}/api/v1/payments/{etb2}/confirm", None, U)
+        etb2_net = 100_000 - (100_000 * fee_bps["ETB"] + 5_000) // 10_000
+        st, wl = admin("GET", f"/withdrawals?kind=AUTO&appId={app_id}&currency=ETB&status=PENDING_MANUAL")
+        auto_etb = next((x for x in wl.get("items", []) if x.get("paymentId") == etb2), {})
+        ok("a new ETB payment -> automatic payout PENDING_MANUAL (placeholder provider), to the approved bank account", auto_etb.get("provider") == "placeholder"
+           and auto_etb.get("amount") == etb2_net and auto_etb.get("payoutAccount", {}).get("accountNumber") == "1000123456789", f"{st} {auto_etb}")
+        st, m2 = admin("POST", f"/withdrawals/{auto_etb.get('id')}/mark-paid", {"reference": "FT-AUTO-" + tag})
+        ok("staff pay it by hand and mark it paid", st == 200 and m2.get("status") == "PAID", f"{st} {m2}")
+        st, tx = staff.call("GET", G + f"/partner/api/v1/money/transactions/{etb2}", headers=O)
+        ok("the partner sees it paid, with the bank reference", tx.get("payoutStatus") == "PAID" and (tx.get("payout") or {}).get("reference") == "FT-AUTO-" + tag, tx.get("payout"))
+        # what was left of the first ETB payment (after the manual withdrawal) is swept by the payout job (every minute)
+        left = etb_net - 50_000
+        swept = {}
+        for _ in range(100):
+            st, wl = admin("GET", f"/withdrawals?kind=AUTO&appId={app_id}&currency=ETB")
+            swept = next((x for x in wl.get("items", []) if x.get("paymentId") == etb_id), {})
+            if swept:
+                break
+            time.sleep(1)
+        ok(f"the job swept the rest of the first ETB payment out ({left / 100:.2f} ETB, not more than is left)", swept.get("amount") == left
+           and swept.get("status") == "PENDING_MANUAL", swept or "nothing within 100 s")
+        if swept.get("id"):
+            st, rj = admin("POST", f"/withdrawals/{swept['id']}/reject", {"reason": "e2e: staff could not pay this one"})
+            ok("staff reject an automatic payout -> the money is back in the balance", st == 200 and rj.get("status") == "REJECTED", st)
+        st, chk = admin("GET", "/money/ledger-check"); ok("ledger consistent after the automatic payouts", chk.get("ok"), chk)
+
     print("the app's own fee (staff), over the general fee")
     def paid(amount, currency, ref):
         (code, r, _), _ = new_payment(amount, currency, ref)
@@ -448,7 +551,7 @@ try:
            and usd.get("feeBps") == 450, f"{st} {sm.get('fees', {}).get(app_id)} {usd.get('feeBps')}")
     st, money = admin("GET", f"/money/apps/{app_id}")
     usd_b = next((b for b in money.get("balances", []) if b.get("currency") == "USD"), {}) if st == 200 else {}
-    ok("staff app money: balances, fees and counts", st == 200 and money.get("counts", {}).get("payments", 0) >= 4 and usd_b.get("lifetimeFees") == expected_fee + 450,
+    ok("staff app money: balances, fees and counts", st == 200 and money.get("counts", {}).get("payments", 0) >= 4 and usd_b.get("lifetimeFees") == expected_fee + extra_usd_fees + 450,
        f"{st} {money.get('counts')} {usd_b}")
     st, pl = admin("GET", f"/payments?appId={app_id}&status=SUCCEEDED&currency=USD")
     ok("staff payments filtered by the app", st == 200 and {own_id, usd_id} <= {x.get("paymentId") for x in pl.get("items", [])}
@@ -467,6 +570,8 @@ try:
     st, chk = admin("GET", "/money/ledger-check"); ok("ledger consistent after the fee change", chk.get("ok"), chk)
 finally:
     print("cleanup")
+    if etb_switched_off:
+        admin("PUT", "/payment-settings", {"autoPayout": {"ETB": True}})
     if app_id:
         targets = psql("payments", f"SELECT id FROM payment WHERE app_id = '{app_id}' UNION ALL SELECT id FROM withdrawal WHERE app_id = '{app_id}'").splitlines()
         psql("payments", f"DELETE FROM callback_outbox WHERE app_id = '{app_id}'")
