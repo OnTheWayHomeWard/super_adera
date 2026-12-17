@@ -17,8 +17,12 @@ export default function contentPlugin(root: string): Plugin {
   let isBuild = false;
   let server: ViteDevServer | undefined;
 
+  let cached: ReturnType<typeof loadPages> | undefined;
   const load = () => {
+    // A build reads the files once; dev reads them again after every change.
+    if (isBuild && cached) return cached;
     const pages = loadPages(contentDir);
+    cached = pages;
     const broken = pages.filter((p) => p.problems.some((m) => m.startsWith("MDX parse error")));
     if (broken.length > 0) {
       const lines = broken.map((p) => `src/content/${p.meta.file}: ${p.problems.join("; ")}`).join("\n");
