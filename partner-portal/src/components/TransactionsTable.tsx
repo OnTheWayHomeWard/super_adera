@@ -11,6 +11,7 @@ import { toCsv } from "../lib/csv";
 import { describeError } from "../lib/errors";
 import { formatTime, fromMinor, saveBlob } from "../lib/format";
 import { usePagedQuery } from "../lib/hooks";
+import { payoutPhrase } from "../lib/money";
 import { CURRENCIES, type Transaction } from "../lib/types";
 import { AppName, ErrorBox, LoadMore, Money, StatusTag, useAppName } from "./common";
 
@@ -32,7 +33,9 @@ export function transactionsCsv(rows: Transaction[], appName: (id: string) => st
     { header: "createdAt", value: (r) => r.createdAt },
     { header: "paidAt", value: (r) => r.paidAt },
     { header: "availableAt", value: (r) => r.availableAt },
-    { header: "withdrawalId", value: (r) => r.withdrawalId },
+    { header: "payoutId", value: (r) => r.withdrawalId },
+    { header: "payout", value: (r) => r.payoutStatus ?? "" },
+    { header: "payoutReference", value: (r) => r.payout?.reference ?? "" },
   ]);
 }
 
@@ -115,7 +118,16 @@ export function TransactionsTable({ appId }: { appId?: string }) {
               { title: s.money.tx.fee, render: (_: unknown, r: Transaction) => <Money minor={r.fee} currency={r.currency} />, responsive: ["md"] },
               { title: s.money.tx.net, render: (_: unknown, r: Transaction) => <Money minor={r.net} currency={r.currency} strong /> },
               { title: s.common.status, dataIndex: "status", render: (v: string) => <StatusTag status={v} /> },
-              { title: s.money.tx.availableAt, dataIndex: "availableAt", render: formatTime, responsive: ["lg"] },
+              {
+                title: s.money.payout.title,
+                render: (_: unknown, r: Transaction) => (
+                  <span>
+                    {payoutPhrase(r)}
+                    {r.payout?.reference ? <div className="muted" style={{ fontSize: 12 }}><code>{r.payout.reference}</code></div> : null}
+                  </span>
+                ),
+                responsive: ["md"],
+              },
             ]}
           />
           <LoadMore hasMore={Boolean(q.hasNextPage)} loading={q.isFetchingNextPage} onClick={() => q.fetchNextPage()} />

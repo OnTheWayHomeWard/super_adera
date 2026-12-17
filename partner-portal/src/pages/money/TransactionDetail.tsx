@@ -4,6 +4,7 @@ import { AppName, Loadable, Money, PageHeader, StatusTag } from "../../component
 import { label, s } from "../../i18n";
 import { formatTime, i18nText } from "../../lib/format";
 import { useApiQuery } from "../../lib/hooks";
+import { payoutPhrase } from "../../lib/money";
 import type { Transaction } from "../../lib/types";
 
 /** The timeline from the server, or one built from the payment's own dates when the server sends none. */
@@ -54,7 +55,24 @@ export function TransactionDetailPage() {
                     <Descriptions.Item label={s.common.date}>{formatTime(tx.createdAt)}</Descriptions.Item>
                     <Descriptions.Item label={t.paidAt}>{formatTime(tx.paidAt)}</Descriptions.Item>
                     <Descriptions.Item label={t.availableAt}>{formatTime(tx.availableAt)}</Descriptions.Item>
-                    <Descriptions.Item label={t.withdrawal}>{tx.withdrawalId ? <Link to="/money/withdrawals">{tx.withdrawalId.slice(0, 8)}</Link> : "-"}</Descriptions.Item>
+                    <Descriptions.Item label={t.withdrawal}>
+                      <span data-testid="tx-payout">
+                        {payoutPhrase(tx)}
+                        {tx.payout?.reference ? (
+                          <>
+                            {" "}
+                            <code className="wrap-anywhere">{tx.payout.reference}</code>
+                          </>
+                        ) : null}
+                        {tx.payout?.paidAt ? <span className="muted"> · {formatTime(tx.payout.paidAt)}</span> : null}
+                        {tx.withdrawalId ? (
+                          <>
+                            {" · "}
+                            <Link to="/money/withdrawals">{s.money.tabs.withdrawals}</Link>
+                          </>
+                        ) : null}
+                      </span>
+                    </Descriptions.Item>
                   </Descriptions>
                 </Card>
               </Col>

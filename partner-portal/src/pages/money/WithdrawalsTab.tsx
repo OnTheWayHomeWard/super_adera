@@ -8,12 +8,12 @@ import { appsWith, can, isSuspended } from "../../lib/abilities";
 import { ApiError, describeError } from "../../lib/errors";
 import { formatMoney, formatTime, toMinor } from "../../lib/format";
 import { useApiMutation, usePagedQuery } from "../../lib/hooks";
-import { amountProblem, balanceFor, minimumFor, normalizeSummary, usableAccounts, withdrawalBlocker } from "../../lib/money";
+import { amountProblem, balanceFor, minimumFor, normalizeSummary, usableAccounts, withdrawalBlocker, withdrawalPhrase } from "../../lib/money";
 import { CURRENCIES, type Currency, type Withdrawal } from "../../lib/types";
 import { useMoneySummary } from "./BalancesTab";
 import { accountLabel, usePayoutAccounts } from "./PayoutAccountsTab";
 
-const STATUSES = ["REQUESTED", "APPROVED", "PAID", "REJECTED", "FAILED", "CANCELLED"];
+const STATUSES = ["PAID", "PENDING", "PENDING_MANUAL", "FAILED", "REQUESTED", "APPROVED", "REJECTED", "CANCELLED"];
 
 export function WithdrawalsTab() {
   const { me } = useMe();
@@ -29,7 +29,7 @@ export function WithdrawalsTab() {
 
   return (
     <Card>
-      <Alert type="info" showIcon style={{ marginBottom: 12 }} message={w.approvalNote} />
+      <Alert type="info" showIcon style={{ marginBottom: 12 }} message={w.intro} description={w.approvalNote} />
       <Space wrap style={{ marginBottom: 12, width: "100%", justifyContent: "space-between" }}>
         <Space wrap>
           <Select allowClear placeholder={s.common.allApps} style={{ minWidth: 180 }} value={appId} onChange={setAppId} options={appsWith(me, "money.read").map((id) => ({ value: id, label: appName(id) }))} aria-label={s.common.app} />
@@ -54,6 +54,7 @@ export function WithdrawalsTab() {
             scroll={{ x: true }}
             columns={[
               { title: w.requestedAt, dataIndex: "requestedAt", render: formatTime },
+              { title: s.money.payout.kind, render: (_, r) => (r.kind === "AUTO" ? s.money.payout.kindAuto : s.money.payout.kindManual) },
               { title: s.common.app, dataIndex: "appId", render: (v: string) => <AppName appId={v} /> },
               { title: s.common.amount, render: (_, r) => <Money minor={r.amount} currency={r.currency} strong /> },
               { title: w.account, render: (_, r) => (r.payoutAccount ? accountLabel(r.payoutAccount) : "-"), responsive: ["md"] },
@@ -62,8 +63,9 @@ export function WithdrawalsTab() {
                 render: (_, r) => (
                   <Space direction="vertical" size={0}>
                     <StatusTag status={r.status} />
-                    {r.rejectReason || r.failureReason ? <span className="muted">{r.rejectReason ?? r.failureReason}</span> : null}
-                    {r.reference ? (
+                    {withdrawalPhrase(r) ? <span>{withdrawalPhrase(r)}</span> : null}
+                    {r.rejectReason || (r.kind !== "AUTO" && r.failureReason) ? <span className="muted">{r.rejectReason ?? r.failureReason}</span> : null}
+                    {r.reference && !withdrawalPhrase(r) ? (
                       <span className="muted">
                         {w.reference}: {r.reference}
                       </span>
@@ -71,7 +73,7 @@ export function WithdrawalsTab() {
                   </Space>
                 ),
               },
-              { title: w.requestedBy, render: (_, r) => r.requestedBy?.name ?? "-", responsive: ["lg"] },
+              { title: w.requestedBy, render: (_, r) => (r.kind === "AUTO" ? s.money.payout.kindAuto : r.requestedBy?.name ?? "-"), responsive: ["lg"] },
               {
                 title: "",
                 render: (_, r) =>

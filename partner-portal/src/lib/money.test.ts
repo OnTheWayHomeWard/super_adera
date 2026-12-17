@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appFeeLines, appFeeText, feePercent, thisMonthLines, amountProblem, isUsable, minimumFor, normalizeSummary, totalsByCurrency, usableAccounts, withdrawalBlocker, withRunningBalance } from "./money";
+import { appFeeLines, appFeeText, autoPayoutLine, feePercent, payoutPhrase, thisMonthLines, amountProblem, isUsable, minimumFor, normalizeSummary, totalsByCurrency, usableAccounts, withdrawalBlocker, withdrawalPhrase, withRunningBalance } from "./money";
 import type { PayoutAccount } from "./types";
 
 const row = (appId: string | null, currency: "USD" | "ETB", available: number, pending = 0, reserved = 0, nextReleaseAt: string | null = null) => ({ appId, currency, available, pending, reserved, nextReleaseAt });
@@ -107,5 +107,20 @@ describe("Adera's fee per app", () => {
     expect(feePercent(500)).toBe("5%");
     expect(feePercent(0)).toBe("0%");
     expect(feePercent(null)).toBe("-");
+  });
+  it("explains automatic payouts", () => {
+    const now = new Date("2026-12-14T12:00:00Z");
+    const stripe = { id: "a", currency: "USD" as const, kind: "STRIPE" as const, status: "APPROVED", isDefault: true, accountMasked: "****7xQ2", usableFrom: "2026-12-01T00:00:00Z" };
+    expect(autoPayoutLine(normalizeSummary({ apps: [], autoPayout: { USD: true } }), [stripe], "USD", "VERIFIED", now)).toBe("USD: paid out automatically to Stripe ****7xQ2.");
+    expect(autoPayoutLine(normalizeSummary({ apps: [], autoPayout: { USD: false } }), [stripe], "USD", "VERIFIED", now)).toMatch(/paused/);
+    expect(autoPayoutLine(undefined, [], "ETB", "VERIFIED", now)).toMatch(/no approved payout account for ETB/);
+    expect(autoPayoutLine(undefined, [stripe], "USD", "PENDING", now)).toMatch(/KYC/);
+    expect(autoPayoutLine(undefined, [{ ...stripe, usableFrom: "2026-12-16T00:00:00Z" }], "USD", "VERIFIED", now)).toMatch(/used from/);
+    expect(payoutPhrase({ status: "SUCCEEDED", payoutStatus: "PAID", payout: { id: "w", status: "PAID", provider: "stripe", reference: "tr_1", transferred: true } })).toBe("Transferred to Stripe");
+    expect(payoutPhrase({ status: "SUCCEEDED", payoutStatus: null, payout: null })).toBe("Not paid out yet (in your balance)");
+    expect(payoutPhrase({ status: "SUCCEEDED", payoutStatus: "PENDING_MANUAL", payout: { id: "w", status: "PENDING_MANUAL", provider: "placeholder" } })).toMatch(/Adera/);
+    expect(payoutPhrase({ status: "FAILED", payoutStatus: null, payout: null })).toBe("-");
+    expect(withdrawalPhrase({ kind: "AUTO", status: "PAID", provider: "stripe", transferred: true, reference: "tr_9" })).toBe("Transferred to Stripe (tr_9)");
+    expect(withdrawalPhrase({ kind: "MANUAL", status: "REQUESTED", provider: null, reference: null })).toBe("");
   });
 });

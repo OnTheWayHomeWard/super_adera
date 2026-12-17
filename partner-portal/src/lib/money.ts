@@ -1,6 +1,6 @@
 import { fill, s } from "../i18n";
 import { formatMoney } from "./format";
-import type { BalanceRow, Currency, FeeMap, KycStatus, MoneySummary, PayoutAccount } from "./types";
+import type { BalanceRow, Currency, FeeMap, KycStatus, MoneySummary, PayoutAccount, Transaction, Withdrawal } from "./types";
 
 /** The contract's defaults; the server's values win when the summary carries them. */
 export const DEFAULT_MIN_WITHDRAWAL: Record<Currency, number> = { USD: 2000, ETB: 50000 };
@@ -53,6 +53,7 @@ export function normalizeSummary(raw: unknown): MoneySummary {
   let thisMonth: MoneySummary["thisMonth"] = null;
   let minWithdrawalMinor: MoneySummary["minWithdrawalMinor"];
   let fees: MoneySummary["fees"];
+  let autoPayout: MoneySummary["autoPayout"];
   if (Array.isArray(raw)) {
     rows = raw as Record<string, unknown>[];
   } else if (raw && typeof raw === "object") {
@@ -64,10 +65,64 @@ export function normalizeSummary(raw: unknown): MoneySummary {
     thisMonth = (body.thisMonth as MoneySummary["thisMonth"]) ?? null;
     minWithdrawalMinor = body.minWithdrawalMinor as MoneySummary["minWithdrawalMinor"];
     if (body.fees && typeof body.fees === "object" && !Array.isArray(body.fees)) fees = body.fees as MoneySummary["fees"];
+    if (body.autoPayout && typeof body.autoPayout === "object") autoPayout = body.autoPayout as MoneySummary["autoPayout"];
   }
   const perApp = rows.filter((r) => r.appId).map(row);
   const totalRows = totals ? totals.map(row) : rows.some((r) => !r.appId) ? rows.filter((r) => !r.appId).map(row) : totalsByCurrency(perApp);
-  return { apps: perApp, totals: totalRows, thisMonth, minWithdrawalMinor, fees };
+  return { apps: perApp, totals: totalRows, thisMonth, minWithdrawalMinor, fees, autoPayout };
+}
+
+/** A payment's payout in one short phrase ("Transferred to Stripe", "Not paid out yet (in your balance)" ...); "-" before it succeeded. */
+export function payoutPhrase(tx: Pick<Transaction, "status" | "payoutStatus" | "payout">): string {
+  const p = s.money.payout;
+  if (tx.status !== "SUCCEEDED") return "-";
+  if (tx.payoutStatus === "WITHDRAWN_BY_HAND") return p.byHand;
+  return payoutStatusPhrase(tx.payout?.status ?? tx.payoutStatus ?? null, tx.payout?.provider ?? null, tx.payout?.transferred);
+}
+
+/** One payout's status in plain words (automatic payouts and requests). */
+export function payoutStatusPhrase(status: string | null, provider: string | null | undefined, transferred?: boolean): string {
+  const p = s.money.payout;
+  switch (status) {
+    case null:
+      return p.notYet;
+    case "PAID":
+      return transferred || provider === "stripe" ? p.transferred : p.paid;
+    case "PENDING":
+      return p.sending;
+    case "PENDING_MANUAL":
+      return p.manual;
+    case "FAILED":
+      return p.failed;
+    case "REJECTED":
+      return p.rejected;
+    case "CANCELLED":
+      return p.cancelled;
+    default:
+      return status;
+  }
+}
+
+/** A payout row's line: the phrase plus the reference (Stripe transfer id or bank reference) when there is one. */
+export function withdrawalPhrase(w: Pick<Withdrawal, "status" | "provider" | "transferred" | "reference" | "kind">): string {
+  if (w.kind !== "AUTO" && w.status !== "PAID") return "";
+  const text = payoutStatusPhrase(w.status, w.provider, w.transferred || (w.status === "PAID" && (w.reference ?? "").startsWith("tr_")));
+  return w.reference ? `${text} (${w.reference})` : text;
+}
+
+/**
+ * Where a currency's money goes now, in a sentence for the Balances page: paid out automatically to the default account, or why
+ * it waits (KYC, no approved account, a changed account's 48 hours, payouts paused by Adera).
+ */
+export function autoPayoutLine(summary: MoneySummary | undefined, accounts: PayoutAccount[], currency: Currency, kycStatus: KycStatus | undefined, now: Date = new Date()): string {
+  const m = s.money;
+  if (summary?.autoPayout && summary.autoPayout[currency] === false) return fill(m.autoOff, { currency });
+  if (kycStatus !== "VERIFIED") return m.autoKyc;
+  const def = accounts.find((a) => a.currency === currency && a.isDefault && a.status === "APPROVED");
+  if (!def) return fill(m.autoNoAccount, { currency });
+  if (!isUsable(def, now)) return fill(m.autoWaiting, { currency, date: new Date(def.usableFrom as string).toLocaleString() });
+  const name = def.kind === "STRIPE" ? `Stripe${def.accountMasked ? ` ${def.accountMasked}` : ""}` : `${def.accountMasked ?? ""}`.trim() || "your bank account";
+  return fill(m.autoOn, { currency, account: name });
 }
 
 /** 450 -> "4.5%", 500 -> "5%"; "-" when unknown. */

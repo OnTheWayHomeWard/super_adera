@@ -3,9 +3,11 @@ import { AppName, Loadable, Money } from "../../components/common";
 import { s } from "../../i18n";
 import { formatDate } from "../../lib/format";
 import { useApiQuery } from "../../lib/hooks";
-import { feePercent, normalizeSummary } from "../../lib/money";
-import type { BalanceRow } from "../../lib/types";
+import { useMe } from "../../auth/MeContext";
+import { autoPayoutLine, feePercent, normalizeSummary } from "../../lib/money";
+import { CURRENCIES, type BalanceRow } from "../../lib/types";
 import { BalanceCards } from "../Home";
+import { usePayoutAccounts } from "./PayoutAccountsTab";
 
 export function useMoneySummary() {
   return useApiQuery<unknown>(["money", "summary"], "money/summary");
@@ -13,6 +15,8 @@ export function useMoneySummary() {
 
 export function BalancesTab() {
   const q = useMoneySummary();
+  const { me } = useMe();
+  const accounts = usePayoutAccounts();
   const m = s.money;
   return (
     <Loadable q={q}>
@@ -20,7 +24,20 @@ export function BalancesTab() {
         const summary = normalizeSummary(raw);
         return (
           <Space direction="vertical" size="large" style={{ width: "100%" }}>
-            <Alert type="info" showIcon message={m.holdNote} />
+            <Alert
+              type="info"
+              showIcon
+              message={m.autoNote}
+              description={
+                accounts.isPending || accounts.isError ? null : (
+                  <ul style={{ margin: 0, paddingLeft: 18 }} data-testid="auto-payout-lines">
+                    {CURRENCIES.filter((c) => summary.apps.some((r) => r.currency === c) || accounts.accounts.some((a) => a.currency === c)).map((c) => (
+                      <li key={c}>{autoPayoutLine(summary, accounts.accounts, c, me.partner.kycStatus)}</li>
+                    ))}
+                  </ul>
+                )
+              }
+            />
             <BalanceCards rows={summary.totals} />
             <Card title={s.apps.title}>
               <Table<BalanceRow>

@@ -136,6 +136,9 @@ export function PayoutAccountsTab() {
               render: (_, r) => (
                 <Space direction="vertical" size={0}>
                   <StatusTag status={r.status} />
+                  {r.kind === "STRIPE" && r.status !== "REJECTED" && r.status !== "DISABLED" ? (
+                    <span className="muted">{r.stripe?.transfersActive || r.stripe?.transfersStatus === "active" ? a.transfersActive : a.transfersPending}</span>
+                  ) : null}
                   {r.rejectReason || r.statusNote ? <span className="muted">{r.rejectReason ?? r.statusNote}</span> : null}
                 </Space>
               ),

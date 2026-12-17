@@ -273,6 +273,8 @@ export interface MoneySummary {
   totals: BalanceRow[];
   thisMonth?: { count: number; gross: number; fees: number; net: number; currency?: Currency } | Record<string, { count: number; gross: number; fees: number; net: number }> | null;
   minWithdrawalMinor?: Partial<Record<Currency, number>>;
+  /** Whether each currency's money is paid out automatically when a payment succeeds (Adera's switch; default on). */
+  autoPayout?: Partial<Record<Currency, boolean>>;
 }
 
 export interface Transaction {
@@ -290,7 +292,11 @@ export interface Transaction {
   createdAt: string;
   paidAt?: string | null;
   availableAt?: string | null;
+  /** The automatic payout carrying this payment's net. */
   withdrawalId?: string | null;
+  /** PAID | PENDING | PENDING_MANUAL | FAILED | REJECTED | CANCELLED, WITHDRAWN_BY_HAND, or null (not paid out yet). */
+  payoutStatus?: string | null;
+  payout?: { id: string; status: string; provider?: string | null; amount?: number | null; reference?: string | null; paidAt?: string | null; failureReason?: string | null; transferred?: boolean } | null;
   description?: I18n | null;
   timeline?: { at: string; type?: string; status?: string; event?: string; note?: string | null }[];
 }
@@ -335,11 +341,17 @@ export interface PayoutAccount {
   statusNote?: string | null;
   /** The server's own "usable right now" (APPROVED and past usableFrom). */
   usableNow?: boolean;
+  stripe?: { accountId?: string; detailsSubmitted?: boolean; payoutsEnabled?: boolean; transfersStatus?: string | null; transfersActive?: boolean } | null;
 }
 
-export type WithdrawalStatus = "REQUESTED" | "APPROVED" | "PAID" | "REJECTED" | "FAILED" | "CANCELLED";
+export type WithdrawalStatus = "REQUESTED" | "APPROVED" | "PENDING" | "PENDING_MANUAL" | "PAID" | "REJECTED" | "FAILED" | "CANCELLED";
 export interface Withdrawal {
   id: string;
+  /** AUTO: paid out automatically when a payment succeeded; MANUAL: a withdrawal you asked for. */
+  kind?: "AUTO" | "MANUAL";
+  paymentId?: string | null;
+  provider?: string | null;
+  transferred?: boolean;
   partnerId?: string;
   appId: string;
   currency: Currency;
