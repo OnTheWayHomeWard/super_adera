@@ -7,7 +7,8 @@ partner-service does not answer); an ETB bank. A real app user. The mini app bac
 user opens one, checks out (a Stripe PaymentIntent) and pays with a test card; the app gets the signed payment.succeeded callback.
 The ledger and the owner's summary show gross, the 5% fee (whatever the settings say), net, pending and availableAt; staff end the
 holding period; the owner withdraws (USD to Stripe Connect, ETB to a bank with mark-paid); rejections and cancellations return
-the money. Refusals: wrong currency, over the maximum, a declined card (payment.failed callback). Everything made is removed again.
+the money. The app's own fee: staff set 4.5% for the app (a new payment pays it, the owner's summary shows it), then clear it
+(the next payment pays the general fee again, the earlier one keeps 4.5%). Refusals: wrong currency, over the maximum, a declined card (payment.failed callback). Everything made is removed again.
 
 Card provider: whatever payment-service runs with. With the FAKE provider (no STRIPE_SECRET_KEY) the card is "entered" through
 payment-service's /dev/fake-stripe endpoint. With Stripe TEST mode the PaymentIntent is confirmed through the Stripe API with
@@ -420,6 +421,50 @@ try:
         st, over = staff.call("POST", G + "/partner/api/v1/money/withdrawals", {**req, "amount": etb_net}, O)
         ok("more than available -> 409 insufficient_funds", st == 409 and over.get("error") == "insufficient_funds", f"{st} {over}")
         st, chk = admin("GET", "/money/ledger-check"); ok("ledger still consistent", chk.get("ok"), chk)
+
+    print("the app's own fee (staff), over the general fee")
+    def paid(amount, currency, ref):
+        (code, r, _), _ = new_payment(amount, currency, ref)
+        pid = r.get("paymentId")
+        st, c = staff.call("POST", f"{G}/api/v1/payments/{pid}/checkout", {"method": "card"}, U)
+        if st == 200:
+            pay_with(c.get("paymentIntentId"), "visa")
+            staff.call("POST", f"{G}/api/v1/payments/{pid}/confirm", None, U)
+        return pid
+    st, own = admin("PUT", f"/money/apps/{app_id}/fees", {"feeBps": {"USD": {"card": 450}}})
+    ok("staff set 4.5% for this app (USD card)", st == 200 and own.get("fees", {}).get("effective", {}).get("USD", {}).get("card") == 450
+       and own.get("fees", {}).get("general", {}).get("USD", {}).get("card") == fee_bps["USD"], f"{st} {own}")
+    st, bad = admin("PUT", f"/money/apps/{app_id}/fees", {"feeBps": {"USD": {"card": 5001}}})
+    ok("more than 50% -> 400", st == 400 and "feeBps" in bad.get("fields", {}), f"{st} {bad}")
+    st, lst = admin("GET", "/money/app-fees")
+    ok("the app is on the list of apps with their own fee", st == 200 and any(i.get("appId") == app_id and i.get("feeBps") == 450 for i in lst.get("items", [])), st)
+    own_id = paid(10_000, "USD", "usd-own-fee-" + tag)
+    st, d = admin("GET", f"/payments/{own_id}")
+    ok("a new payment pays 4.5%: fee 450, net 9550", st == 200 and d.get("feeBps") == 450 and d.get("fee") == 450 and d.get("net") == 9_550, f"{st} {d.get('status')} {d.get('feeBps')} {d.get('fee')}")
+    if owner_token:
+        st, sm = staff.call("GET", G + "/partner/api/v1/money/summary", headers={"Authorization": "Bearer " + owner_token})
+        usd = next((x for x in sm.get("apps", []) if x.get("appId") == app_id and x.get("currency") == "USD"), {}) if st == 200 else {}
+        ok("the owner's summary shows the app's fee: 4.5% (USD)", st == 200 and sm.get("fees", {}).get(app_id, {}).get("USD", {}).get("card") == 450
+           and usd.get("feeBps") == 450, f"{st} {sm.get('fees', {}).get(app_id)} {usd.get('feeBps')}")
+    st, money = admin("GET", f"/money/apps/{app_id}")
+    usd_b = next((b for b in money.get("balances", []) if b.get("currency") == "USD"), {}) if st == 200 else {}
+    ok("staff app money: balances, fees and counts", st == 200 and money.get("counts", {}).get("payments", 0) >= 4 and usd_b.get("lifetimeFees") == expected_fee + 450,
+       f"{st} {money.get('counts')} {usd_b}")
+    st, pl = admin("GET", f"/payments?appId={app_id}&status=SUCCEEDED&currency=USD")
+    ok("staff payments filtered by the app", st == 200 and {own_id, usd_id} <= {x.get("paymentId") for x in pl.get("items", [])}
+       and all(x.get("appId") == app_id for x in pl.get("items", [])), st)
+    st, wl = admin("GET", f"/withdrawals?appId={app_id}")
+    ok("staff withdrawals filtered by the app", st == 200 and all(x.get("appId") == app_id for x in wl.get("items", [])), st)
+    st, cl = admin("DELETE", f"/money/apps/{app_id}/fees/USD/card")
+    ok("staff clear it: back to the general fee", st == 200 and not cl.get("fees", {}).get("overrides") and cl.get("fees", {}).get("effective", {}).get("USD", {}).get("card") == fee_bps["USD"],
+       f"{st} {cl.get('fees')}")
+    gen_id = paid(10_000, "USD", "usd-general-fee-" + tag)
+    st, d = admin("GET", f"/payments/{gen_id}")
+    gen_fee = (10_000 * fee_bps["USD"] + 5_000) // 10_000
+    ok(f"the next payment pays the general {fee_bps['USD'] / 100:g}%: fee {gen_fee}", st == 200 and d.get("feeBps") == fee_bps["USD"] and d.get("fee") == gen_fee, f"{st} {d.get('feeBps')} {d.get('fee')}")
+    st, d = admin("GET", f"/payments/{own_id}")
+    ok("the earlier payment keeps its 4.5%", d.get("fee") == 450, d.get("fee"))
+    st, chk = admin("GET", "/money/ledger-check"); ok("ledger consistent after the fee change", chk.get("ok"), chk)
 finally:
     print("cleanup")
     if app_id:
@@ -430,6 +475,7 @@ finally:
                          f"DELETE FROM ledger_journal WHERE app_id = '{app_id}'; DELETE FROM ledger_account WHERE app_id = '{app_id}'; " + RECOMPUTE_SYSTEM)
         psql("payments", f"DELETE FROM withdrawal WHERE app_id = '{app_id}'")
         psql("payments", f"DELETE FROM payment WHERE app_id = '{app_id}'")
+        psql("payments", f"DELETE FROM app_fee WHERE app_id = '{app_id}'")
         psql("notification", f"DELETE FROM callback WHERE app_id = '{app_id}'")
         if targets:
             psql("registry", "DELETE FROM audit_event WHERE target_id IN (" + ",".join("'" + t + "'" for t in targets) + ")")
