@@ -1,0 +1,336 @@
+---
+title: Statuses and callbacks
+description: What happens to a notification after 202, how to poll its status, and the signed notification.status callback Adera sends you.
+order: 30
+group: Guides
+---
+
+After `202 QUEUED`, Adera delivers in the background. Every notification ends in exactly one **final status**. You learn
+it in two ways:
+
+- **Callback**: Adera POSTs the final status to your `callbackUrl`. Use this as the main path.
+- **Polling**: you call `GET /v1/notifications/{externalId}`. Use this as a safety net.
+
+## The statuses
+
+| Status | Final? | Meaning | `reason` |
+|---|---|---|---|
+| `QUEUED` | no | Accepted and stored, waiting to be picked up (normally under a second). | none |
+| `PROCESSING` | no | Being delivered right now. | none |
+| `RETRYING` | no | An attempt failed for a temporary reason. Another attempt is scheduled. | the last error, for example `twilio_http_503` |
+| `SENT` | yes | Handed to the SMS or email provider, or written to the inbox (and push attempted). Success. | none |
+| `FAILED` | yes | Will not be tried again: the provider refused the message itself (an invalid number, a bad address), or all 8 attempts failed. | for example `twilio_http_400`, `max_attempts:…` |
+| `UNREACHABLE` | yes | Between acceptance and delivery the user became unreachable: account deleted or suspended, or the phone number or email address was removed. | `user_unreachable`, `no_phone`, `no_email` |
+| `SUPPRESSED` | yes | Not sent on purpose: the user switched this channel off for your app. | `recipient_opted_out` |
+| `EXPIRED` | yes | `expiresAt` passed before delivery succeeded. | the last error, or `expired` |
+
+<Callout type="info" title="SENT means sent, not read">
+Adera does not track handset delivery receipts, email opens or whether the user read the inbox entry. Tell your own user
+"sent", not "delivered".
+</Callout>
+
+Final statuses never change again and carry `completedAt`. If you ever see a status you do not know, treat it as not
+final: the list may grow.
+
+## Retries and expiry
+
+| What | Rule |
+|---|---|
+| Permanent errors | The provider refused the message itself (an invalid number, an invalid address). `FAILED` at once, no retry. |
+| Temporary errors | Timeouts, provider errors, network errors. `RETRYING`, then a new attempt. |
+| Waits | 30 s, 1 min, 2 min, 4 min, 8 min, 16 min, 32 min (each shifted up to 10% at random). |
+| Attempts | At most 8. After the 8th failure: `FAILED` with reason `max_attempts:…`. A failing message ends within about an hour. |
+| Expiry | If the next attempt would come after `expiresAt`, the notification becomes `EXPIRED` instead. A short `ttlSeconds` means fewer retries. |
+| Checks before each attempt | Adera checks again that the user is active, still has the phone or email, and still allows the channel. |
+| At least once | In rare crash cases a message may be sent twice. |
+| Push | For `IN_APP` the inbox entry is written once. Push is best effort and is not retried. |
+
+## Poll the status
+
+<Endpoint method="GET" path="/v1/notifications/{externalId}" auth="Signed (ADERA-SIG-1)" />
+
+Returns the same object as the send answer, plus `attempts` (how many delivery attempts were started). You only see
+notifications of your own app, in the environment you call.
+
+<CodeTabs>
+
+```bash title="curl"
+./adera_call.sh GET /v1/notifications/doc-first
+```
+
+```js title="Node.js"
+const { status, body } = await call("GET", "/v1/notifications/doc-first");
+console.log(status, body.status, body.reason);
+```
+
+```python title="Python"
+r = call("GET", "/v1/notifications/doc-first")
+print(r.status_code, r.json()["status"], r.json().get("reason"))
+```
+
+</CodeTabs>
+
+<Exchange title="Real request and answer from the sandbox" status="200">
+
+```http
+GET /v1/notifications/doc-first HTTP/1.1
+X-Adera-Key-Id: ak_dev_…
+X-Adera-Timestamp: 1793012170
+X-Adera-Signature: Zq81Lp…
+```
+
+```json
+{
+  "notificationId": "6f3c68db-8e7d-483a-b14d-6abaf484c35f",
+  "externalId": "doc-first",
+  "status": "SENT",
+  "channel": "SMS",
+  "environment": "DEV",
+  "createdAt": "2026-10-26T10:52:46.960692Z",
+  "expiresAt": "2026-10-27T10:52:46.949846Z",
+  "completedAt": "2026-10-26T10:52:47.566544Z",
+  "attempts": 1
+}
+```
+
+</Exchange>
+
+Other real answers (shortened):
+
+```json title="Other final statuses"
+{"externalId":"doc-exp1","status":"EXPIRED","channel":"EMAIL","reason":"provider_timeout","attempts":2, …}
+{"externalId":"doc-unr2","status":"UNREACHABLE","channel":"EMAIL","reason":"no_email","attempts":2, …}
+{"externalId":"doc-mutecb","status":"SUPPRESSED","channel":"SMS","reason":"recipient_opted_out","attempts":0, …}
+```
+
+| Status | error | When |
+|---|---|---|
+| 404 | `not_found` | No notification with this `externalId` for your app in this environment: a typo, the other environment, or the request was refused and never stored. |
+| 405 | `method_not_allowed` | Only GET. There is no list endpoint and no cancel endpoint. |
+
+**When to poll.** Only when a callback is late, or when you sent no `callbackUrl`. A good schedule: 5 s, 15 s, 1 min,
+then every few minutes until the status is final or `expiresAt` has passed.
+
+## The callback
+
+If you sent a `callbackUrl`, Adera POSTs to it **once per notification**, when it reaches a final status
+(`SENT`, `FAILED`, `UNREACHABLE`, `SUPPRESSED`, `EXPIRED`).
+
+- No callback for `QUEUED`, `PROCESSING` or `RETRYING`.
+- No callback for replays, for refused requests, or without `callbackUrl`.
+- A request answered `200 SUPPRESSED` also gets a callback. It may arrive before you have processed the 200.
+
+### What Adera sends
+
+```http title="Real callback from the sandbox (signature shortened)"
+POST /adera/hook?src=capture HTTP/1.1
+Content-Type: application/json
+User-Agent: Adera-Callbacks/1
+X-Adera-Event: notification.status
+X-Adera-Key-Id: adera-sig-202610
+X-Adera-Timestamp: 1793012822
+X-Adera-Signature: Nye4HJjS38Q5X30uwrETT4REQSg4CMwqsmNdyXwVCEs…
+Idempotency-Key: 09efa312-8940-4609-89e0-8c80162087cc
+
+{"at": "2026-10-26T11:07:01.743063014Z", "event": "notification.status", "reason": null, "status": "SENT", "channel": "EMAIL", "externalId": "doc-capture", "environment": "DEV", "notificationId": "f18ccf87-86f1-443e-bb59-24024909fc1e"}
+```
+
+| Header | Meaning |
+|---|---|
+| `X-Adera-Event` | `notification.status`. Check it: other events (such as `user.consent_changed`) can arrive at other addresses. |
+| `X-Adera-Key-Id`, `X-Adera-Timestamp`, `X-Adera-Signature` | Adera's signature. Verify it with Adera's public key from `$ADERA_API/.well-known/jwks.json`. |
+| `Idempotency-Key` | The id of this callback. The same on every retry. Use it to drop duplicates. |
+| `User-Agent` | `Adera-Callbacks/1` |
+
+| Body field | Meaning |
+|---|---|
+| `event` | `notification.status` |
+| `notificationId` | Adera's id, as in the send answer. |
+| `externalId` | Your id. Use it to find your record. |
+| `status` | The final status. |
+| `channel` | `SMS`, `EMAIL` or `IN_APP`. |
+| `reason` | The reason, or `null`. |
+| `environment` | `DEV` or `PROD`. |
+| `at` | When the notification finished (UTC). |
+
+Key order is not fixed and spaces may appear. Ignore fields you do not know: more may be added.
+
+### Check the signature
+
+The signed string is five lines joined by `\n`:
+
+```text title="Canonical string of a callback"
+ADERA-SIG-1
+<X-Adera-Timestamp>
+POST
+<path and query of your callback URL, exactly as Adera sent it>
+<base64 of SHA-256 of the raw body>
+```
+
+Verify it with RS256 (RSASSA-PKCS1-v1_5 with SHA-256) and the key from the JWKS whose `kid` equals `X-Adera-Key-Id`.
+Reject timestamps more than 5 minutes off. **Verify the raw bytes before you parse the JSON.**
+
+### A complete receiver
+
+Each receiver verifies the signature, drops duplicates and answers 204 quickly.
+
+<CodeTabs>
+
+```js title="Node.js"
+// callback-receiver.js  -  Node 18+, no dependencies. Run: ADERA_API=... node callback-receiver.js 8098
+const http = require("node:http");
+const crypto = require("node:crypto");
+
+const BASE = process.env.ADERA_API.replace(/\/$/, "");
+const sha256b64 = (buf) => crypto.createHash("sha256").update(buf).digest("base64");
+const keys = new Map(); // kid -> { key, at }
+
+async function aderaKey(kid) {
+  let entry = keys.get(kid);
+  if (!entry || Date.now() - entry.at > 3600_000) {
+    const jwks = await (await fetch(BASE + "/.well-known/jwks.json")).json();
+    for (const k of jwks.keys) keys.set(k.kid, { key: crypto.createPublicKey({ key: k, format: "jwk" }), at: Date.now() });
+    entry = keys.get(kid);
+  }
+  if (!entry) throw new Error("unknown Adera key id");
+  return entry.key;
+}
+
+async function verifyCallback(pathAndQuery, raw, h) {
+  for (const n of ["x-adera-key-id", "x-adera-timestamp", "x-adera-signature"]) if (!h[n]) throw new Error("missing " + n);
+  if (Math.abs(Date.now() / 1000 - Number(h["x-adera-timestamp"])) > 300) throw new Error("stale timestamp");
+  const canonical = ["ADERA-SIG-1", h["x-adera-timestamp"], "POST", pathAndQuery, sha256b64(raw)].join("\n");
+  const ok = crypto.verify("sha256", Buffer.from(canonical), await aderaKey(h["x-adera-key-id"]),
+    Buffer.from(h["x-adera-signature"], "base64"));
+  if (!ok) throw new Error("bad signature");
+}
+
+const seen = new Set(); // use your database in production
+
+http.createServer((req, res) => {
+  const chunks = [];
+  req.on("data", (c) => chunks.push(c));
+  req.on("end", async () => {
+    const raw = Buffer.concat(chunks);
+    try {
+      await verifyCallback(req.url, raw, req.headers); // req.url = path + query as received
+    } catch (e) {
+      res.writeHead(401).end();
+      return;
+    }
+    const key = req.headers["idempotency-key"];
+    if (!seen.has(key)) {
+      seen.add(key);
+      const event = JSON.parse(raw);
+      if (req.headers["x-adera-event"] === "notification.status") {
+        console.log(event.externalId, "->", event.status, event.reason); // update your record here
+      }
+    }
+    res.writeHead(204).end(); // any 2xx means "received"
+  });
+}).listen(Number(process.argv[2] || 8098));
+```
+
+```python title="Python"
+# callback_receiver.py  -  pip install cryptography requests. Run: ADERA_API=... python callback_receiver.py 8099
+import base64, hashlib, json, os, sys, time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import requests
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+BASE = os.environ["ADERA_API"].rstrip("/")
+_keys: dict = {}
+
+
+def b64url_int(s: str) -> int:
+    return int.from_bytes(base64.urlsafe_b64decode(s + "=" * (-len(s) % 4)), "big")
+
+
+def adera_key(kid: str):
+    entry = _keys.get(kid)
+    if entry is None or time.time() - entry[1] > 3600:
+        for k in requests.get(BASE + "/.well-known/jwks.json", timeout=10).json()["keys"]:
+            _keys[k["kid"]] = (rsa.RSAPublicNumbers(b64url_int(k["e"]), b64url_int(k["n"])).public_key(), time.time())
+        entry = _keys.get(kid)
+    if entry is None:
+        raise ValueError("unknown Adera key id")
+    return entry[0]
+
+
+def verify_callback(path_and_query: str, raw: bytes, h) -> None:
+    ts = h["X-Adera-Timestamp"]
+    if abs(time.time() - int(ts)) > 300:
+        raise ValueError("stale timestamp")
+    body_hash = base64.b64encode(hashlib.sha256(raw).digest()).decode()
+    canonical = "\n".join(["ADERA-SIG-1", ts, "POST", path_and_query, body_hash])
+    adera_key(h["X-Adera-Key-Id"]).verify(
+        base64.b64decode(h["X-Adera-Signature"]), canonical.encode(), padding.PKCS1v15(), hashes.SHA256())
+
+
+seen = set()  # use your database in production
+
+
+class Hook(BaseHTTPRequestHandler):
+    def do_POST(self):
+        raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        try:
+            verify_callback(self.path, raw, self.headers)  # self.path = path + query as received
+        except Exception:
+            self.send_response(401); self.end_headers(); return
+        key = self.headers["Idempotency-Key"]
+        if key not in seen:
+            seen.add(key)
+            event = json.loads(raw)
+            if self.headers["X-Adera-Event"] == "notification.status":
+                print(event["externalId"], "->", event["status"], event["reason"])  # update your record here
+        self.send_response(204); self.end_headers()  # any 2xx means "received"
+
+
+HTTPServer(("0.0.0.0", int(sys.argv[1] if len(sys.argv) > 1 else 8099)), Hook).serve_forever()
+```
+
+</CodeTabs>
+
+### What your endpoint must do
+
+1. Read the raw body and verify the signature. Answer `401` if it is wrong.
+2. Drop duplicates by `Idempotency-Key`. Make updates safe to repeat ("set status to SENT", not "add one").
+3. Answer any 2xx fast. Adera waits at most 8 seconds (5 to connect). Do slow work after answering.
+
+### Callback retries
+
+| Your answer | What Adera does |
+|---|---|
+| 2xx | Done. |
+| Anything else: another status, a redirect, a timeout, no connection | Retries after about 1 min, 2 min, 4 min, 8 min, 16 min, 32 min, 1 h, 2 h, then every 4 h, for 24 hours. Then it gives up. |
+| A `Retry-After` header on a failing answer | Can make the wait longer (at most 4 h), never shorter. |
+| The URL breaks the address rules | Given up at once, no retry. |
+
+Redirects are never followed: make your callback URL final. Callbacks for different notifications are independent and
+can arrive in any order. If a callback never arrives, poll. There is no way to replay a callback.
+
+### Callback URL rules
+
+| Rule | Checked |
+|---|---|
+| `https://`, at most 500 characters, no user name or password in it | when you send: otherwise `400 validation_failed` on `callbackUrl` |
+| Port 443 (default) or 8443 | when you send |
+| An IP address in the URL must be public | when you send |
+| The host name must resolve to public addresses only | when Adera calls it (every time). Otherwise the callback is dropped without retry. |
+
+A query string is allowed (it is part of the signed path), for example `?tenant=7`. Do not put secrets in it.
+
+<Callout type="warning" title="Test your callback URL in the sandbox">
+A host that resolves to a private address passes at send time and is only refused later, silently. Test with your real
+public HTTPS URL in the sandbox before you go live. Use a certificate from a public authority.
+</Callout>
+
+## Checklist
+
+- [ ] Your callback endpoint verifies the signature on the raw body and answers 401 to forged calls.
+- [ ] It answers 2xx within a second or two.
+- [ ] A callback delivered twice changes nothing the second time.
+- [ ] It ignores unknown fields and unknown statuses safely.
+- [ ] A job polls notifications that are not final after a while.
+- [ ] Your callback URL is public `https` on port 443 or 8443, with no redirect.

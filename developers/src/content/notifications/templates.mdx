@@ -1,0 +1,241 @@
+---
+title: Templates
+description: The approved messages your app may send, their kinds, categories, parameters and languages, and how to get one.
+order: 10
+group: Guides
+---
+
+A **template** is a message written in advance, in up to three languages, with named placeholders such as `{name}`.
+To notify a user you send the template's id and the values for its placeholders. Adera picks the user's language,
+fills in your values and delivers it.
+
+You cannot create or edit templates yourself. Adera writes them with you and approves them.
+
+## Why fixed wording
+
+Messages reach users' phones as coming from Adera. Fixed, reviewed wording:
+
+- stops a mini app from sending phishing links or spam through Adera,
+- keeps Adera's SMS sender trusted and SMS costs under control,
+- keeps the three languages consistent.
+
+The values you fill in are plain text. They are limited in length and checked for line breaks and links.
+
+## How to get a template
+
+<Steps>
+<Step title="Write down what you need">
+For each message: what it says in English (and Amharic and Afaan Oromo if your users need them), which values change
+(for example a name or an order number), how long each value can be, and whether it goes to the inbox or by SMS/email.
+</Step>
+<Step title="Send it to Adera">
+Send the wording to your Adera contact. Adera reviews it, creates the template for your app and approves it.
+</Step>
+<Step title="Make sure your app has the capability">
+The template's kind needs a capability on your app (`notify.inapp`, or `notify.sms` / `notify.email`). If you do not
+have it yet, ask for it in the partner portal with a "Grant a capability" request. See [Change requests](/portal/change-requests).
+</Step>
+<Step title="Read the template id">
+Call `GET /v1/templates` and keep the `id`. That is what you send as `templateId`.
+</Step>
+</Steps>
+
+<Callout type="info">
+Coming soon: requesting a new template or a wording change directly in the partner portal. Today, ask your Adera contact.
+</Callout>
+
+## Kinds: DIRECT and IN_APP
+
+The kind is fixed when the template is created. It decides the channel family.
+
+| Kind | Delivered as | Capability needed | Good for |
+|---|---|---|---|
+| `IN_APP` | An inbox entry in the Adera app, plus a push to each of the user's phones. | `notify.inapp` | "Your ride is here", "Your order is on the way". |
+| `DIRECT` | SMS if the user has a phone number and your app has `notify.sms`. Otherwise email if the user has an email address and your app has `notify.email`. | `notify.sms` or `notify.email` | "Your job was accepted", "Your statement is ready". |
+
+## Categories
+
+Each template has a category, set by Adera:
+
+| Category | Meaning |
+|---|---|
+| `TRANSACTIONAL` | Something the user did or must know: a booking, a payment, a status change. |
+| `REMINDER` | A reminder of something the user already has: an appointment, a due date. |
+| `PROMOTIONAL` | An offer or a campaign. |
+
+Today the category does not change delivery or limits. It may in the future (for example quiet hours for promotions),
+so keep promotional wording out of transactional templates.
+
+## The texts in a template
+
+A template holds up to five texts per language:
+
+| Text | Used for | Max length |
+|---|---|---|
+| `title` | Inbox and push title; email subject if there is no `emailSubject`. Required in English for `IN_APP`. | 100 |
+| `body` | Inbox and push body; plain text email; SMS if there is no `sms`. Required in English for every template. | 1000 |
+| `sms` | The SMS text. | 320 |
+| `emailSubject` | The email subject. Falls back to `title`, then to the first 60 characters of `body`. | 150 |
+| `emailHtml` | The HTML part of the email (optional). Your values are HTML-escaped when inserted. | 20000 |
+
+See [SMS and email](/notifications/sms-and-email) for SMS length and segments.
+
+## Parameters
+
+Each template declares the values it needs, in `params` (0 to 10 of them). Each one has:
+
+| Field | Meaning |
+|---|---|
+| `name` | The placeholder name. Starts with a letter, then letters, digits or `_`, up to 30 characters. In the text it is written `{name}`. |
+| `required` | `true` (default): you must send a non-empty value. `false`: you may leave it out; it becomes an empty string. |
+| `maxLength` | The longest value allowed (1 to 500, default 100). Longer values are refused, never cut. |
+| `allowLinks` | `false` (default): the value may not look like a link. `true`: Adera allowed links in this value. |
+
+### The rules for your values
+
+When you send, Adera checks every value in `params`. If anything is wrong you get `422 param_invalid` with **every**
+problem listed in `fields`.
+
+1. Every key you send must be a declared parameter.
+2. Every required parameter must be there.
+3. Values must be text, numbers or booleans. They are turned into text and trimmed.
+4. A value may not be longer than `maxLength`.
+5. A value may not contain control characters, such as line breaks.
+6. A value may not look like a link, unless `allowLinks` is `true`.
+
+A value "looks like a link" when it contains `http:`, `https:` or any `xyz://`, or `www.`, or a host name such as
+`evil.com`, `evil.co/pay`, `evil.me?x=1` or `login.evil.co`. Ordinary text passes: `Hana.co`, `Dr. Hana`, `12.50 ETB`.
+
+Real answers for a template whose `name` is required with at most 30 characters:
+
+| You sent in `params` | Answer |
+|---|---|
+| `{}` | `422 {"error":"param_invalid","fields":{"name":"required"}}` |
+| `{"name":"A","color":"red"}` | `422 ... {"color":"not a parameter of this template"}` |
+| `{"name":"visit www.evil.example"}` | `422 ... {"name":"links are not allowed in this value"}` |
+| 31 characters | `422 ... {"name":"longer than 30 characters"}` |
+| `{"name":"a\nb"}` | `422 ... {"name":"contains control characters"}` |
+| `{"name":{"a":1}}` | `422 ... {"name":"must be text or a number"}` |
+| `{"name":"Hana.co"}` | accepted |
+
+For an `IN_APP` template, the filled-in title may not exceed 200 characters and the body 2000, or you get
+`param_invalid` on `title` or `body`.
+
+## Languages
+
+Templates have text in `en` (English), `am` (Amharic) and `om` (Afaan Oromo). English is always there.
+
+- You never send a language. Adera uses the language the user chose in the Adera app, at the moment of delivery.
+- If the template has no text in that language, Adera uses the English text. This works text by text: an Amharic body
+  with no Amharic title gives an Amharic body with the English title.
+- Your values are inserted as you send them. They are not translated. If you serve Amharic users, send values that read
+  well in an Amharic sentence.
+
+## Validity
+
+| Field | Meaning |
+|---|---|
+| `active` | Adera can switch a template off. Sending it then gives `422 template_inactive`. |
+| `validFrom` | Before this time, sending gives `422 template_not_yet_valid`. |
+| `expiresAt` | At or after this time, sending gives `422 template_expired`. Good for campaigns. |
+| `usableNow` | `true` when the template can be sent right now. The same check as the send endpoint. |
+| `unusableReason` | When `usableNow` is `false`: the error you would get. |
+| `version` | Starts at 1, goes up when Adera changes the text or the parameters. |
+
+Validity is checked when you send. A notification that was already accepted is still delivered, even if the template
+is switched off or expires afterwards. The text is read at delivery time, so a wording change applies to messages still
+in the queue.
+
+## List your templates
+
+<Endpoint method="GET" path="/v1/templates" auth="Signed (ADERA-SIG-1)" />
+
+Returns all your templates, sorted by `code`, including inactive and expired ones. An app with no templates gets `[]`.
+Read it when you deploy or start, or cache it for a few minutes. Template ids do not change.
+
+<CodeTabs>
+
+```bash title="curl"
+# adera_call.sh is the signing script from "Send a notification"
+./adera_call.sh GET /v1/templates
+```
+
+```js title="Node.js"
+// call() is the signing helper from "Send a notification"
+const { status, body } = await call("GET", "/v1/templates");
+for (const t of body) console.log(t.code, t.id, t.kind, t.usableNow);
+```
+
+```python title="Python"
+# call() is the signing helper from "Send a notification"
+for t in call("GET", "/v1/templates").json():
+    print(t["code"], t["id"], t["kind"], t["usableNow"])
+```
+
+</CodeTabs>
+
+<Exchange title="Real request and answer from the sandbox (shortened to one template)" status="200">
+
+```http
+GET /v1/templates HTTP/1.1
+X-Adera-Key-Id: ak_dev_…
+X-Adera-Timestamp: 1793011920
+X-Adera-Signature: kq3vT0x…
+```
+
+```json
+[
+  {
+    "id": "ef3c8771-df6c-477c-b5a8-7ba94c2fded3",
+    "appId": "e50fd74c-8d27-4e2b-bc34-02678e06d243",
+    "code": "job-accepted",
+    "kind": "DIRECT",
+    "category": "TRANSACTIONAL",
+    "params": [
+      { "name": "name", "required": true, "maxLength": 30, "allowLinks": false },
+      { "name": "reference", "required": false, "maxLength": 20, "allowLinks": false }
+    ],
+    "content": {
+      "am": { "sms": "ሰላም {name}፣ ሥራዎ ተቀባይነት አግኝቷል።", "body": "ሰላም {name}፣ ሥራዎ ተቀባይነት አግኝቷል" },
+      "en": {
+        "sms": "Hi {name}, your Adera job was accepted. Thank you!",
+        "body": "Hi {name}, your job was accepted",
+        "emailHtml": "<p>Hi {name}, your job was accepted.</p>",
+        "emailSubject": "Job accepted"
+      }
+    },
+    "active": true,
+    "validFrom": null,
+    "expiresAt": null,
+    "version": 1,
+    "usableNow": true,
+    "unusableReason": null,
+    "createdAt": "2026-10-26T10:52:14.962446Z",
+    "updatedAt": "2026-10-26T10:52:14.962446Z"
+  }
+]
+```
+
+</Exchange>
+
+## Read one template
+
+<Endpoint method="GET" path="/v1/templates/{id}" auth="Signed (ADERA-SIG-1)" />
+
+Returns one object, with the same fields as an item of the list. Use it to show a preview in your own admin screen,
+or to check `usableNow` before a big send.
+
+| Status | error | When | What to do |
+|---|---|---|---|
+| 404 | `template_not_found` | No such template, or it belongs to another app. | Use an id from `GET /v1/templates`. |
+| 400 | `invalid_request` | The id is not a UUID. | Fix the id. |
+
+The signature, key and address errors of every signed call apply too. See [Errors](/reference/errors).
+
+## Checklist
+
+- [ ] Every message you need has a template, in every language your users read.
+- [ ] Each value has a sensible `maxLength`, and `allowLinks` is off unless the value is meant to be a link.
+- [ ] Your app has the capability for each template kind.
+- [ ] Your code sends `templateId` (the UUID), not `code`.
+- [ ] You check `usableNow` before campaigns with a validity window.

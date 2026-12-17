@@ -1,0 +1,58 @@
+---
+title: Best practices
+description: Send fewer, better notifications that users keep allowing, and an integration that never loses or doubles a message.
+order: 60
+group: Guides
+---
+
+Users can switch your notifications off with one tap. These habits keep their trust, and keep your integration solid.
+
+## Send what the user wants to know
+
+- **One event, one message.** Notify when something changes for the user: accepted, arrived, paid, due.
+- **Group small events.** Five status changes in ten minutes can be one message. The per-user daily limit (3 SMS by
+  default) is there to push you this way.
+- **Pick the right kind.** Use `IN_APP` for anything that can wait until the user opens the Adera app. Use `DIRECT`
+  (SMS or email) only when the user must know now, or is not in the app.
+- **No marketing in transactional templates.** Keep offers in `PROMOTIONAL` templates.
+- **Say which service it is.** The sender is Adera, so name your service in the text.
+
+## Ask for permission at the right moment
+
+- Ask for `notify.inapp` (or SMS, or email) when the user does something that makes it useful, for example right after
+  booking: "Do you want to know when your driver arrives?"
+- Explain first, in your page, then call `adera.requestPermission(...)`.
+- If the answer is `denied` or `blocked`, respect it. Do not ask again and again, and do not try another channel to get
+  around it. See [Permissions](/mini-app/permissions).
+
+## Make it reliable
+
+- **Use the event as `externalId`**, for example `order-1042-shipped`. Then a retry after a crash, or two workers handling
+  the same event, can never notify twice.
+- **Retry the right things.** Timeouts, `503` and the general `429`: retry the same request with backoff.
+  `400`, `404`, `409`, `422`: fix the request, do not retry. `403 consent_required`: do not retry.
+- **Set `ttlSeconds`** to how long the message is useful. A message that arrives too late is worse than none.
+- **Use callbacks, and poll as a safety net** for notifications that are not final after a while.
+- **Verify every callback** and drop duplicates by `Idempotency-Key`.
+- **Log `notificationId`** with your own record. Quote it when you contact Adera.
+
+## Protect the user
+
+- Put **ids, never personal data or secrets**, in `data`.
+- Keep values short and plain. No links unless Adera allowed them.
+- Never show the user why a message could not be sent (`user_unreachable` is vague on purpose).
+- Delete what you kept about a user when Adera sends `user.disconnected`. See [Callbacks](/server-api/callbacks).
+
+## Test before you go live
+
+Run every case in the sandbox with the test users: success, muted, no consent, unreachable, quota, replay. See
+[Test data](/testing/test-data) and [Going live](/testing/going-live).
+
+## Checklist
+
+- [ ] Every template answers "why does the user want this now?"
+- [ ] You ask for the permission in context, once.
+- [ ] `externalId` = the business event.
+- [ ] Retries only for timeouts, 503 and the general 429.
+- [ ] Callbacks verified, duplicates dropped, polling as a safety net.
+- [ ] No personal data in `data` or in values that do not need it.

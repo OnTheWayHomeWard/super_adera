@@ -1,0 +1,126 @@
+---
+title: Notifications
+description: Reach your users by in-app inbox and push, SMS or email, without ever holding their phone number or email address.
+order: 0
+group: Overview
+---
+
+Your server can ask Adera to send a message to one of your users. You say **who** (the user's id for your app), **what**
+(an approved template and its values) and, if you like, **where to report** the result (a callback URL). Adera picks the
+channel, writes the text in the user's language and delivers it.
+
+You never see the user's phone number or email address. You never write free text either: every message comes from a
+template that Adera approved for your app.
+
+<Flow steps={["Your server", "Adera", "Inbox + push, SMS or email", "Your user"]} />
+
+## When to use it
+
+Use notifications for things that matter to the user about your service:
+
+- a job or an order was accepted,
+- a driver has arrived,
+- a payment is due or was received,
+- something changed that the user should act on.
+
+Do not use them for chat, for marketing blasts or for things the user can see when they open your mini app anyway.
+
+## The channels
+
+| Channel | What the user gets | Needs |
+|---|---|---|
+| **In-app** (`IN_APP`) | An entry in the inbox behind the bell icon in the Adera app, plus a push notification on each of the user's phones. | Your app has `notify.inapp`, and the user allowed it. |
+| **SMS** (`SMS`) | A text message from Adera to the user's phone number. | Your app has `notify.sms`, the user has a phone number and allowed SMS. |
+| **Email** (`EMAIL`) | An email from Adera to the user's address. | Your app has `notify.email`, the user has an email address and allowed email. |
+
+### Adera chooses the channel
+
+You never name a channel. The **kind** of the template decides:
+
+- An `IN_APP` template always goes to the inbox, with a push.
+- A `DIRECT` template goes by SMS when the user has a phone number and your app may send SMS. Otherwise it goes by email
+  when the user has an email address and your app may send email.
+
+The answer to your request tells you which channel Adera chose. See [Templates](/notifications/templates) for the kinds
+and [Send a notification](/notifications/send) for the exact rules.
+
+<Callout type="info" title="No fallback after acceptance">
+Once Adera has chosen a channel, it sticks. If the SMS fails, Adera does not try email instead. If you need a message on
+two channels, send two requests with two different templates.
+</Callout>
+
+## The user decides: consent
+
+Each channel is a permission the user gives **to your app**:
+
+| Permission | Channel |
+|---|---|
+| `notify.inapp` | In-app inbox and push |
+| `notify.sms` | SMS |
+| `notify.email` | Email |
+
+The default is "no". Your mini app's page asks for the permission with the bridge, for example
+`adera.requestPermission("notify.inapp")`. Adera shows its own dialog with the wording Adera approved. Your server can never
+open that dialog. See [Permissions](/mini-app/permissions).
+
+The user can switch any channel off again at any time, in the Adera app's menu for your mini app. This is what "muting" means.
+
+- If the user has not allowed the channel when you send, Adera answers `403 consent_required` and sends nothing.
+- If the user switches the channel off after Adera accepted your request, the notification ends as `SUPPRESSED`.
+- When a permission changes, Adera tells your server with a `user.consent_changed` callback. See [Callbacks](/server-api/callbacks).
+
+## What the user sees
+
+<Steps>
+<Step title="In-app">
+A new entry appears in the inbox behind the bell icon, with a title and a body from your template, in the user's language.
+The bell shows an unread badge. At the same time the phone shows a push notification with the same title and body.
+Tapping it opens your mini app. The `data` you sent travels with it, so your mini app can open the right screen.
+</Step>
+<Step title="SMS">
+A text message from Adera with the template's SMS text, filled in with your values.
+</Step>
+<Step title="Email">
+An email from "Adera" with the template's subject, a plain text part and, if the template has one, an HTML part.
+</Step>
+</Steps>
+
+The user sees the message as coming from Adera, on behalf of your mini app. They never see your server, your ids or the
+`data` you attached. See [SMS and email](/notifications/sms-and-email) for what the text looks like.
+
+<Callout type="tip" title="Push is a nudge, the inbox is the truth">
+A push can be lost or switched off in the phone's settings. The inbox entry is always written. A user with no phone
+registered still gets the inbox entry, and the notification is still `SENT`.
+</Callout>
+
+## How it works, step by step
+
+<Steps>
+<Step title="Adera creates your templates">
+You agree the wording with Adera. Adera creates and approves the templates for your app. See [Templates](/notifications/templates).
+</Step>
+<Step title="Your page asks for the permission">
+Your mini app's page asks the user for `notify.inapp` (or SMS, or email) with the bridge.
+</Step>
+<Step title="Your server sends">
+Your server calls `POST /v1/notifications`, signed with your key. Adera answers `202 QUEUED` at once.
+</Step>
+<Step title="Adera delivers">
+Adera delivers in the background, usually within a second or two, and retries if a provider is down.
+</Step>
+<Step title="You learn the result">
+Adera calls your callback URL with the final status, or you poll `GET /v1/notifications/{externalId}`.
+See [Statuses and callbacks](/notifications/statuses-and-callbacks).
+</Step>
+</Steps>
+
+## In this section
+
+<Cards>
+<Card title="Templates" href="/notifications/templates" icon="book">Kinds, categories, parameters, languages, and how to get one.</Card>
+<Card title="Send a notification" href="/notifications/send" icon="bell">POST /v1/notifications step by step, with code.</Card>
+<Card title="Statuses and callbacks" href="/notifications/statuses-and-callbacks" icon="bolt">What happens after 202, polling, and the signed callback.</Card>
+<Card title="Limits and quotas" href="/notifications/limits-and-quotas" icon="shield">Daily limits per user and per app, and 429.</Card>
+<Card title="SMS and email" href="/notifications/sms-and-email" icon="code">What reaches the user, length and link rules.</Card>
+<Card title="Best practices" href="/notifications/best-practices" icon="users">How to send fewer, better messages.</Card>
+</Cards>

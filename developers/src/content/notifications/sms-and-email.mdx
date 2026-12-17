@@ -1,0 +1,93 @@
+---
+title: SMS and email
+description: What an SMS or an email from your template looks like for the user, the length rules, the link rules and who the sender is.
+order: 50
+group: Guides
+---
+
+A `DIRECT` template reaches the user by SMS or by email. This page shows what the user receives, and the rules that keep
+those messages short, safe and cheap. For in-app messages see [Notifications](/notifications).
+
+## Who the sender is
+
+The user sees the message as coming from **Adera**, not from your company:
+
+- SMS come from Adera's SMS sender.
+- Emails come from "Adera" and Adera's sending address.
+
+So the wording should say which service it is about, for example "your Adera job" or the name of your mini app.
+Replies to the SMS or the email do not reach you.
+
+## What the user receives
+
+For the template `job-accepted` with `{"name": "Abebe"}`:
+
+| Channel | What the user gets |
+|---|---|
+| SMS | `Hi Abebe, your Adera job was accepted. Thank you!` (the template's `sms` text) |
+| Email | From "Adera", subject `Job accepted`, a plain text part `Hi Abebe, your job was accepted` and the HTML part `<p>Hi Abebe, your job was accepted.</p>` |
+
+The text is in the user's language. An Amharic user got `ሰላም …፣ ሥራዎ ተቀባይነት አግኝቷል።` for the same request.
+
+## SMS rules
+
+| Rule | Detail |
+|---|---|
+| Which text | The template's `sms` text in the user's language; if that language has none, the English `sms`; if there is no `sms` at all, the `body`. |
+| Maximum length | 320 characters in the template. |
+| One SMS segment | Up to 160 characters of plain Latin text, or 70 characters when the text has non-Latin letters such as Amharic. Longer texts are sent and billed as several segments. |
+| Fancy punctuation | Replaced by plain characters before sending: curly quotes become `"` and `'`, dashes become `-`, `…` becomes `...`, arrows become `->`, `•` becomes `*`, `€` becomes `EUR`. One fancy character would otherwise turn the whole SMS into the 70-character mode. |
+| Line breaks in values | Not allowed in your values (`param_invalid`). The template text itself may have them. |
+
+<Callout type="tip" title="Keep it short">
+Aim for one segment. Every value you insert makes the SMS longer: set a tight `maxLength` for each value, and
+remember that Amharic text gives only 70 characters per segment.
+</Callout>
+
+## Email rules
+
+| Part | Comes from |
+|---|---|
+| Subject | `emailSubject`; if missing, `title`; if missing, the first 60 characters of `body`. At most 150 characters. |
+| Plain text | `body`. |
+| HTML | `emailHtml`, if the template has it (at most 20000 characters). Your values are HTML-escaped when inserted, so `<b>` in a value shows as text, not bold. |
+
+## Link rules
+
+Links are the main tool of phishing. So:
+
+- The template text is written and approved by Adera. Links in it are reviewed.
+- Your **values** may not look like a link, unless Adera set `allowLinks: true` for that value. A value is refused when it
+  contains `http:`, `https:`, any `xyz://`, `www.`, or a host name such as `evil.com`, `evil.co/pay` or `login.evil.co`.
+- Ordinary text passes: names, numbers, `Hana.co`, `Dr. Hana`, `12.50 ETB`.
+
+If you need a link (a tracking page, an offer page), ask Adera for a value with `allowLinks: true`. A real example:
+the value `{"url": "https://example.com/spring"}` produced the SMS `Spring offer: https://example.com/spring`.
+
+<Callout type="warning">
+Never put a link to a login page, a payment page or anything asking for a password or a code in a message. Adera will
+not approve it.
+</Callout>
+
+## When SMS or email cannot be used
+
+| Situation | What happens |
+|---|---|
+| The user has no phone number and no email address | `422 user_unreachable` |
+| The user has a phone number but your app lacks `notify.sms`, and no usable email | `403 capability_not_granted` with `capability: notify.sms` |
+| The user did not allow the chosen channel | `403 consent_required` |
+| The user removed the phone number or the email before delivery | final status `UNREACHABLE` with reason `no_phone` or `no_email` |
+| The provider refused the number or address | final status `FAILED` |
+
+## In the sandbox
+
+Nothing in the sandbox reaches a real phone or inbox: SMS and email are captured by Adera instead of being sent. You check
+the result with the status (`SENT`) and your callback. If you need to see the exact rendered text of a sandbox message,
+ask your Adera contact. See [Testing](/testing).
+
+## Checklist
+
+- [ ] Every SMS text fits in one segment with realistic values, in every language.
+- [ ] The wording says which service the message is about.
+- [ ] No value is meant to carry a link, unless Adera allowed it.
+- [ ] Emails have a clear subject (`emailSubject`).

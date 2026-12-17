@@ -1,0 +1,154 @@
+---
+title: Limits and quotas
+description: How many messages your app may send per channel, what the four limits mean, and how to handle 429 quota_exceeded.
+order: 40
+group: Guides
+---
+
+Adera sets limits per app and per channel (`SMS`, `EMAIL`, `IN_APP`). They protect users from spam, keep SMS costs in
+check, and limit the damage if your key is stolen or a bug loops. A request over a limit is refused with
+`429 quota_exceeded` and uses nothing.
+
+## The four limits
+
+| Limit | What it counts | Resets |
+|---|---|---|
+| `max_per_user_per_day` | Messages on this channel to one user. | every day at 00:00 UTC |
+| `max_per_day` | Messages on this channel to everybody. | every day at 00:00 UTC |
+| `max_distinct_users_per_day` | Different users who got a message on this channel today. A user already messaged today does not count again. | every day at 00:00 UTC |
+| `max_total` | All messages on this channel, ever. | never (ask for more) |
+
+- **Empty means unlimited. `0` means none.** A limit of `0` refuses every message on that channel.
+- Limits are **per channel**: the SMS limits do not touch email.
+- Limits are **per environment**: the sandbox and production count separately.
+- When several limits are used up, the answer names the first one in this order: `max_total`, `max_per_user_per_day`,
+  `max_per_day`, `max_distinct_users_per_day`.
+
+## What counts
+
+| Counts | Does not count |
+|---|---|
+| Every accepted request (202), whatever happens later. A message that ends `FAILED` or `EXPIRED` still counted. | Replays (same `externalId`, same request). |
+| Sandbox test users (`u_p_test_…`) in the sandbox. | Refused requests (any 4xx, 429, 503). |
+| | Requests answered `200 SUPPRESSED`. |
+
+Counting is atomic: many requests at the same time cannot go over a limit.
+
+## Starting values
+
+When your app gets a notification capability, it starts with these limits. They are a starting point, not a promise.
+
+| Channel | Per user per day | Per day | Different users per day | Total |
+|---|---|---|---|---|
+| SMS | 3 | 100 | 100 | 1000 |
+| EMAIL | 5 | 500 | 500 | 10000 |
+| IN_APP | 20 | 10000 | 10000 | unlimited |
+
+## See and change your limits
+
+<Steps>
+<Step title="Open your app in the partner portal">
+Go to your mini app and open the **Limits & settings** tab. The **Notification limits** table shows each channel's limits
+and how many messages were sent today.
+</Step>
+<Step title="Ask for a change">
+Press the request button on that card, pick the channel and fill in the new numbers. Leave a field empty for unlimited.
+Say why you need it (your expected daily volume).
+</Step>
+<Step title="Wait for Adera">
+Adera reviews the request. Once approved, the new limits apply within about 15 seconds.
+See [Change requests](/portal/change-requests).
+</Step>
+</Steps>
+
+There is no API call to read your limits or remaining quota. Use the portal.
+
+## The 429 answer
+
+<Exchange title="Example request, with the real answer from the sandbox" status="429">
+
+```http
+POST /v1/notifications HTTP/1.1
+Content-Type: application/json
+X-Adera-Key-Id: ak_dev_…
+X-Adera-Timestamp: 1793013411
+X-Adera-Signature: Ux90Ak…
+
+{"externalId":"doc-q4","userId":"u_p_5496f0de…","templateId":"ef3c8771-df6c-477c-b5a8-7ba94c2fded3","params":{"name":"Abebe"}}
+```
+
+```json
+{
+  "error": "quota_exceeded",
+  "limit": "max_per_user_per_day",
+  "channel": "SMS"
+}
+```
+
+</Exchange>
+
+| Field | Meaning |
+|---|---|
+| `error` | `quota_exceeded` |
+| `limit` | Which limit: `max_per_user_per_day`, `max_per_day`, `max_distinct_users_per_day` or `max_total`. |
+| `channel` | The channel the message would have used. |
+
+Nothing was stored and no quota was used. `GET /v1/notifications/{externalId}` gives `404`, and you may send the same
+`externalId` again later.
+
+## What to do
+
+| `limit` | What to do |
+|---|---|
+| `max_per_user_per_day` | Do not retry in a loop. Queue it for after 00:00 UTC, or drop it if it is no longer useful. Better: combine several events into one message. |
+| `max_per_day`, `max_distinct_users_per_day` | Queue for after 00:00 UTC, or drop. If this happens often, ask for higher limits. |
+| `max_total` | Waiting does not help. Ask for a higher limit in the portal. |
+
+<Callout type="info" title="Two kinds of 429">
+A 429 **with** `{"error":"quota_exceeded"}` is your app's quota. A 429 **without** that body is the general rate limit
+(600 requests per minute per server address): slow down and retry with backoff.
+</Callout>
+
+Here is one way to handle it:
+
+<CodeTabs>
+
+```js title="Node.js"
+const r = await call("POST", "/v1/notifications", message);
+if (r.status === 429 && r.body?.error === "quota_exceeded") {
+  if (r.body.limit === "max_total") alertHumans("Adera notification quota used up", r.body);
+  else scheduleAfterMidnightUtc(message); // same externalId, same body
+} else if (r.status === 429) {
+  retryWithBackoff(message); // general rate limit
+}
+```
+
+```python title="Python"
+r = call("POST", "/v1/notifications", message)
+if r.status_code == 429:
+    body = r.json() if r.headers.get("Content-Type", "").startswith("application/json") else {}
+    if body.get("error") == "quota_exceeded":
+        if body["limit"] == "max_total":
+            alert_humans("Adera notification quota used up", body)
+        else:
+            schedule_after_midnight_utc(message)  # same externalId, same body
+    else:
+        retry_with_backoff(message)  # general rate limit
+```
+
+</CodeTabs>
+
+## Soft refusals that are not quotas
+
+| Answer | Meaning | What to do |
+|---|---|---|
+| `403 consent_required` | The user has not allowed this channel for your app (`state`: `NOT_ASKED`, `DENIED` or `BLOCKED`). | No retry loop. Ask through your mini app's page, or go on without. |
+| `200` with status `SUPPRESSED` | The user switched the channel off just after acceptance. | Final. Do not resend on another channel. |
+| `422 user_unreachable` | Adera cannot reach this person. Deliberately vague, so that nobody can probe who uses Adera. | Stop sending to this id. Never show the user a reason. |
+
+## Checklist
+
+- [ ] Your code tells `quota_exceeded` apart from the general rate limit.
+- [ ] Daily limits lead to a delay or a drop, never to a tight retry loop.
+- [ ] `max_total` alerts a person on your team.
+- [ ] You checked your limits in the portal against your expected volume.

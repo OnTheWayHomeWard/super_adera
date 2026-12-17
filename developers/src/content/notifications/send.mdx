@@ -1,0 +1,351 @@
+---
+title: Send a notification
+description: POST /v1/notifications step by step, with signing, every field, idempotency with externalId, a real exchange and every error.
+order: 20
+group: Guides
+---
+
+`POST /v1/notifications` asks Adera to reach one user with one approved template. Adera answers at once whether it
+accepted the request, then delivers in the background.
+
+<Endpoint method="POST" path="/v1/notifications" auth="Signed (ADERA-SIG-1)" />
+
+<Callout type="warning" title="202 means accepted, not delivered">
+`202 QUEUED` means "Adera stored it and will deliver it". The result comes later, by callback or by polling.
+Mark your record "notification requested", not "user informed".
+</Callout>
+
+## Before you start
+
+You need:
+
+1. The base URL. In the sandbox it is <Placeholder name="ADERA_API" />.
+2. Your **key id** and your **private key** for the sandbox. See [Signing](/server-api/signing).
+3. Your server's address on your app's allowed list. Without it every call gives `403 ip_not_allowed`.
+4. A **template id** from `GET /v1/templates`. See [Templates](/notifications/templates).
+5. A **user id** (`u_p_…`) that Adera gave your app, for example from the launch token. In the sandbox you can also use
+   test users such as `u_p_test_ok`. See [Test data](/testing/test-data).
+6. The user's permission for the channel (`notify.inapp`, `notify.sms` or `notify.email`), asked by your mini app's page.
+
+## Step by step
+
+<Steps>
+<Step title="Build the body">
+Pick an `externalId` that names the event, such as `job-1001-accepted`. Add the user id, the template id and the values.
+</Step>
+<Step title="Sign the request">
+Make the canonical string from the method, the path, the current Unix time and the SHA-256 of the exact body bytes,
+and sign it with your private key (RS256). Put the result in three headers.
+</Step>
+<Step title="Send it">
+`POST $ADERA_API/v1/notifications` with `Content-Type: application/json` and the exact bytes you hashed.
+</Step>
+<Step title="Store the answer">
+Keep `notificationId` and `channel` next to your own record.
+</Step>
+<Step title="Wait for the result">
+Wait for the callback, or poll `GET /v1/notifications/{externalId}`. See [Statuses and callbacks](/notifications/statuses-and-callbacks).
+</Step>
+</Steps>
+
+## Request fields
+
+<Params>
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `externalId` | string | yes | Your own id for this message: 1 to 100 characters from `A-Z a-z 0-9 . _ : -`. Unique per app and environment. Makes the call safe to retry, and is how you poll. |
+| `userId` | string | yes | The user's id for your app: `u_p_` followed by letters, digits or `_`. Must be an id Adera gave your app. |
+| `templateId` | string (UUID) | yes | The `id` of one of your templates that is usable now. |
+| `params` | object | if the template has required params | The values for the placeholders, for example `{"name":"Abebe"}`. Default `{}`. See [parameter rules](/notifications/templates#the-rules-for-your-values). |
+| `callbackUrl` | string | no | Where Adera POSTs the final status. At most 500 characters, `https://`, port 443 or 8443, a public host, no user name or password in it. |
+| `ttlSeconds` | integer | no | How long Adera keeps trying: a whole number from 60 to 604800 (7 days). Default 86400 (24 hours). A string or a decimal is refused. |
+| `data` | object | no | Machine-readable context for `IN_APP` messages, at most 2048 bytes as JSON. Stored with the inbox entry and sent in the push, so the Adera app can open the right screen of your mini app. Ignored for SMS and email. Default `{}`. |
+
+</Params>
+
+Unknown fields are refused. A typo such as `callbackURL` gives `400 validation_failed` with `"callbackURL": "unknown field"`.
+You never send a channel or a language.
+
+### About `data`
+
+- Put ids in it, such as `{"orderId": "1042", "screen": "order"}`. Never put secrets or personal data in it.
+- In the push every value becomes text: numbers and booleans as text, objects and arrays as JSON text, `null` left out.
+- Adera adds `notificationId` and `appId`. You may not use those keys, nor the names Firebase reserves (`from`,
+  `message_type`, anything starting with `google` or `gcm`): that gives `400 validation_failed` on `data`.
+
+### About `ttlSeconds`
+
+Pick it to match how long the message is useful. "Your ride is here" is worthless after 10 minutes: use `600`.
+A statement notice can wait a day. When the time is up before delivery succeeds, the notification ends as `EXPIRED`.
+
+## The code
+
+Set three environment variables first:
+
+```bash title="Environment"
+export ADERA_API=…                              # the sandbox base URL, shown in "Before you start"
+export ADERA_KEY_ID="ak_dev_…"                 # your key id for the sandbox
+export ADERA_PRIVATE_KEY_FILE="./adera-dev.pem" # your private key, never in the repository
+```
+
+<CodeTabs>
+
+```bash title="curl"
+#!/usr/bin/env bash
+# adera_call.sh METHOD PATH [BODY_FILE]  -  one signed call with curl and openssl
+set -euo pipefail
+method=$(printf '%s' "$1" | tr a-z A-Z); path=$2; body_file=${3:-}
+b64() { base64 | tr -d '\n'; }
+ts=$(date +%s)
+if [ -n "$body_file" ]; then body_hash=$(openssl dgst -sha256 -binary "$body_file" | b64)
+else body_hash=$(openssl dgst -sha256 -binary </dev/null | b64); fi
+canonical=$(printf 'ADERA-SIG-1\n%s\n%s\n%s\n%s' "$ts" "$method" "$path" "$body_hash")
+signature=$(printf '%s' "$canonical" | openssl dgst -sha256 -sign "$ADERA_PRIVATE_KEY_FILE" | b64)
+args=(-sS -i -X "$method" "$ADERA_API$path"
+  -H "X-Adera-Key-Id: $ADERA_KEY_ID" -H "X-Adera-Timestamp: $ts" -H "X-Adera-Signature: $signature"
+  -H "Content-Type: application/json")
+[ -n "$body_file" ] && args+=(--data-binary "@$body_file")
+curl "${args[@]}"
+
+# Use it:
+#   printf '%s' '{"externalId":"job-1001-accepted","userId":"u_p_test_ok",
+#     "templateId":"ef3c8771-df6c-477c-b5a8-7ba94c2fded3","params":{"name":"Abebe"}}' > body.json
+#   ./adera_call.sh POST /v1/notifications body.json
+```
+
+```js title="Node.js"
+// send.js  -  Node 18+, no dependencies. Run: node send.js
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+
+const BASE = process.env.ADERA_API.replace(/\/$/, "");
+const KEY_ID = process.env.ADERA_KEY_ID;
+const PRIVATE_KEY = crypto.createPrivateKey(fs.readFileSync(process.env.ADERA_PRIVATE_KEY_FILE));
+const sha256b64 = (buf) => crypto.createHash("sha256").update(buf).digest("base64");
+
+// One signed call. `path` includes the query string exactly as sent.
+async function call(method, path, body) {
+  const raw = body === undefined ? Buffer.alloc(0) : Buffer.from(JSON.stringify(body));
+  const ts = String(Math.floor(Date.now() / 1000));
+  const canonical = ["ADERA-SIG-1", ts, method.toUpperCase(), path, sha256b64(raw)].join("\n");
+  const signature = crypto.sign("sha256", Buffer.from(canonical), PRIVATE_KEY).toString("base64");
+  const res = await fetch(BASE + path, {
+    method,
+    body: raw.length ? raw : undefined,
+    headers: {
+      "X-Adera-Key-Id": KEY_ID,
+      "X-Adera-Timestamp": ts,
+      "X-Adera-Signature": signature,
+      "Content-Type": "application/json",
+    },
+  });
+  const text = await res.text();
+  return { status: res.status, body: text ? JSON.parse(text) : null };
+}
+
+(async () => {
+  const sent = await call("POST", "/v1/notifications", {
+    externalId: "job-1001-accepted",
+    userId: "u_p_test_ok",
+    templateId: "ef3c8771-df6c-477c-b5a8-7ba94c2fded3",
+    params: { name: "Abebe", reference: "J-1001" },
+    callbackUrl: "https://partner.example/adera/hook",
+    ttlSeconds: 3600,
+    data: { jobId: "1001", screen: "job" },
+  });
+  console.log(sent.status, sent.body);
+})();
+
+module.exports = { call };
+```
+
+```python title="Python"
+# send.py  -  pip install cryptography requests. Run: python send.py
+import base64, hashlib, json, os, time
+import requests
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding
+
+BASE = os.environ["ADERA_API"].rstrip("/")
+KEY_ID = os.environ["ADERA_KEY_ID"]
+with open(os.environ["ADERA_PRIVATE_KEY_FILE"], "rb") as f:
+    PRIVATE_KEY = serialization.load_pem_private_key(f.read(), password=None)
+
+
+def sha256_b64(data: bytes) -> str:
+    return base64.b64encode(hashlib.sha256(data).digest()).decode()
+
+
+def call(method: str, path: str, body: dict | None = None) -> requests.Response:
+    """One signed call. `path` includes the query string exactly as sent."""
+    raw = json.dumps(body, separators=(",", ":")).encode() if body is not None else b""
+    ts = str(int(time.time()))
+    canonical = "\n".join(["ADERA-SIG-1", ts, method.upper(), path, sha256_b64(raw)])
+    signature = base64.b64encode(
+        PRIVATE_KEY.sign(canonical.encode(), padding.PKCS1v15(), hashes.SHA256())).decode()
+    return requests.request(method, BASE + path, data=raw or None, timeout=15, headers={
+        "X-Adera-Key-Id": KEY_ID, "X-Adera-Timestamp": ts,
+        "X-Adera-Signature": signature, "Content-Type": "application/json"})
+
+
+if __name__ == "__main__":
+    r = call("POST", "/v1/notifications", {
+        "externalId": "job-1001-accepted",
+        "userId": "u_p_test_ok",
+        "templateId": "ef3c8771-df6c-477c-b5a8-7ba94c2fded3",
+        "params": {"name": "Abebe", "reference": "J-1001"},
+        "callbackUrl": "https://partner.example/adera/hook",
+        "ttlSeconds": 3600,
+        "data": {"jobId": "1001", "screen": "job"},
+    })
+    print(r.status_code, r.json())
+```
+
+</CodeTabs>
+
+<Callout type="tip">
+Sign the exact bytes you send. Do not let your HTTP library re-serialize the JSON after you hashed it. Make a new
+timestamp and signature for every attempt, also for retries. The full rules, and how to verify Adera's signed answers,
+are in [Signing](/server-api/signing).
+</Callout>
+
+## The answer
+
+<Exchange title="Real request and answer from the sandbox" status="202">
+
+```http
+POST /v1/notifications HTTP/1.1
+Content-Type: application/json
+X-Adera-Key-Id: ak_dev_…
+X-Adera-Timestamp: 1793012067
+X-Adera-Signature: Mf2pQx…
+
+{"externalId":"doc-cb1","userId":"u_p_5496f0de…","templateId":"ef3c8771-df6c-477c-b5a8-7ba94c2fded3",
+ "params":{"name":"Abebe","reference":"J-1001"},
+ "callbackUrl":"https://partner.example/adera/hook","ttlSeconds":3600,"data":{"jobId":"1001","screen":"job"}}
+```
+
+```json
+{
+  "notificationId": "1d09ca65-422f-4e52-a0e6-2b23b775a333",
+  "externalId": "doc-cb1",
+  "status": "QUEUED",
+  "channel": "SMS",
+  "environment": "DEV",
+  "createdAt": "2026-10-26T10:54:27.677420Z",
+  "expiresAt": "2026-10-26T11:54:27.666071Z"
+}
+```
+
+</Exchange>
+
+| Field | Meaning |
+|---|---|
+| `notificationId` | Adera's id for it. Quote it when you contact Adera. |
+| `externalId` | Your id, echoed. |
+| `status` | `QUEUED` on 202. `SUPPRESSED` when the user switched the channel off. On a replay, the current status. |
+| `channel` | The channel Adera chose: `SMS`, `EMAIL` or `IN_APP`. It does not change later. |
+| `reason` | Only there when there is one, for example `recipient_opted_out`. |
+| `environment` | `DEV` (the sandbox) or `PROD`. |
+| `createdAt`, `expiresAt` | When it was stored, and when Adera stops trying (`createdAt` + `ttlSeconds`). UTC. |
+| `completedAt` | Only there once the notification is final. |
+| `replayed` | Only there, as `true`, when this was a repeat of an earlier identical request. |
+
+## Idempotency with externalId
+
+Networks fail. If your request times out, you cannot know whether Adera stored it. Send it again with the **same
+`externalId` and the same content**: you get the stored result, and nothing is sent twice.
+
+| You send | Answer |
+|---|---|
+| The first request | `202 {"notificationId":"464e21b3-…","externalId":"doc-i1","status":"QUEUED",…}` |
+| The same request again | `200 {"notificationId":"464e21b3-…",…,"replayed":true}` |
+| The same request, JSON keys in another order | `200 {…,"replayed":true}` |
+| The same `externalId`, `params` changed | `409 {"error":"external_id_reused"}` |
+
+- "The same request" means the same `templateId`, `userId`, `params`, `data`, `callbackUrl` and `ttlSeconds`.
+  Key order and spaces do not matter. A missing `ttlSeconds` equals `86400`.
+- A replay shows the current status (maybe `SENT` by now), so it doubles as a status read.
+- Replays use no quota.
+- A refused request (any 4xx or 503) is not stored. Fix the cause and send it again, even with the same `externalId`.
+- Ids do not expire. Use the id of the **event** (`job-1001-accepted`), not a random id per HTTP attempt and not a counter
+  you might reset. Then two workers reacting to the same event cannot notify twice.
+- `externalId` is unique per app and environment: the sandbox and production never mix.
+
+## Errors
+
+| Status | error | When | What to do |
+|---|---|---|---|
+| 200 | (not an error) `replayed: true` | Same `externalId`, same request. | Treat as success. |
+| 200 | (not an error) status `SUPPRESSED` | The user switched the channel off right after acceptance, or the test user `u_p_test_muted`. | Final. Do not retry, do not switch channel. |
+| 400 | `validation_failed` + `fields` | A field is missing, unknown or malformed. All problems are listed together. | Fix the named fields. Never retry unchanged. |
+| 400 | `invalid_request` | The body is not JSON or not a JSON object. | Send a JSON object. |
+| 403 | `consent_required` + `capability`, `state` | The user has not allowed the channel Adera would use. `state` is `NOT_ASKED`, `DENIED` or `BLOCKED`. Nothing stored, no quota used. | Do not retry in a loop. Ask through your mini app's page, or go on without. |
+| 403 | `capability_not_granted` + `capability` | Your app lacks the capability for the chosen channel. | Ask for it in the partner portal. |
+| 404 | `template_not_found` | Unknown template, or one of another app. | Use an id from `GET /v1/templates`. |
+| 409 | `external_id_reused` | Same `externalId`, different request. | A new message needs a new `externalId`. |
+| 413 | `request_too_large` | Body over 64 KiB. | Send less. |
+| 422 | `param_invalid` + `fields` | A value breaks the template's rules. | Fix the values named. |
+| 422 | `template_inactive`, `template_not_yet_valid`, `template_expired` | The template cannot be sent now. | Use another template or contact Adera. |
+| 422 | `user_unreachable` | Adera cannot reach this person (unknown id, deleted or suspended account, no phone and no email for a `DIRECT` template). Deliberately vague. | Stop sending to this id. Do not retry. |
+| 422 | `synthetic_user_not_allowed` | A `u_p_test_…` id in production. | Test ids only work in the sandbox. |
+| 429 | `quota_exceeded` + `limit`, `channel` | A limit of your app is used up. | See [Limits and quotas](/notifications/limits-and-quotas). |
+| 503 | `service_unavailable` | Something Adera depends on is down. | Retry later with the same `externalId`, with backoff. |
+
+Signature, key and address errors (`401 invalid_signature`, `403 ip_not_allowed` and others) are listed in
+[Errors](/reference/errors).
+
+Example `validation_failed` answer:
+
+```json title="Response 400"
+{
+  "error": "validation_failed",
+  "fields": {
+    "foo": "unknown field",
+    "externalId": "required: your own unique id, 1-100 chars of letters, digits and . _ : -",
+    "templateId": "required: the id of one of your templates (GET /v1/templates)"
+  }
+}
+```
+
+The texts in `fields` are for people. Match on the key, not on the text.
+
+## What Adera checks, in order
+
+1. Signature, key, environment, app status and your server's address.
+2. Body shape and every field (400).
+3. Replay: if this `externalId` exists, answer 200 (same request) or 409 (different).
+4. Template exists for your app (404), is active and inside its window (422).
+5. `params` against the template (422 `param_invalid`).
+6. The user can be reached (422 `user_unreachable`).
+7. Channel choice and capability (403 `capability_not_granted`).
+8. The user allowed that channel for your app (403 `consent_required`).
+9. Quota (429).
+10. Stored as `QUEUED`: 202.
+
+## How Adera picks the channel
+
+| Template kind | Rule |
+|---|---|
+| `IN_APP` | Always the inbox and push. Needs `notify.inapp`. |
+| `DIRECT` | 1. SMS if the user has a phone number and your app has `notify.sms`. 2. Otherwise email if the user has an email address and your app has `notify.email`. 3. If the only possible channel lacks the capability: `403 capability_not_granted`. 4. No phone and no email: `422 user_unreachable`. |
+
+There is no fallback after the choice. If the user refused SMS but allowed email, a `DIRECT` template is refused with
+`403 consent_required` for `notify.sms`: it is not sent by email instead.
+
+## Limits
+
+- Body: at most 64 KiB.
+- Rate: 600 requests per minute per server address, for all calls together.
+- Your app's daily and total quotas per channel. See [Limits and quotas](/notifications/limits-and-quotas).
+
+## Checklist
+
+- [ ] `externalId` is the id of your business event, stable across your own retries.
+- [ ] You retry timeouts and 503 with the **same** `externalId` and the same body.
+- [ ] You never retry 400, 404, 409 or 422 unchanged.
+- [ ] `403 consent_required` and `422 user_unreachable` do not cause retry loops.
+- [ ] `ttlSeconds` fits each message.
+- [ ] `data` carries ids only.
+- [ ] You store `notificationId` and `channel`, and wait for the final status.
