@@ -1,6 +1,7 @@
 /** Money screens (payment-service): amounts, fees, withdrawals and settings as staff read them. Amounts are in minor units (cents, santim). */
 import dayjs from "dayjs";
-import { CURRENCIES, type Currency, type MoneyAppTotals, type MoneyOverview, type MoneyTotals, type PaymentSettings, type PayoutAccount, type Withdrawal, type WithdrawalStatus } from "./types";
+import { i18nText } from "./format";
+import { CURRENCIES, type AppFeeOverride, type AppFees, type Currency, type MoneyAppTotals, type MoneyOverview, type MoneyTotals, type PaymentSettings, type PayoutAccount, type Withdrawal, type WithdrawalStatus } from "./types";
 
 /** 123456 USD -> "1,234.56 USD". Both currencies have two decimals. */
 export function formatMinor(minor: number | null | undefined, currency?: string | null): string {
@@ -33,6 +34,68 @@ export function percentToBps(percent: number | null | undefined): number | null 
 
 /** Payment methods staff set a fee for. Card only for now (Apple Pay / Google Pay come later, through the same card payment). */
 export const METHODS = [{ key: "card", label: "Card" }];
+
+/** 450 -> "4.5%", 500 -> "5%", 0 -> "0%"; "-" when unknown. */
+export function percentText(bps: number | null | undefined): string {
+  if (bps === null || bps === undefined || Number.isNaN(Number(bps))) return "-";
+  return `${Number((Number(bps) / 100).toFixed(2))}%`;
+}
+
+/** One line of an app's fee table: a currency and method, the general fee and the app's own one (null = uses the general fee). */
+export interface FeeRow {
+  key: string;
+  currency: Currency;
+  method: string;
+  methodLabel: string;
+  generalBps: number | null;
+  ownBps: number | null;
+  effectiveBps: number | null;
+}
+
+export function feeRows(fees: AppFees | null | undefined): FeeRow[] {
+  const rows: FeeRow[] = [];
+  for (const c of CURRENCIES) {
+    for (const m of METHODS) {
+      const generalBps = fees?.general?.[c]?.[m.key] ?? null;
+      const ownBps = fees?.overrides?.[c]?.[m.key] ?? null;
+      rows.push({ key: `${c}-${m.key}`, currency: c, method: m.key, methodLabel: m.label, generalBps, ownBps, effectiveBps: fees?.effective?.[c]?.[m.key] ?? ownBps ?? generalBps });
+    }
+  }
+  return rows;
+}
+
+/** Why a fee in percent cannot be saved (null = fine): 0 to 50%, at most two decimals (whole basis points). */
+export function feePercentProblem(percent: number | string | null | undefined): string | null {
+  if (percent === null || percent === undefined || percent === "") return "Enter the fee in percent.";
+  const n = Number(percent);
+  if (!Number.isFinite(n)) return "Enter a number.";
+  if (n < 0 || n > 50) return "The fee must be from 0% to 50%.";
+  if (Math.abs(n * 100 - Math.round(n * 100)) > 1e-6) return "At most two decimals (for example 4.25).";
+  return null;
+}
+
+/** The PUT money/apps/{appId}/fees body for one currency and method. */
+export function appFeeBody(currency: Currency, method: string, percent: number): { feeBps: Record<string, Record<string, number>> } {
+  return { feeBps: { [currency]: { [method]: Math.round(percent * 100) } } };
+}
+
+/** money/app-fees grouped per app ("USD card 4.5%, ETB card 3%"), in the order the server sent them. */
+export function appFeesByApp(items: AppFeeOverride[] | null | undefined): { appId: string; fees: string; updatedAt: string | null }[] {
+  const out = new Map<string, { appId: string; parts: string[]; updatedAt: string | null }>();
+  for (const i of items ?? []) {
+    const e = out.get(i.appId) ?? { appId: i.appId, parts: [], updatedAt: null };
+    const label = METHODS.find((m) => m.key === i.method)?.label.toLowerCase() ?? i.method;
+    e.parts.push(`${i.currency} ${label} ${percentText(i.feeBps)}`);
+    if (i.updatedAt && (!e.updatedAt || i.updatedAt > e.updatedAt)) e.updatedAt = i.updatedAt;
+    out.set(i.appId, e);
+  }
+  return [...out.values()].map((e) => ({ appId: e.appId, fees: e.parts.join(", "), updatedAt: e.updatedAt }));
+}
+
+/** Where an app's money is shown in the backoffice: the Payment tab of the app's page. */
+export function appPaymentTab(appId: string): string {
+  return `/apps/${appId}?tab=payment`;
+}
 
 export interface PaymentSettingsForm {
   stripeEnabled: boolean;
@@ -98,6 +161,14 @@ export function approveText(w: Pick<Withdrawal, "currency" | "payoutAccount" | "
     return `Approving pays ${amount} through Stripe now: the money is sent to the partner's Stripe account and the withdrawal becomes Paid. This cannot be undone here.`;
   }
   return `Approving does not move money: send ${amount} by bank transfer yourself, then press "Mark paid" with the bank's reference.`;
+}
+
+/** "Stripe ****1234" or "CBE ****6789 (Abebe Kebede)". */
+export function accountText(a: PayoutAccount | null | undefined): string {
+  if (!a) return "-";
+  if (a.kind === "STRIPE") return `Stripe${a.accountMasked ? ` ${a.accountMasked}` : ""}`;
+  const bank = a.bank ? (typeof a.bank.name === "string" ? a.bank.name : i18nText(a.bank.name)) : "bank";
+  return `${bank} ${a.accountMasked ?? ""}${a.accountHolder ? ` (${a.accountHolder})` : ""}`.trim();
 }
 
 /** When a payout account can be used (48 h after an approved change). */

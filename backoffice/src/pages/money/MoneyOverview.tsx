@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router";
 import { ErrorAlert, PageHeading } from "../../components/common";
 import { useApiQuery } from "../../lib/hooks";
 import { useAppLookup, usePartnerLookup } from "../../lib/lookups";
-import { formatMinor, overviewOf } from "../../lib/money";
+import { appPaymentTab, formatMinor, overviewOf } from "../../lib/money";
 import type { MoneyAppTotals, MoneyTotals } from "../../lib/types";
 
 const LINES: { key: keyof Omit<MoneyTotals, "currency">; label: string; help: string }[] = [
@@ -75,7 +75,7 @@ export function MoneyOverviewPage() {
         dataSource={appRows}
         scroll={{ x: "max-content" }}
         columns={[
-          { title: "App", render: (_, r) => <Link to={`/apps/${r.appId}`}>{apps.nameOf(r.appId)}</Link> },
+          { title: "App", render: (_, r) => <Link to={appPaymentTab(r.appId)}>{apps.nameOf(r.appId)}</Link> },
           {
             title: "Partner",
             render: (_, r) => {

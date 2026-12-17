@@ -77,6 +77,14 @@ describe("audit details", () => {
       }),
     ).toBe("hold 10 days");
     expect(summariseAudit("bank.update", { before: { code: "CBE", visible: true }, after: { code: "CBE", name: { en: "CBE" }, visible: false } })).toBe('bank CBE "CBE", hidden from partners');
+    expect(summariseAudit("payment_fee.app_set", { appId: "a1", feeBps: { USD: { card: 450 } }, before: {}, general: { USD: { card: 500 }, ETB: { card: 500 } } })).toBe(
+      "app's own fee set: USD card 4.5% (general 5%)",
+    );
+    expect(summariseAudit("payment_fee.app_set", { feeBps: { USD: { card: 0 }, ETB: { card: 325 } } })).toBe("app's own fee set: USD card 0%, ETB card 3.25%");
+    expect(summariseAudit("payment_fee.app_clear", { appId: "a1", currency: "USD", method: "card", before: 450, general: 500 })).toBe(
+      "app's own fee USD card 4.5% removed: back to the general fee 5%",
+    );
+    expect(summariseAudit("payment_fee.app_clear", { currency: "ETB", method: "card" })).toBe("app's own fee ETB card removed: back to the general fee");
     expect(summariseAudit("payment_settings.kill", { paymentsKillAll: true, reason: "incident" })).toBe('ALL PAYMENTS STOPPED: "incident"');
   });
   it("falls back to key=value and shortens long text", () => {

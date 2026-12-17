@@ -286,7 +286,7 @@ await step(page, "payment settings", async () => {
   await menu("Payment settings").click();
   await page.getByRole("heading", { name: "Payment settings" }).waitFor();
   await page.getByText(/Payments run normally|Every new payment is refused/).waitFor();
-  await page.getByText("Adera's fee").waitFor();
+  await page.getByText("General fee (all mini apps)").waitFor();
   if (ROLE === "SUPER_ADMIN") {
     // open the dialog only: stopping every payment would disturb other tests
     await page.getByRole("button", { name: /Stop all payments|Restart payments/ }).click();

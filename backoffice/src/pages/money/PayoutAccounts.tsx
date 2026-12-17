@@ -4,9 +4,8 @@ import { ConfirmButton, ErrorAlert, LoadMore, PageHeading, RoleGate, StatusTag }
 import { api } from "../../lib/client";
 import { useCursorList } from "../../lib/hooks";
 import { usePartnerLookup } from "../../lib/lookups";
-import { usableFromText } from "../../lib/money";
+import { accountText, usableFromText } from "../../lib/money";
 import type { PayoutAccount } from "../../lib/types";
-import { accountText } from "./Withdrawals";
 
 const REJECT = { label: "Reason (the partner reads this)", minLength: 3, required: true, maxLength: 500 };
 const NOTE = { label: "Note (optional)", minLength: 3, required: false, maxLength: 500 };

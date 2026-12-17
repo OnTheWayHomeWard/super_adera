@@ -3,21 +3,13 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ConfirmButton, ErrorAlert, LoadMore, Mono, PageHeading, RoleGate, StatusTag, Time } from "../../components/common";
 import { api } from "../../lib/client";
-import { i18nText } from "../../lib/format";
 import { useCursorList } from "../../lib/hooks";
 import { useAppLookup, usePartnerLookup } from "../../lib/lookups";
-import { approveText, formatMinor, paysThroughStripe, WITHDRAWAL_TABS } from "../../lib/money";
-import { CURRENCIES, type PayoutAccount, type Withdrawal } from "../../lib/types";
+import { accountText, appPaymentTab, approveText, formatMinor, paysThroughStripe, WITHDRAWAL_TABS } from "../../lib/money";
+import { CURRENCIES, type Withdrawal } from "../../lib/types";
 
 const REJECT = { label: "Reason (the partner reads this)", minLength: 3, required: true, maxLength: 500 };
 const NOTE = { label: "Note (optional)", minLength: 3, required: false, maxLength: 500 };
-
-export function accountText(a: PayoutAccount | null | undefined): string {
-  if (!a) return "-";
-  if (a.kind === "STRIPE") return `Stripe${a.accountMasked ? ` ${a.accountMasked}` : ""}`;
-  const bank = a.bank ? (typeof a.bank.name === "string" ? a.bank.name : i18nText(a.bank.name)) : "bank";
-  return `${bank} ${a.accountMasked ?? ""}${a.accountHolder ? ` (${a.accountHolder})` : ""}`.trim();
-}
 
 export function WithdrawalsPage() {
   const [params, setParams] = useSearchParams();
@@ -25,9 +17,10 @@ export function WithdrawalsPage() {
   const tab = WITHDRAWAL_TABS.find((t) => t.key === tabKey) ?? WITHDRAWAL_TABS[0];
   const currency = params.get("currency") ?? undefined;
   const partnerId = params.get("partnerId") ?? undefined;
+  const appId = params.get("appId") ?? undefined;
   const apps = useAppLookup();
   const partners = usePartnerLookup();
-  const list = useCursorList<Withdrawal>(["withdrawals", "list"], "withdrawals", { status: tab.status, currency, partnerId });
+  const list = useCursorList<Withdrawal>(["withdrawals", "list"], "withdrawals", { status: tab.status, currency, partnerId, appId });
   const setFilter = (key: string, value: string | undefined) => {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
@@ -50,6 +43,7 @@ export function WithdrawalsPage() {
       <Space wrap style={{ marginBottom: 12 }}>
         <Select aria-label="Currency" allowClear placeholder="Any currency" style={{ width: 140 }} value={currency} options={CURRENCIES.map((c) => ({ value: c, label: c }))} onChange={(v) => setFilter("currency", v)} />
         <Select aria-label="Partner" allowClear showSearch optionFilterProp="label" placeholder="All partners" style={{ width: 240 }} value={partnerId} options={partners.options} onChange={(v) => setFilter("partnerId", v)} />
+        <Select aria-label="App" allowClear showSearch optionFilterProp="label" placeholder="All apps" style={{ width: 240 }} value={appId} options={apps.options} onChange={(v) => setFilter("appId", v)} />
       </Space>
       <ErrorAlert error={list.error} title="Could not load the withdrawals" />
       <Table<Withdrawal>
@@ -64,7 +58,7 @@ export function WithdrawalsPage() {
           { title: "Asked", render: (_, w) => <Time value={w.requestedAt} /> },
           { title: "Amount", align: "right", render: (_, w) => <Typography.Text strong>{formatMinor(w.amount, w.currency)}</Typography.Text> },
           { title: "Partner", render: (_, w) => <Link to={`/partners/${w.partnerId}?tab=money`}>{partners.nameOf(w.partnerId, w.partnerName)}</Link> },
-          { title: "App", render: (_, w) => <Link to={`/apps/${w.appId}`}>{apps.nameOf(w.appId)}</Link> },
+          { title: "App", render: (_, w) => <Link to={appPaymentTab(w.appId)}>{apps.nameOf(w.appId)}</Link> },
           { title: "To", render: (_, w) => accountText(w.payoutAccount) },
           { title: "Status", render: (_, w) => <StatusTag value={w.status} /> },
           {

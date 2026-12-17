@@ -1,10 +1,37 @@
-import { Alert, Button, Card, Col, Form, InputNumber, Row, Space, Spin, Switch, Tag, Typography } from "antd";
+import { Alert, Button, Card, Col, Form, InputNumber, Row, Space, Spin, Switch, Table, Tag, Typography } from "antd";
+import { Link } from "react-router";
 import { useState } from "react";
 import { applyApiError, ConfirmButton, ErrorAlert, PageHeading, RoleGate, Time, useCan } from "../../components/common";
 import { api } from "../../lib/client";
 import { useApiQuery } from "../../lib/hooks";
-import { formToSettings, METHODS, settingsToForm, type PaymentSettingsForm } from "../../lib/money";
-import { CURRENCIES, type PaymentSettings } from "../../lib/types";
+import { useAppLookup } from "../../lib/lookups";
+import { appFeesByApp, appPaymentTab, formToSettings, METHODS, settingsToForm, type PaymentSettingsForm } from "../../lib/money";
+import { CURRENCIES, type AppFeeOverride, type PaymentSettings } from "../../lib/types";
+
+/** The apps that do not pay the general fee, each linked to its Payment tab (where the fee is changed). */
+function AppsWithOwnFee() {
+  const q = useApiQuery<{ items: AppFeeOverride[] }>(["app-fees"], "money/app-fees");
+  const apps = useAppLookup();
+  const rows = appFeesByApp(q.data?.items);
+  return (
+    <Card size="small" title="Apps with their own fee" style={{ marginBottom: 12 }} data-testid="apps-own-fee-card">
+      <ErrorAlert error={q.error} title="Could not load the apps' own fees" />
+      <Table
+        size="small"
+        rowKey="appId"
+        loading={q.isLoading}
+        pagination={false}
+        dataSource={rows}
+        locale={{ emptyText: "None: every app pays the general fee." }}
+        columns={[
+          { title: "App", render: (_, r) => <Link to={appPaymentTab(r.appId)}>{apps.nameOf(r.appId)}</Link> },
+          { title: "Own fee", dataIndex: "fees" },
+          { title: "Changed", render: (_, r) => <Time value={r.updatedAt} /> },
+        ]}
+      />
+    </Card>
+  );
+}
 
 /** Platform-wide payment settings (one app's currencies and limits stay on the app's Payment tab). */
 export function PaymentSettingsPage() {
@@ -41,7 +68,7 @@ export function PaymentSettingsPage() {
 
   return (
     <div style={{ maxWidth: 900 }}>
-      <PageHeading title="Payment settings" subtitle="For every app. Each app's currencies and amount limits are on its own Payment tab." />
+      <PageHeading title="Payment settings" subtitle="For every app. Each app's currencies, amount limits and (if it has one) its own fee are on the app's Payment tab." />
       <Alert
         type={s.paymentsKillAll ? "error" : "success"}
         showIcon
@@ -100,8 +127,11 @@ export function PaymentSettingsPage() {
             <InputNumber min={0} max={90} precision={0} addonAfter="days" style={{ width: 180 }} />
           </Form.Item>
         </Card>
-        <Card size="small" title="Adera's fee" style={{ marginBottom: 12 }}>
-          <Typography.Paragraph type="secondary">A percentage of each payment, per currency and payment method. Taken when the payment succeeds.</Typography.Paragraph>
+        <Card size="small" title="General fee (all mini apps)" style={{ marginBottom: 12 }} data-testid="general-fee-card">
+          <Typography.Paragraph type="secondary">
+            Adera's fee: a percentage of each payment, per currency and payment method, for every mini app that has no fee of its own. An app can have its own fee: set it on the app's{" "}
+            <b>Payment</b> tab. A payment keeps the fee it was created with, so a change applies to new payments only.
+          </Typography.Paragraph>
           <Row gutter={12}>
             {CURRENCIES.map((c) =>
               METHODS.map((m) => (
@@ -114,6 +144,7 @@ export function PaymentSettingsPage() {
             )}
           </Row>
         </Card>
+        <AppsWithOwnFee />
         <Card size="small" title="Minimum withdrawal" style={{ marginBottom: 12 }}>
           <Row gutter={12}>
             {CURRENCIES.map((c) => (

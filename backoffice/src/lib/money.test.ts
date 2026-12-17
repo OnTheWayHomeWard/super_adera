@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approveText, bpsToPercent, formatMinor, formToSettings, majorToMinor, overviewOf, paysThroughStripe, percentToBps, settingsToForm, usableFromText } from "./money";
+import { appFeeBody, appFeesByApp, appPaymentTab, approveText, bpsToPercent, feePercentProblem, feeRows, percentText, formatMinor, formToSettings, majorToMinor, overviewOf, paysThroughStripe, percentToBps, settingsToForm, usableFromText } from "./money";
 import type { PaymentSettings } from "./types";
 
 describe("money helpers", () => {
@@ -61,5 +61,50 @@ describe("bank account number rules", async () => {
     expect(accountNumberMatches("1000\\d{9}", "x1000123456789")).toBe(false);
     expect(accountNumberMatches("\\d{13}", "123")).toBe(false);
     expect(accountNumberMatches(null, "anything")).toBe(true);
+  });
+});
+
+describe("per-app fees", () => {
+  it("writes basis points as a percent", () => {
+    expect(percentText(450)).toBe("4.5%");
+    expect(percentText(500)).toBe("5%");
+    expect(percentText(325)).toBe("3.25%");
+    expect(percentText(0)).toBe("0%");
+    expect(percentText(null)).toBe("-");
+  });
+  it("lists every currency and method with the general fee, the app's own and the one used", () => {
+    const rows = feeRows({ general: { USD: { card: 500 }, ETB: { card: 500 } }, overrides: { USD: { card: 450 } }, effective: { USD: { card: 450 }, ETB: { card: 500 } } });
+    expect(rows.map((r) => [r.currency, r.method, r.generalBps, r.ownBps, r.effectiveBps])).toEqual([
+      ["USD", "card", 500, 450, 450],
+      ["ETB", "card", 500, null, 500],
+    ]);
+    expect(feeRows(null).every((r) => r.ownBps === null && r.generalBps === null)).toBe(true);
+    // an own fee of 0% is an own fee, not "none"
+    expect(feeRows({ general: { USD: { card: 500 } }, overrides: { USD: { card: 0 } }, effective: {} })[0].effectiveBps).toBe(0);
+  });
+  it("checks a fee in percent before it is sent", () => {
+    expect(feePercentProblem(4.5)).toBeNull();
+    expect(feePercentProblem(0)).toBeNull();
+    expect(feePercentProblem(50)).toBeNull();
+    expect(feePercentProblem(4.25)).toBeNull();
+    expect(feePercentProblem(null)).toMatch(/Enter/);
+    expect(feePercentProblem(50.01)).toMatch(/0% to 50%/);
+    expect(feePercentProblem(-1)).toMatch(/0% to 50%/);
+    expect(feePercentProblem(4.125)).toMatch(/two decimals/);
+    expect(appFeeBody("USD", "card", 4.5)).toEqual({ feeBps: { USD: { card: 450 } } });
+    expect(appFeeBody("ETB", "card", 0.07)).toEqual({ feeBps: { ETB: { card: 7 } } });
+  });
+  it("groups the apps with their own fee and links to the app's Payment tab", () => {
+    const grouped = appFeesByApp([
+      { appId: "a1", currency: "ETB", method: "card", feeBps: 300, updatedAt: "2026-12-01T00:00:00Z", updatedBy: null },
+      { appId: "a1", currency: "USD", method: "card", feeBps: 450, updatedAt: "2026-12-02T00:00:00Z", updatedBy: null },
+      { appId: "a2", currency: "USD", method: "card", feeBps: 0, updatedAt: "2026-12-03T00:00:00Z", updatedBy: null },
+    ]);
+    expect(grouped).toEqual([
+      { appId: "a1", fees: "ETB card 3%, USD card 4.5%", updatedAt: "2026-12-02T00:00:00Z" },
+      { appId: "a2", fees: "USD card 0%", updatedAt: "2026-12-03T00:00:00Z" },
+    ]);
+    expect(appFeesByApp(undefined)).toEqual([]);
+    expect(appPaymentTab("a1")).toBe("/apps/a1?tab=payment");
   });
 });

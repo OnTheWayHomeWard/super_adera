@@ -4,7 +4,7 @@ import { CopyButton, ErrorAlert, LoadMore, Mono, PageHeading, StatusTag, Time } 
 import { i18nText } from "../../lib/format";
 import { useApiQuery, useCursorList } from "../../lib/hooks";
 import { useAppLookup, usePartnerLookup } from "../../lib/lookups";
-import { formatMinor } from "../../lib/money";
+import { appPaymentTab, formatMinor, percentText } from "../../lib/money";
 import { CURRENCIES, PAYMENT_STATUSES, type Payment } from "../../lib/types";
 
 function cardText(p: Pick<Payment, "method" | "cardBrand" | "cardLast4">): string {
@@ -34,7 +34,7 @@ export function PaymentListPage() {
 
   return (
     <div>
-      <PageHeading title="Payments" subtitle="Card payments users made to mini apps. Amounts after fees go to the app's balance once the holding period is over." />
+      <PageHeading title="Payments" subtitle="Card payments users made to mini apps. Amounts after fees go to the app's balance once the holding period is over. Click an app for its own payments, fee and balances." />
       <Space wrap style={{ marginBottom: 12 }}>
         <Select aria-label="App" allowClear showSearch optionFilterProp="label" placeholder="All apps" style={{ width: 240 }} value={appId} options={apps.options} onChange={(v) => setFilter("appId", v)} />
         <Select aria-label="Partner" allowClear showSearch optionFilterProp="label" placeholder="All partners" style={{ width: 220 }} value={partnerId} options={partners.options} onChange={(v) => setFilter("partnerId", v)} />
@@ -53,10 +53,19 @@ export function PaymentListPage() {
         locale={{ emptyText: "No payments match these filters." }}
         columns={[
           { title: "Created", render: (_, r) => <Link to={`/money/payments/${r.paymentId}`}><Time value={r.createdAt} /></Link> },
-          { title: "App", render: (_, r) => apps.nameOf(r.appId) },
+          { title: "App", render: (_, r) => <Link to={appPaymentTab(r.appId)} title="The app's payments, fee and money">{apps.nameOf(r.appId)}</Link> },
           { title: "Order", render: (_, r) => <Mono>{r.orderRef}</Mono> },
           { title: "Amount", align: "right", render: (_, r) => formatMinor(r.amount, r.currency) },
-          { title: "Fee", align: "right", render: (_, r) => formatMinor(r.fee, r.currency) },
+          {
+            title: "Fee",
+            align: "right",
+            render: (_, r) => (
+              <span>
+                {formatMinor(r.fee, r.currency)}
+                {typeof r.feeBps === "number" && <Typography.Text type="secondary"> ({percentText(r.feeBps)})</Typography.Text>}
+              </span>
+            ),
+          },
           { title: "Net", align: "right", render: (_, r) => formatMinor(r.net, r.currency) },
           { title: "Status", render: (_, r) => <StatusTag value={r.status} /> },
           { title: "Paid with", render: (_, r) => cardText(r) },
@@ -103,7 +112,7 @@ export function PaymentShowPage() {
       <Card size="small" style={{ marginBottom: 12 }}>
         <Descriptions size="small" column={{ xs: 1, md: 2 }} bordered>
           <Descriptions.Item label="App">
-            <Link to={`/apps/${p.appId}`}>{apps.nameOf(p.appId)}</Link>
+            <Link to={appPaymentTab(p.appId)}>{apps.nameOf(p.appId)}</Link>
           </Descriptions.Item>
           <Descriptions.Item label="Partner">{p.partnerId ? <Link to={`/partners/${p.partnerId}?tab=money`}>{partners.nameOf(p.partnerId)}</Link> : "-"}</Descriptions.Item>
           <Descriptions.Item label="Order reference">
@@ -111,7 +120,10 @@ export function PaymentShowPage() {
           </Descriptions.Item>
           <Descriptions.Item label="Description">{i18nText(p.description) || "-"}</Descriptions.Item>
           <Descriptions.Item label="Amount">{formatMinor(p.amount, p.currency)}</Descriptions.Item>
-          <Descriptions.Item label="Fee">{formatMinor(p.fee, p.currency)}</Descriptions.Item>
+          <Descriptions.Item label="Fee">
+            {formatMinor(p.fee, p.currency)}
+            {typeof p.feeBps === "number" && <Typography.Text type="secondary"> ({percentText(p.feeBps)}, fixed when the payment was created)</Typography.Text>}
+          </Descriptions.Item>
           <Descriptions.Item label="Net to the app">{formatMinor(p.net, p.currency)}</Descriptions.Item>
           <Descriptions.Item label="Paid with">{cardText(p)}</Descriptions.Item>
           <Descriptions.Item label="Provider">

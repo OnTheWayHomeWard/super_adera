@@ -532,6 +532,8 @@ export interface Payment {
   cardLast4: string | null;
   currency: Currency;
   amount: number;
+  /** The fee rate frozen on the payment when it was created (basis points: 450 = 4.5%). */
+  feeBps?: number | null;
   fee: number | null;
   net: number | null;
   status: PaymentStatus;
@@ -615,4 +617,45 @@ export interface PaymentSettings {
   minWithdrawalMinor: Partial<Record<Currency, number>>;
   updatedAt?: string | null;
   updatedBy?: string | null;
+}
+
+/** Fee in basis points per currency and payment method: {USD: {card: 500}}. */
+export type FeeMap = Partial<Record<Currency, Record<string, number>>>;
+
+/** One app's fees: the general fee, the app's own fees (only where Adera set one) and what its new payments get. */
+export interface AppFees {
+  general: FeeMap;
+  overrides: FeeMap;
+  effective: FeeMap;
+}
+
+export interface AppMoneyBalance {
+  currency: Currency;
+  pending: number;
+  available: number;
+  /** In a withdrawal not paid yet. */
+  reserved: number;
+  paidOut: number;
+  lifetimeGross: number;
+  lifetimeFees: number;
+  lifetimeNet: number;
+  nextReleaseAt?: string | null;
+}
+
+/** GET money/apps/{appId}. */
+export interface AppMoney {
+  appId: string;
+  fees: AppFees;
+  balances: AppMoneyBalance[];
+  counts: { payments: number; succeeded: number; failed: number };
+}
+
+/** GET money/app-fees: one item per app, currency and method that has its own fee. */
+export interface AppFeeOverride {
+  appId: string;
+  currency: Currency;
+  method: string;
+  feeBps: number;
+  updatedAt: string;
+  updatedBy: string | null;
 }

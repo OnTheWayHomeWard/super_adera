@@ -46,9 +46,11 @@ const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? 
 const enName = (v: unknown): string | null => (v && typeof v === "object" ? str((v as Record<string, unknown>).en) : str(v));
 /** 123456 + "USD" -> "1234.56 USD" (amounts are minor units). */
 const money = (amount: unknown, currency: unknown): string => (typeof amount === "number" ? `${(amount / 100).toFixed(2)}${str(currency) ? ` ${str(currency)}` : ""}` : "an amount");
+/** 450 basis points -> "4.5%". */
+const pct = (bps: unknown): string => (typeof bps === "number" ? `${Number((bps / 100).toFixed(2))}%` : "?");
 const withNote = (head: string, note: unknown): string => (str(note) ? `${head}: "${str(note)}"` : head);
 
-/** partner.*, partner_request.*, document_type.set, withdrawal.*, payout_account.*, bank.*, payment_settings.*; null for anything else. */
+/** partner.*, partner_request.*, document_type.set, withdrawal.*, payout_account.*, bank.*, payment_settings.*, payment_fee.*; null for anything else. */
 function summarisePartnerMoney(action: string, m: Record<string, unknown>): string | null {
   const company = str(m.tradeName) ?? str(m.legalName) ?? str(m.name) ?? str(m.partnerName);
   switch (action) {
@@ -113,6 +115,21 @@ function summarisePartnerMoney(action: string, m: Record<string, unknown>): stri
       return withNote(`payout account ${str(m.currency) ?? ""} ${str(m.kind) ?? ""} approved${str(m.usableFrom) ? `, usable from ${str(m.usableFrom)}` : ""}`.replace(/ +/g, " "), m.note);
     case "payout_account.reject":
       return `payout account ${str(m.currency) ?? ""} ${str(m.kind) ?? ""} rejected: ${quoted(m.reason)}`.replace(/ +/g, " ");
+    case "payment_fee.app_set": {
+      // {appId, feeBps: {USD: {card: 450}}, before: {...}, general: {...}}
+      const fee = (m.feeBps ?? {}) as Record<string, Record<string, number>>;
+      const general = (m.general ?? {}) as Record<string, Record<string, number>>;
+      const parts: string[] = [];
+      for (const [c, methods] of Object.entries(fee)) {
+        for (const [k, bps] of Object.entries(methods ?? {})) {
+          const g = general[c]?.[k];
+          parts.push(`${c} ${k} ${pct(bps)}${typeof g === "number" ? ` (general ${pct(g)})` : ""}`);
+        }
+      }
+      return `app's own fee set: ${parts.join(", ") || "?"}`;
+    }
+    case "payment_fee.app_clear":
+      return `app's own fee ${str(m.currency) ?? "?"} ${str(m.method) ?? ""}${typeof m.before === "number" ? ` ${pct(m.before)}` : ""} removed: back to the general fee${typeof m.general === "number" ? ` ${pct(m.general)}` : ""}`.replace(/ +/g, " ");
   }
   if (action.startsWith("bank.")) {
     // bank.update keeps {before, after}
