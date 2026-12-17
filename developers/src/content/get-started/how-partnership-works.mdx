@@ -1,0 +1,96 @@
+---
+title: How partnership works
+description: From first contact to a live mini app. Adera registers your company; there is no self sign-up.
+order: 20
+---
+
+Adera works with companies it knows. So there is **no self sign-up**: Adera creates your company, your first
+account and your mini app for you. This page shows every step, who does it, and what you need to have ready.
+
+<Flow steps={["You contact Adera", "Adera registers you", "You sign in", "Sandbox", "Review", "Live"]} />
+
+## The steps
+
+<Steps>
+  <Step title="You contact Adera">
+    Tell Adera who you are and what your mini app does. Adera talks with you about the service, the users you want
+    to reach and what your app needs (for example notifications or payments).
+  </Step>
+  <Step title="Adera creates your company and your owner account">
+    Adera records your company with simple KYC (know your customer) data:
+
+    | Company detail | Example |
+    | --- | --- |
+    | Legal name (required) | Example Rides PLC |
+    | Trade name | Example Rides |
+    | Country (required, two letters) | ET |
+    | Registration number | MT/AA/1/0012345/2016 |
+    | Tax id (TIN) | 0012345678 |
+    | Address, website | Bole, Addis Ababa; https://rides.example.com |
+    | Contact email and phone | ops@rides.example.com, +251911234567 |
+
+    Adera also creates the **owner** account for one person at your company: name, work email and (optional) phone.
+    The owner gets an invitation email.
+  </Step>
+  <Step title="Adera asks for documents">
+    Adera may ask for documents, for example your trade license. They appear in the portal under
+    **Company & KYC → Requested by Adera**. The owner uploads them. See [Company and KYC](/portal/company-and-kyc).
+  </Step>
+  <Step title="Adera creates your mini app">
+    Adera creates the mini app record and links it to your company. It starts as a **Draft**: it works in the sandbox,
+    but users of the live app cannot see it.
+  </Step>
+  <Step title="You send Adera your technical details">
+    Send Adera what it needs to connect your app (details on the [Quickstart](/get-started/quickstart#step-2-send-adera-your-technical-details)):
+    your public key, your server's IP address, your page's address (entry URL), and the messages you want to send.
+    Adera answers with your **key id**, and sets up your capabilities and templates.
+  </Step>
+  <Step title="You build and test in the sandbox">
+    You build against the sandbox. Nothing reaches real people there. You can test with the
+    [Bridge Lab](/testing/bridge-lab) and with test users.
+  </Step>
+  <Step title="Review and go live">
+    When your [go-live checklist](/get-started/checklist-go-live) is green, Adera reviews your mini app. Then Adera
+    registers your live key and server addresses and sets the app **Live**.
+  </Step>
+</Steps>
+
+## Who does what
+
+| Task | Who |
+| --- | --- |
+| Create your company, owner account and mini app | Adera |
+| Check your company (KYC) and mark it verified | Adera |
+| Upload requested documents | Your owner, in the portal |
+| Add your team and give them roles | Your owner, in the portal |
+| Make a key pair and keep the private key secret | You |
+| Register your public key and give you a key id | Adera |
+| Create notification templates | Adera, from the texts you send |
+| Grant capabilities, change limits, URLs, IPs, listing, status | Adera, after you ask in the portal |
+| Approve withdrawals and payout accounts | Adera |
+
+Most changes after the start go through a **change request** in the portal. You ask, Adera approves or declines
+with a reason. See [Change requests](/portal/change-requests).
+
+## Statuses you will see
+
+| Thing | Statuses |
+| --- | --- |
+| Your company | <Badge tone="green">Active</Badge> or <Badge tone="red">Suspended</Badge> |
+| Your company's KYC | <Badge tone="amber">Pending</Badge>, <Badge tone="green">Verified</Badge>, <Badge tone="red">Rejected</Badge> |
+| Your mini app | <Badge tone="gray">Draft</Badge>, <Badge tone="green">Live</Badge>, <Badge tone="amber">Paused</Badge>, <Badge tone="red">Stopped by Adera</Badge> |
+
+- A **suspended** company can still sign in and read, but cannot send requests or withdraw money.
+- **KYC verified** is needed before you can withdraw money. You can build and test before that.
+- A mini app that is **Stopped by Adera** (killed) cannot call Adera at all, in any environment.
+
+<Callout type="tip" title="Ready to start?">
+Contact Adera through your business contact. If you already got an invitation email, go to the
+[Quickstart](/get-started/quickstart).
+</Callout>
+
+## Related pages
+
+- [Core concepts](/get-started/core-concepts)
+- [Partner portal](/portal)
+- [Go-live checklist](/get-started/checklist-go-live)

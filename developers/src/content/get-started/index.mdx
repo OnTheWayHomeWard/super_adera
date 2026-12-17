@@ -1,0 +1,72 @@
+---
+title: Introduction
+description: What Adera is, what a mini app is, and what Adera gives you when you build one.
+order: 10
+---
+
+Adera is a super app: one mobile app where people find many services. A **mini app** is your web app,
+opened inside Adera. You build it with normal web tools (HTML, CSS, JavaScript, any framework). Adera shows it
+to its users, tells you who opened it, and lets you reach them again.
+
+This site is for **developers at partner companies**: the people who build and run a mini app for Adera.
+
+<Flow steps={["User taps your mini app", "Adera opens your page", "Your page talks to Adera", "Your server calls Adera"]} />
+
+## The super app and mini apps
+
+- The **super app** is the Adera app on the user's phone. It has the user's account, their settings and the list
+  of mini apps.
+- A **mini app** is a web page that Adera loads in a full screen view inside the super app. Your page and your own
+  server do the work of your service: ride booking, food ordering, tickets, anything.
+- Your page talks to the super app through a small JavaScript object called the **bridge** (`window.adera`).
+  Your server talks to Adera through the **Server API** with signed requests.
+
+Users never create an account with you. They are already signed in to Adera. You get a private id for each user
+(see [Core concepts](/get-started/core-concepts#the-users-id-for-your-app)).
+
+## Who this is for
+
+| You are | Read first |
+| --- | --- |
+| The person who signs the partnership | [How partnership works](/get-started/how-partnership-works) |
+| A front-end developer | [Quickstart](/get-started/quickstart), then [Build your mini app](/mini-app/launch) |
+| A back-end developer | [Quickstart](/get-started/quickstart), then [Server API basics](/server-api/signing) |
+| A product or finance person | [Partner portal](/portal) and [Money](/portal/money) |
+
+## What you can build
+
+Anything that works as a mobile web page: booking, shopping, delivery, tickets, bills, learning, games.
+Adera adds what is hard to build alone: a large group of signed-in users, trust, and ways to reach them.
+
+## What Adera gives you
+
+<Cards>
+  <Card title="Users" href="/mini-app/launch" icon="users">Every Adera user can open your mini app. No sign-up form for you to build.</Card>
+  <Card title="Sign-in" href="/mini-app/launch" icon="key">A short-lived launch token tells your server who opened the app, with no password.</Card>
+  <Card title="Permissions with consent" href="/mini-app/permissions" icon="shield">Ask for name, phone, email, address or location. The user decides, and can change their mind.</Card>
+  <Card title="Notifications" href="/notifications" icon="bell">Reach users in the Adera inbox, by push, by SMS or by email, with approved templates.</Card>
+  <Card title="Activities" href="/activities" icon="bolt">Show questions and updates as cards in the user's Activity tab.</Card>
+  <Card title="Payments" href="/payments" icon="card">Ask the user to pay by card. Adera keeps the money safe and pays you out.</Card>
+</Cards>
+
+You manage all of this in the [partner portal](/portal): your team, your mini app's settings, your requests to
+Adera and your money.
+
+<Callout type="info" title="Privacy first">
+Adera never gives you a user's real account id. You get a different, private id for each user in each mini app.
+You only get a user's name, phone, email or address when the user allows it.
+</Callout>
+
+## Next steps
+
+<Steps>
+  <Step title="Learn how partnership works">
+    Adera registers your company. There is no self sign-up. Read [How partnership works](/get-started/how-partnership-works).
+  </Step>
+  <Step title="Learn the words">
+    Read [Core concepts](/get-started/core-concepts). It explains every term used on this site once.
+  </Step>
+  <Step title="Build your first flow">
+    Follow the [Quickstart](/get-started/quickstart): from the invitation email to your first launch, permission and notification.
+  </Step>
+</Steps>

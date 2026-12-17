@@ -1,0 +1,156 @@
+---
+title: Core concepts
+description: Every word used on this site, explained once, in plain language.
+order: 40
+---
+
+Read this page once. The rest of the site uses these words without explaining them again.
+
+## Partner
+
+A **partner** is a company that builds mini apps for Adera. Adera registers the partner: there is no self sign-up
+(see [How partnership works](/get-started/how-partnership-works)). A partner has company details, a KYC state and
+one or more mini apps.
+
+## Owner and team
+
+- The **owner** is the first person Adera creates for your company. The owner can do everything: manage the team,
+  company details, documents, payout accounts and withdrawals, on every mini app.
+- The owner adds **team members** and gives each one a **role per mini app**: Manager, Developer, Finance or Viewer.
+- Every person signs in with their own work email and their own authenticator app. Never share an account.
+
+Details: [Team and roles](/portal/team-and-roles).
+
+## Mini app
+
+A **mini app** is your web app opened inside the Adera super app. Each mini app has an **app id** (a UUID like
+`4e831b72-a33b-4d93-a7ba-65e19b9dbd0a`), a short name in links (the slug), a listing (name, description, category,
+logo) and a status:
+
+| Status | Meaning |
+| --- | --- |
+| <Badge tone="gray">Draft</Badge> | Being prepared. Users cannot open it. Your server can still call the sandbox. |
+| <Badge tone="green">Live</Badge> | Users can find and open it. |
+| <Badge tone="amber">Paused</Badge> | Hidden for a while. In live, your server calls are refused. |
+| <Badge tone="red">Stopped by Adera</Badge> | Switched off by Adera. Every call is refused. |
+
+## Entry URL and allowed origins
+
+- The **entry URL** is the address the super app opens, for example `https://rides.example.com/adera`. It must be
+  `https://` (only `http://localhost` is allowed for local tests).
+- An **origin** is the scheme, host and port of an address, with no path: `https://rides.example.com`.
+- **Allowed origins** are extra origins your page may move to and still talk to Adera, for example
+  `https://pay.rides.example.com`.
+
+The bridge only exists on pages of the entry URL's origin and the allowed origins. A page on any other origin
+never sees `window.adera`. You change these with a **URLs** [change request](/portal/change-requests).
+
+## The bridge
+
+The **bridge** is the `window.adera` object the super app puts in your page. Your page uses it to ask for
+permissions, read the location and open the payment screen. Every method returns a Promise.
+Details: [The bridge](/mini-app/bridge).
+
+## The user's id for your app
+
+Adera never tells you who a user really is. Instead each user gets a **pseudonymous id** (an alias) for your app,
+for example `u_p_5496f0de1378750142d148c9ea19b2c9`.
+
+- It is **per app**: the same person has a different id in every mini app. An id from another app does not work in yours.
+- It is **stable**: the same person in your app always has the same id. Store it as your user key.
+- It is **private**: nobody can turn it back into a phone number or a name, and you cannot look it up from one.
+- Treat it as an opaque text: do not parse it and do not assume its length.
+
+You get it as `sub` in the launch token every time the user opens your app. You use it in every server call about
+that user. In the sandbox, test ids like `u_p_test_ok` also exist.
+
+## Capabilities and user consent
+
+Two gates decide what your app may do with a user:
+
+1. A **capability** is something Adera allows your app to ask for, for example `user.full_name`, `location.fine`,
+   `notify.sms` or `pay.request`. Adera grants it after you ask in the portal (a **Grant a capability** request).
+   For personal data you write one sentence that tells users why you need it.
+2. **User consent** is the user's own choice. Even with the capability, the user sees Adera's dialog and taps
+   **Allow** or **Deny**. They can change their mind at any time in the app menu.
+
+| Capability | What it allows |
+| --- | --- |
+| `user.basic` | The user's id for your app |
+| `user.full_name` | First and last name |
+| `user.contact` | Phone number and email |
+| `user.address` | One saved address the user picks |
+| `location.coarse` | City-level location |
+| `location.fine` | Precise location, only while your app is open |
+| `pay.request` | Ask the user to pay |
+| `notify.inapp` | In-app notifications (Adera inbox and push) |
+| `notify.sms` | SMS (costs money, capped) |
+| `notify.email` | Email |
+| `activity.post` | Cards in the user's Activity tab |
+
+When a capability is missing, the bridge answers `not_available` and the Server API answers `403 capability_not_granted`.
+When the user did not allow it, the Server API answers `403 consent_required`. More: [Permissions](/mini-app/permissions).
+
+## Environments: sandbox and live
+
+Adera runs two separate environments. Each has its own keys, server addresses, users and data.
+
+| | Sandbox | Live |
+| --- | --- | --- |
+| Base URL | <Placeholder name="ADERA_API" /> | Coming soon |
+| Key ids start with | `ak_dev_` | `ak_prod_` |
+| `env` in tokens, `environment` in answers | `dev`, `DEV` | `prod`, `PROD` |
+| Real people? | No. SMS, email and push go to test outboxes. | Yes |
+| App status needed for server calls | Anything except Stopped | Live |
+
+A sandbox key does not work in live, and the other way round (`403 wrong_environment`).
+More: [Environments](/server-api/environments).
+
+## Partner keys and request signing
+
+Your server proves who it is by **signing** each request with your **private key**. You make the key pair yourself
+and give Adera only the **public key**. Adera gives you a **key id**. Each request carries three headers:
+`X-Adera-Key-Id`, `X-Adera-Timestamp` and `X-Adera-Signature` (the scheme is called ADERA-SIG-1).
+
+Adera also checks that the call comes from one of your registered **server IP addresses**. A stolen key is
+useless from another machine. Adera signs its answers and callbacks too, so you can check they are real.
+More: [Signing requests](/server-api/signing).
+
+<Callout type="danger" title="Keep the private key on your server">
+Never put the private key in your page, in a mobile app or in a repository. If it leaks, tell Adera at once so it
+can be revoked.
+</Callout>
+
+## Callbacks
+
+A **callback** is a request Adera sends to your server when something changes, for example "this notification was
+delivered" or "this payment succeeded". You register a **callback URL** (an `https://` address on your server) with a
+**URLs** change request, or pass one per request. Callbacks are signed by Adera. More: [Callbacks](/server-api/callbacks).
+
+## Statuses
+
+Most things have a status that only moves forward. You read it with a `GET` call or receive it in a callback.
+For example a notification goes `QUEUED → SENT`, a payment goes `CREATED → SUCCEEDED`, a change request goes
+`Pending → Approved`. Each feature page lists its statuses.
+
+## Change requests
+
+You cannot change your app's settings directly. You ask in the portal, and Adera approves or declines with a reason.
+This keeps users safe. More: [Change requests](/portal/change-requests).
+
+## Minor units
+
+Money amounts in the API are whole numbers in **minor units**: cents for USD, santim for ETB.
+
+| Amount | In minor units |
+| --- | --- |
+| 10.50 USD | `1050` |
+| 500.00 ETB | `50000` |
+| 0.99 USD | `99` |
+
+Never send decimals. The portal shows amounts in normal units. More: [Payments](/payments).
+
+## Related pages
+
+- [Glossary](/reference/glossary)
+- [Quickstart](/get-started/quickstart)

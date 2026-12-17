@@ -1,0 +1,262 @@
+---
+title: Quickstart
+description: From the invitation email to your first launch, your first permission and your first notification, step by step.
+order: 30
+---
+
+This page takes you from "I got an email from Adera" to a working mini app in the sandbox. It is the shortest path.
+Every step links to the full page when you need more.
+
+You need:
+
+- the invitation email from Adera (Adera has registered your company: see [How partnership works](/get-started/how-partnership-works)),
+- a phone with an authenticator app (Google Authenticator, Microsoft Authenticator, Authy, 1Password, ...),
+- a web page you can host over `https://` (for local tests `http://localhost` also works),
+- a server that can make HTTPS requests, with `openssl`, and Node.js 18+ or Python 3.
+
+The sandbox base URL is <Placeholder name="ADERA_API" />. In code on this site it is written `$ADERA_API`.
+
+<Flow steps={["Sign in to the portal", "Keys and IPs", "Launch", "Permission", "Notification"]} />
+
+## Step 1: Sign in to the partner portal
+
+The invitation email says: "You are invited to the Adera partner portal". It has the portal address and no password.
+
+<Steps>
+  <Step title="Open the portal">
+    Open the address in the email. In the sandbox it is `$ADERA_API/partners`.
+  </Step>
+  <Step title="Enter your work email">
+    Use the same address the email was sent to. Click **Send me a code**. A 6-digit code arrives by email.
+  </Step>
+  <Step title="Enter the emailed code">
+    Type the code and click **Continue**.
+  </Step>
+  <Step title="Set up your authenticator app (first time only)">
+    The portal shows a QR code. Scan it with your authenticator app (or type the secret it shows). Enter the 6-digit
+    code the app shows and click **Confirm and sign in**.
+  </Step>
+</Steps>
+
+You now see **Home**: your company's KYC state, your mini apps, money and open requests.
+More: [Sign in to the portal](/portal/sign-in).
+
+<Callout type="tip">
+If you are the **owner**, add your developers now under **Team**, so each person signs in with their own email.
+See [Team and roles](/portal/team-and-roles).
+</Callout>
+
+## Step 2: Send Adera your technical details
+
+Open **Mini apps → your app → Overview**. You see your app id, status, entry URL, allowed origins, server IPs and
+callback URL. Most are empty at the start. Your server needs a key pair before it can call Adera.
+
+<Steps>
+  <Step title="Make a key pair">
+    Run this on your server or a safe machine. Keep `partner.pem` secret: it never leaves your servers.
+
+    ```bash title="Make an RSA key pair"
+    openssl genrsa -out partner.pem 2048
+    openssl rsa -in partner.pem -pubout -out partner.pub
+    ```
+  </Step>
+  <Step title="Find your server's public IP address">
+    Adera accepts calls only from the server addresses you register. Give the public address your requests leave
+    from (behind a NAT or load balancer: the NAT or egress address), not a private address.
+  </Step>
+  <Step title="Send Adera these details">
+    | What | Example |
+    | --- | --- |
+    | The public key (`partner.pub`, starts with `-----BEGIN PUBLIC KEY-----`) | never the private key |
+    | Your server's public IP address or range | `203.0.113.10` or `198.51.100.0/24` |
+    | Your page's address (entry URL) | `https://rides.example.com/adera` |
+    | The channels you need and your expected volume | in-app and SMS, about 2,000 a day |
+    | The messages you want to send, in each language | `Hi {name}, your driver is on the way.` |
+
+    You can ask for the URLs and IPs yourself in the portal with a [change request](/portal/change-requests)
+    (**URLs** and **Server IPs**). The key and the message texts go to your Adera contact.
+  </Step>
+  <Step title="Receive your key id">
+    Adera registers your public key and sends you a **key id**, for example `ak_dev_b05f96cc4740e2a118a55282`.
+    You send it with every signed request. Adera also creates your notification templates and grants the
+    capabilities you need.
+  </Step>
+</Steps>
+
+Check that your server can call Adera. `GET /v1/templates` lists your templates and is a good first call.
+Every Server API request is signed with your private key: see [Signing requests](/server-api/signing) for the
+ready-made helpers in Node.js, Python and shell.
+
+<Exchange title="Real request and answer from the sandbox" status="200">
+
+```http
+GET /v1/templates HTTP/1.1
+Host: $ADERA_API
+X-Adera-Key-Id: ak_dev_b05f96cc4740e2a118a55282
+X-Adera-Timestamp: 1793012301
+X-Adera-Signature: kQ3v9…
+```
+
+```json
+[
+  {
+    "id": "ef3c8771-df6c-477c-b5a8-7ba94c2fded3",
+    "code": "job-accepted",
+    "kind": "DIRECT",
+    "params": [
+      { "name": "name", "required": true, "maxLength": 30, "allowLinks": false }
+    ]
+  }
+]
+```
+
+</Exchange>
+
+| If you get | It means |
+| --- | --- |
+| `403 ip_not_allowed` | Adera does not know your server's address yet. Ask for it with a **Server IPs** request. |
+| `401 invalid_signature` | Your signature is wrong. See [Signing requests](/server-api/signing). |
+| `401 stale_timestamp` | Your server clock is off by more than 5 minutes. |
+| `401 unknown_key` | The key id is wrong, or it belongs to the other environment. |
+
+Changes Adera makes (IPs, capabilities, status, keys) take up to 15 seconds to apply. All codes: [Errors](/server-api/errors).
+
+## Step 3: Your first launch
+
+When a user taps your mini app, the super app opens your entry URL with a **launch token** added:
+`https://rides.example.com/adera?launch=eyJhbGciOi…`. The token tells your server who opened the app.
+
+<Steps>
+  <Step title="Make your app openable in the sandbox">
+    A **Draft** app cannot be opened by users. Ask Adera to set your app **Live in the sandbox** (or send a
+    **Status** change request). The sandbox only has test users, so nobody real sees it.
+  </Step>
+  <Step title="Send the token from your page to your server">
+    ```js title="Your page"
+    const launch = new URLSearchParams(location.search).get("launch");
+    const res = await fetch("/api/session", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ launch }),
+    });
+    ```
+  </Step>
+  <Step title="Verify the token on your server">
+    Check the signature with Adera's public key (from `$ADERA_API/.well-known/jwks.json`), then check `iss`, `aud`,
+    `exp` and `env`. The full code is on [Launch and sign-in](/mini-app/launch).
+  </Step>
+  <Step title="Remember the user">
+    `sub` is the user's id for your app. Store it as your user key.
+  </Step>
+</Steps>
+
+The decoded claims of a real launch token from the sandbox:
+
+```json title="Launch token claims (real, sandbox)"
+{
+  "iss": "adera",
+  "aud": "4e831b72-a33b-4d93-a7ba-65e19b9dbd0a",
+  "sub": "u_p_5496f0de1378750142d148c9ea19b2c9",
+  "env": "dev",
+  "scopes": ["notify.inapp", "notify.sms", "user.basic"],
+  "iat": 1793824403,
+  "exp": 1793824703,
+  "jti": "d63f1747-6ff5-46be-b4b4-e6e5f1cd24ee"
+}
+```
+
+The token lives 5 minutes. Do not keep it: verify it once and start your own session.
+
+## Step 4: Your first permission
+
+Opening your app shows no dialog. Ask for a permission at the moment you need it, from your page, through the
+bridge (`window.adera`). Here we ask for the user's name.
+
+<Steps>
+  <Step title="Ask from the page">
+    ```js title="Your page"
+    const state = await adera.requestPermission("user.full_name");
+    // "granted" | "denied" | "blocked" | "not_available"
+    if (state === "granted") {
+      await fetch("/api/profile"); // your server reads the name
+    }
+    ```
+
+    The user sees Adera's dialog with the sentence Adera approved for your app, and taps **Allow** or **Deny**.
+  </Step>
+  <Step title="Read the profile from your server">
+    Your server calls `GET /v1/users/{alias}/profile` (signed). You only get the fields the user allowed.
+  </Step>
+</Steps>
+
+<Exchange title="Real request and answer from the sandbox" status="200">
+
+```http
+GET /v1/users/u_p_d1efd341d635c27f071db27f347e5062/profile HTTP/1.1
+Host: $ADERA_API
+X-Adera-Key-Id: ak_dev_b05f96cc4740e2a118a55282
+X-Adera-Timestamp: 17938…
+X-Adera-Signature: Zm9v…
+```
+
+```json
+{
+  "alias": "u_p_d1efd341d635c27f071db27f347e5062",
+  "granted": ["user.basic", "user.full_name"],
+  "fullName": "Demo Kidist Worku"
+}
+```
+
+</Exchange>
+
+If `state` is `not_available`, Adera has not granted your app that capability yet. Ask for it in the portal:
+**Capabilities & permissions → Request**. More: [Permissions](/mini-app/permissions) and [Profile](/mini-app/profile).
+
+## Step 5: Your first notification
+
+Your server sends a notification with a template and the user's id. In the sandbox you can use the test user
+`u_p_test_ok`: it exists for every app and nothing is sent to anybody.
+
+<Exchange title="Real request and answer from the sandbox" status="202">
+
+```http
+POST /v1/notifications HTTP/1.1
+Host: $ADERA_API
+Content-Type: application/json
+X-Adera-Key-Id: ak_dev_b05f96cc4740e2a118a55282
+X-Adera-Timestamp: 17930…
+X-Adera-Signature: c2ln…
+
+{"externalId":"qs-1","userId":"u_p_test_ok","templateId":"ef3c8771-df6c-477c-b5a8-7ba94c2fded3","params":{"name":"Abebe"}}
+```
+
+```json
+{
+  "notificationId": "c1ae35d4-5d15-4115-acfa-473d2fba996e",
+  "externalId": "qs-1",
+  "status": "QUEUED",
+  "channel": "SMS",
+  "environment": "DEV",
+  "createdAt": "2026-10-26T11:18:27.560943Z",
+  "expiresAt": "2026-10-27T11:18:27.560774Z"
+}
+```
+
+</Exchange>
+
+`202` and `QUEUED` mean "accepted". About a second later `GET /v1/notifications/qs-1` answers `"status": "SENT"`.
+Sending the same request again sends nothing twice: you get `200` with `"replayed": true`.
+
+Next: [Send a notification](/notifications/send) (every field, channels, callbacks) and [Templates](/notifications/templates).
+
+## Checklist
+
+- [ ] You can sign in to the portal with your email code and authenticator app.
+- [ ] Your team members have their own accounts.
+- [ ] `GET /v1/templates` answers `200` from your server.
+- [ ] Your page sends the launch token to your server, and your server verifies it.
+- [ ] Your page asks for a permission when it needs it, and handles every answer.
+- [ ] Your server sends a notification to `u_p_test_ok` and gets `202`.
+
+When all of this works, test everything with the [Bridge Lab](/testing/bridge-lab) and read the
+[go-live checklist](/get-started/checklist-go-live).

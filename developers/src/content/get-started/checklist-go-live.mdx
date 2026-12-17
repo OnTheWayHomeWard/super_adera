@@ -1,0 +1,92 @@
+---
+title: Go-live checklist
+description: Everything to check before Adera sets your mini app Live for real users.
+order: 50
+---
+
+Use this list before you ask Adera to put your mini app live. Go through it with your team. When every box is
+ticked, tell your Adera contact. Adera reviews your app and then sets up the live environment for you.
+
+<Callout type="info" title="Live environment">
+The live environment is coming soon. Build and test everything in the sandbox now; the steps below stay the same.
+</Callout>
+
+## Company
+
+- [ ] Your company's KYC is **Verified** (Home or **Company & KYC** in the portal). Needed for withdrawals.
+- [ ] Every document Adera asked for is uploaded. See [Company and KYC](/portal/company-and-kyc).
+- [ ] Contact email and phone are correct.
+- [ ] Each team member has their own account and the smallest role they need. See [Team and roles](/portal/team-and-roles).
+
+## Mini app listing
+
+- [ ] Name and description are set in English (and Amharic and Afaan Oromo if you have them).
+- [ ] The category is set.
+- [ ] Adera has your logo and a support email. A mini app cannot go Live without them.
+
+Change the listing with a **Listing** [change request](/portal/change-requests).
+
+## Your page
+
+- [ ] The entry URL is `https://` and works on a phone screen.
+- [ ] Every origin your page moves to is in the allowed origins.
+- [ ] Your page sends the launch token to your server and never keeps it.
+- [ ] Your page asks for each permission only when it needs it, and handles `granted`, `denied`, `blocked` and `not_available`.
+- [ ] Your page works when the user says no: it explains what is not possible and offers what still is.
+- [ ] No private key, secret or token is in the page's code.
+
+See [Launch](/mini-app/launch), [The bridge](/mini-app/bridge) and [Permissions](/mini-app/permissions).
+
+## Your server
+
+- [ ] It verifies every launch token: signature, `iss`, `aud` (your app id), `exp` and `env`.
+- [ ] It signs every request correctly and keeps its clock in sync (within 5 minutes).
+- [ ] The private key is in a secret store, not in a file in your repository.
+- [ ] It checks the signature of every answer and callback from Adera.
+- [ ] It handles every error code it can get, and retries only when the error says to.
+- [ ] It stores the user's id for your app, not their name or phone, as the user key.
+
+See [Signing requests](/server-api/signing), [Errors](/server-api/errors) and [Callbacks](/server-api/callbacks).
+
+## Capabilities and features
+
+- [ ] Every capability you use is granted, with a clear purpose sentence in each language users read.
+- [ ] Capabilities you do not use are removed (**Remove a capability** request).
+- [ ] Notification templates are approved and tested in every language. See [Templates](/notifications/templates).
+- [ ] Notification limits fit your expected volume. See [Notifications](/notifications).
+- [ ] If you use activities: your feed and answer URLs work and follow the card rules. See [Activities](/activities).
+- [ ] If you take payments: you handle `payment.succeeded` and `payment.failed`, and your currencies and amount limits are set. See [Payments](/payments).
+
+## Testing
+
+- [ ] Every flow works in the sandbox with the test users.
+- [ ] You ran the [Bridge Lab](/testing/bridge-lab) checks that apply to your app.
+- [ ] You tested a slow network, a closed app and a user who says no.
+
+See [Testing](/testing).
+
+## Live setup (with Adera)
+
+<Steps>
+  <Step title="Make a new key pair for live">
+    Never reuse your sandbox key. Send Adera the new public key. You get a key id that starts with `ak_prod_`.
+  </Step>
+  <Step title="Register your live server addresses">
+    Send the public IP addresses of your live servers. A range that matches every address is refused in live.
+  </Step>
+  <Step title="Set your live callback URL">
+    It must be a public `https://` address.
+  </Step>
+  <Step title="Set up where your money goes">
+    If you take payments, the owner adds a payout account. See [Withdrawals and payout accounts](/portal/withdrawals-and-payout-accounts).
+  </Step>
+  <Step title="Adera reviews and sets your app Live">
+    Adera checks your app and sets its status to **Live**. Changes take up to 15 seconds to apply.
+  </Step>
+</Steps>
+
+## After launch
+
+- Watch **Users**, **Reviews** and **Reports** on your mini app in the portal. See [Your mini apps](/portal/your-mini-apps).
+- Answer reports quickly. Adera can pause an app while it looks into a problem.
+- Rotate your keys from time to time: an app can have up to 5 active keys per environment, so you can switch without downtime.
