@@ -175,7 +175,7 @@ for (const [name, marker] of [
   ["Reviews", "Average rating"],
   ["Reports", "Who reported is never shown"],
   ["Requests", "New request"],
-  ["Money", "Card payments stay pending"],
+  ["Money", "Payouts are automatic"],
 ]) {
   await step(page, `app tab: ${name}`, async () => {
     await tab(page, name);
