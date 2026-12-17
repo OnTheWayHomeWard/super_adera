@@ -28,12 +28,12 @@ In code we write `$ADERA_API`. Sandbox and live have different base URLs and dif
 | --- | --- | --- |
 | `GET /.well-known/jwks.json` | Adera's public keys (no signature needed). | [Launch token](/mini-app/launch#aderas-public-keys-jwks) |
 | `GET /v1/users/{alias}/profile` | Read what the user allowed: name, contact, address. | [Profile](/mini-app/profile) |
-| `GET /v1/templates` | List your approved notification templates. | [Notifications](/notifications) |
-| `GET /v1/templates/{id}` | One template. | [Notifications](/notifications) |
-| `POST /v1/notifications` | Send a notification to one user. | [Notifications](/notifications) |
+| `GET /v1/templates` | List your approved notification templates. | [Templates](/notifications/templates) |
+| `GET /v1/templates/{id}` | One template. | [Templates](/notifications/templates) |
+| `POST /v1/notifications` | Send a notification to one user. | [Send a notification](/notifications/send) |
 | `GET /v1/notifications/{externalId}` | The status of a notification. | [Notifications](/notifications/statuses-and-callbacks) |
-| `POST /v1/payments` | Ask a user to pay. | [Payments](/payments) |
-| `GET /v1/payments/{paymentId}` | The status of a payment. | [Payments](/payments) |
+| `POST /v1/payments` | Ask a user to pay. | [Payments](/payments/request) |
+| `GET /v1/payments/{paymentId}` | The status of a payment. | [Payments](/payments/callbacks) |
 
 And Adera calls **your** server: callbacks for notification statuses, consent changes and payments
 ([Callbacks](/server-api/callbacks)). For Activities, the super app calls your feed directly

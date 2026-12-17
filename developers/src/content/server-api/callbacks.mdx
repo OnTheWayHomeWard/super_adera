@@ -30,8 +30,8 @@ Branch on the `X-Adera-Event` header. Ignore events you do not know: more may be
 | `notification.status` | A notification reached its final status. | `notificationId`, `externalId`, `status`, `channel`, `reason`, `at`, `environment` | [Notification statuses](/notifications/statuses-and-callbacks) |
 | `user.consent_changed` | A user allowed or took back a permission for your app. | `alias`, `capability`, `state`, `at`, `environment` | [Permissions](/mini-app/permissions#tell-your-server-consent-callbacks) |
 | `user.disconnected` | A user pressed Disconnect. Delete what you kept about them. | `alias`, `capabilities`, `at`, `environment` | [Permissions](/mini-app/permissions#tell-your-server-consent-callbacks) |
-| `payment.succeeded` | A payment was charged. Deliver the order. | `paymentId`, `orderRef`, `amount`, `currency`, `status`, `fee`, `net`, `at`, `environment` | [Payments](/payments) |
-| `payment.failed` | A payment was declined, cancelled or expired. | `paymentId`, `orderRef`, `amount`, `currency`, `status`, `failureCode`, `at`, `environment` | [Payments](/payments) |
+| `payment.succeeded` | A payment was charged. Deliver the order. | `paymentId`, `orderRef`, `amount`, `currency`, `status`, `fee`, `net`, `at`, `environment` | [Payment callbacks](/payments/callbacks) |
+| `payment.failed` | A payment was declined, cancelled or expired. | `paymentId`, `orderRef`, `amount`, `currency`, `status`, `failureCode`, `at`, `environment` | [Payment callbacks](/payments/callbacks) |
 
 Every body also has `event`, the same name as the header. Only users who opened your app are reported.
 
