@@ -1,0 +1,137 @@
+---
+title: Test your activities
+description: See correct cards in the Adera app with Bridge Lab's always-ready cards, check your own cards against the rules, and test your endpoints step by step.
+order: 90
+group: Test
+---
+
+Bridge Lab is Adera's own test mini app. On the sandbox it has activities switched on with all eight card types, a working feed and answer endpoint, and a page to make cards. Use it to see what "correct" looks like, then test your own endpoints the same way. See [Bridge Lab](/testing/bridge-lab) for how to open it.
+
+## See correct cards in the Adera app
+
+Bridge Lab keeps **one card of every type live for every user** and renews them before they expire. So you can see all eight types at once, without any setup:
+
+<Steps>
+<Step title="Open Bridge Lab once">
+On a test phone with the sandbox Adera app, sign in with a [test user](/testing/test-data) and open Bridge Lab from the mini app list. Now the user has an alias for Bridge Lab.
+</Step>
+<Step title="Allow Post to your Activity">
+Allow it when Adera asks, or switch it on in Bridge Lab's **⋯** menu.
+</Step>
+<Step title="Open the Activity tab">
+Pull to refresh. You see eight Bridge Lab cards: info, yes/no, choice, dropdown, multi choice, rating, text and status.
+</Step>
+<Step title="Answer a few">
+Each answered card moves to **Done** with a line like "You answered: Yes ✓". This is what your users will see with your cards.
+</Step>
+</Steps>
+
+Bridge Lab's feed and answer endpoint answer the same way yours must: see the real exchanges on [The feed endpoint](/activities/feed) and [The answer endpoint](/activities/answers).
+
+## Check your cards before you go live
+
+Bridge Lab's **Activities** page (the composer) lets you build a card of any type with your own texts, options and expiry. **Check and create** lists every rule the card breaks, with the field and the drop reason the Adera app would report. Its **Rule breakers** section shows one example of each refused card.
+
+You can also check a whole feed answer in code with Bridge Lab's card checker. It is the file `activity-cards.js` that Bridge Lab's pages load (`/js/activity-cards.js` on Bridge Lab's address). It has no dependencies:
+
+```js title="check-feed.js"
+// node check-feed.js feed.json      (activity-cards.js next to this file)
+const AC = require("./activity-cards.js");
+const { cards } = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
+const lim = { types: ["yes_no", "dropdown"], maxCards: 3, maxHours: 24, maxCardBytes: 4096 };   // your limits
+const { shown, dropped } = AC.checkFeed(cards, lim, Date.now());
+console.log("shown:", shown.map((c) => c.id));
+for (const d of dropped) console.log("dropped:", d.id, d.reason, d.problems.map((p) => p.message).join("; "));
+```
+
+Fix your code until every card passes with your app's limits.
+
+## Test your endpoints
+
+Call your feed and answer endpoint the way the phone does. A real ticket lives 10 minutes: take one from your own server's logs while a test phone uses the sandbox.
+
+<Steps>
+<Step title="The feed answers 200 with an ETag">
+
+```bash title="curl"
+curl -sS -i "https://your.example/adera/activities" \
+  -H "Authorization: Bearer $TICKET" -H "Accept-Language: en"
+# expect: 200, ETag, Cache-Control: private, max-age=N, {"cards": [...]}
+```
+
+</Step>
+<Step title="The same ETag gives 304">
+
+```bash title="curl"
+curl -sS -i "https://your.example/adera/activities" \
+  -H "Authorization: Bearer $TICKET" -H 'If-None-Match: "<the ETag above>"'
+# expect: 304, no body
+```
+
+</Step>
+<Step title="A bad ticket gives 401">
+
+```bash title="curl"
+curl -sS -i "https://your.example/adera/activities" -H "Authorization: Bearer not-a-ticket"
+# expect: 401 {"error": "invalid_ticket"}
+```
+
+Also try a launch token instead of a ticket (no `scope`), an expired ticket, and a ticket for another app: all `401`.
+</Step>
+<Step title="The same answer twice is stored once">
+
+```bash title="curl"
+BODY='{"cardId": "timket-2027", "answer": {"value": "yes"}, "answerId": "test-1", "answeredAt": "2027-01-18T10:14:03Z"}'
+curl -sS -i -X POST "https://your.example/adera/answers" -H "Authorization: Bearer $TICKET" \
+  -H 'Content-Type: application/json' -d "$BODY"
+curl -sS -i -X POST "https://your.example/adera/answers" -H "Authorization: Bearer $TICKET" \
+  -H 'Content-Type: application/json' -d "$BODY"
+# expect: the same 200 twice, one answer stored
+```
+
+</Step>
+<Step title="Refusals">
+A value you did not offer: `422`. A second answer with a new `answerId`: `409`. A card that expired: `410`.
+</Step>
+</Steps>
+
+## End to end with a test phone
+
+<Steps>
+<Step title="Point Adera at your test server">
+Send an **Activity settings** [change request](/portal/change-requests) with your test server's feed and answer URLs.
+</Step>
+<Step title="Open your mini app once">
+On a test phone with the sandbox Adera app, open your mini app, then allow **Post to your Activity**.
+</Step>
+<Step title="Open the Activity tab">
+Your cards should appear. Answer one, then check your database.
+</Step>
+<Step title="Check the counts">
+Ask Adera support for your dropped-card counts the next day. They should be zero.
+</Step>
+</Steps>
+
+## What Bridge Lab tests in the Adera app
+
+Bridge Lab's activity tests (AC00 to AC29) check that the Adera app follows the rules on these pages. They tell you what to expect from the phone:
+
+| Tests | What the phone does |
+| --- | --- |
+| AC00 | Shows all eight card types from Bridge Lab's always-ready cards. |
+| AC01, AC02 | Calls the feed directly with a ticket: RS256, `aud` = the app id, `scope` "activity", 10 minutes, `lim` as set by Adera. |
+| AC03 | (Bridge Lab's own feed) refuses no ticket, garbage, `alg` none, a forged signature, an unknown key and a launch token with `401`. |
+| AC04 to AC11 | Draws each type and sends the right answer shape. A status card moves when its `version` grows. |
+| AC12 | Moves an answered card out of **Needs you** at once and keeps it out. |
+| AC13 to AC15 | Shows cached cards at once; gives up on a slow feed after 1.5 seconds; sends `If-None-Match` and respects `max-age`. |
+| AC16 to AC21 | Hides unapproved types, too long expiry, too large cards, invalid cards and cards over `maxCards`; removes expired cards without a new fetch. |
+| AC22 to AC25 | Removes cards when an activity is closed, when Adera stops the app or all apps, and when the user withdraws consent. |
+| AC26 | Two users see different options from the same activity. |
+| AC27, AC28 | Retries a failed answer with the same `answerId`; handles `409`, `410` and `422`. |
+| AC29 | Reports a card. |
+
+## Related
+
+- [Bridge Lab](/testing/bridge-lab)
+- [Test data](/testing/test-data)
+- [Rules and limits](/activities/rules-and-limits)

@@ -1,0 +1,412 @@
+---
+title: The answer endpoint
+description: Your answer URL receives one user's answer to one card, saves it once, and returns the updated card. Body, idempotency, status codes and real exchanges.
+order: 50
+group: Your endpoints
+---
+
+When the user taps an option (or sends stars or text), the phone moves the card to **Done** at once and sends the answer **straight to your server**. Adera never sees the answer. You save it and return the updated card.
+
+<Endpoint method="POST" path="{your answer URL}" auth="Activity ticket (Bearer)" />
+
+| | |
+| --- | --- |
+| Who calls | The user's phone, directly. |
+| Auth | `Authorization: Bearer` and the ticket. The ticket's `sub` is the user who answered. |
+| Headers | `Content-Type: application/json`, `Accept-Language` |
+| Time limit | The phone waits up to 10 seconds. |
+
+If the phone is offline, it keeps the answer and sends it later **with the same `answerId`**. So you must treat a repeated `answerId` as the same answer.
+
+## The body
+
+<Params>
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `cardId` | string | yes | The `id` of your card. |
+| `version` | integer | only if your card had one | The card's `version` the user saw. Lets you notice an answer to an older copy. |
+| `answer` | object | yes | The answer. Its shape depends on the card type (table below). |
+| `answerId` | string | yes | A unique id the phone made for this answer (a UUID; 1 to 100 of `A-Z a-z 0-9 _ . : -`). The same on every retry. |
+| `answeredAt` | string (time) | yes | When the user answered, by the phone's clock. Can be minutes before now if the phone was offline. |
+
+</Params>
+
+### The answer, per card type
+
+| Type | `answer` | You check |
+| --- | --- | --- |
+| `yes_no`, `choice`, `dropdown` | `{"value": "11"}` | `value` is one of the option values you offered **this user**. |
+| `multi_choice` | `{"values": ["tea", "cake"]}` | Every value was offered, no repeats, count between `min` and `max`. |
+| `rating` | `{"stars": 4, "comment": "Fast driver"}` | `stars` is 1 to the card's `stars`; `comment` only if comments are on, at most `comment.maxLength` characters. |
+| `text` | `{"text": "Gate 2, blue door"}` | Not empty after trimming, at most `maxLength` characters. |
+| `info`, `status` | never sent | These cards have no answer. Answer `422` if one arrives. |
+
+## Step by step
+
+<Steps>
+<Step title="Check the ticket">
+If it fails, answer `401` with `{"error": "invalid_ticket"}`. The user is the ticket's `sub`.
+</Step>
+<Step title="Is it a retry?">
+Look up `answerId`. If you have it, for the same user and card, return the same `200` as the first time. Save nothing, book nothing, send nothing twice. If it belongs to another user or card, answer `409`.
+</Step>
+<Step title="Find the card this user got">
+Unknown or expired: answer `410`. Already answered by this user (with another `answerId`): answer `409`.
+</Step>
+<Step title="Check the answer against what this user was offered">
+Does not fit: answer `422`.
+</Step>
+<Step title="Save it">
+Store the answer with `answerId` in a column with a **unique index**. If two retries arrive together, one insert fails: treat that like step 2.
+</Step>
+<Step title="Return the updated card">
+Answer `200` with `{"card": ...}`: the whole card, with `answer` filled and, if you like, a short `answeredText` such as "Booked for 11:00 ✓".
+</Step>
+</Steps>
+
+## Real exchanges from the sandbox
+
+These went to Bridge Lab, Adera's test mini app. Its answer endpoint does exactly what yours must do. The `answerId` values were made by the test script (the Adera app sends a UUID). Bridge Lab adds a `message` to its errors, and the answered card to its `409`. Both are optional for you.
+
+### An answer to a yes_no card: 200
+
+<Exchange title="Real request and answer from the sandbox" status="200">
+
+```http
+POST /adera/activity-answers HTTP/1.1
+Authorization: Bearer eyJhbGciOi…
+Accept-Language: en
+Content-Type: application/json
+
+{
+  "cardId": "lab-yes_no-mxltwiht6fc4",
+  "version": 1,
+  "answer": {"value": "yes"},
+  "answerId": "ans_0a8066089c73",
+  "answeredAt": "2026-12-13T12:37:23Z"
+}
+```
+
+```json
+{
+  "card": {
+    "id": "lab-yes_no-mxltwiht6fc4",
+    "type": "yes_no",
+    "title": {"en": "Coming to the test meetup?", "am": "ወደ ሙከራ ስብሰባው ይመጣሉ?"},
+    "body": {"en": "Friday 10:00 at the lab."},
+    "options": [
+      {"value": "yes", "label": {"en": "Yes", "am": "አዎ"}},
+      {"value": "no", "label": {"en": "No", "am": "አይ"}}
+    ],
+    "expiresAt": "2026-12-13T18:37:22.721Z",
+    "version": 1,
+    "answer": {"value": "yes"},
+    "answeredText": {"en": "You answered: Yes ✓", "am": "መልስዎ፦ አዎ ✓"}
+  }
+}
+```
+
+</Exchange>
+
+The other types differ only in `answer`. These were captured the same way: `{"value": "wed"}` (choice), `{"value": "t08"}` (dropdown), `{"values": ["pay", "ride"]}` (multi_choice), `{"stars": 4, "comment": "Quick and friendly"}` (rating), `{"text": "Please call me before you come"}` (text).
+
+### The same answerId again: the same 200
+
+The phone did not get the first answer and sent exactly the same body again (`answerId` `ans_0a8066089c73`). Bridge Lab returned the same `200` with the same card, and stored nothing new.
+
+### A new answerId for a card this user already answered: 409
+
+<Exchange title="Real request and answer from the sandbox" status="409">
+
+```http
+POST /adera/activity-answers HTTP/1.1
+Authorization: Bearer eyJhbGciOi…
+Content-Type: application/json
+
+{
+  "cardId": "lab-yes_no-mxltwiht6fc4",
+  "version": 1,
+  "answer": {"value": "yes"},
+  "answerId": "ans_786c67c51ee6",
+  "answeredAt": "2026-12-13T12:37:23Z"
+}
+```
+
+```json
+{
+  "error": "already_answered",
+  "message": "this user answered already (answerId ans_0a8066089c73)",
+  "card": {
+    "id": "lab-yes_no-mxltwiht6fc4",
+    "type": "yes_no",
+    "title": {"en": "Coming to the test meetup?", "am": "ወደ ሙከራ ስብሰባው ይመጣሉ?"},
+    "options": [
+      {"value": "yes", "label": {"en": "Yes", "am": "አዎ"}},
+      {"value": "no", "label": {"en": "No", "am": "አይ"}}
+    ],
+    "expiresAt": "2026-12-13T18:37:22.721Z",
+    "version": 1,
+    "answer": {"value": "yes"},
+    "answeredText": {"en": "You answered: Yes ✓", "am": "መልስዎ፦ አዎ ✓"}
+  }
+}
+```
+
+</Exchange>
+
+The card in this answer is shortened (its `body` is left out here).
+
+### A value this user was not offered: 422
+
+<Exchange title="Real request and answer from the sandbox" status="422">
+
+```http
+POST /adera/activity-answers HTTP/1.1
+Authorization: Bearer eyJhbGciOi…
+Content-Type: application/json
+
+{
+  "cardId": "lab-dropdown-mxltwim397bb",
+  "answer": {"value": "not-offered"},
+  "answerId": "ans_aa71d80ac835",
+  "answeredAt": "2026-12-13T12:37:23Z"
+}
+```
+
+```json
+{
+  "error": "invalid_answer",
+  "message": "value \"not-offered\" was not offered to this user (offered: s08, s09)"
+}
+```
+
+</Exchange>
+
+## Which status to return
+
+| Situation | Return | What the phone does |
+| --- | --- | --- |
+| Saved | `200 {"card": ...}` with `answer` filled | Shows the returned card in **Done** (with `answeredText` if you gave one). |
+| The same `answerId` again (a retry) | The same `200` as the first time | As above. Nothing is counted twice. |
+| The answer is fine but you must ask again (for example, the slot was just taken) | `200 {"card": ...}` with `answer: null`, new options, and a higher `version` | Shows the card as a new question. |
+| This user already answered this card, with another `answerId` | `409 {"error": "already_answered"}`, optionally with `"card"` | Fetches your feed again and shows what it says now. |
+| The card expired, or you no longer know it | `410 {"error": "expired"}` | Removes the card, fetches your feed again. |
+| The answer does not fit the card (not offered, too many values, text too long, stars out of range, an answer to `info` or `status`) | `422 {"error": "invalid_answer"}` | Fetches your feed again and shows the current card. |
+| The body is not a JSON object | `400 {"error": "bad_request"}` | Does not retry; fetches your feed again. |
+| Bad ticket | `401 {"error": "invalid_ticket"}` | Gets a fresh ticket and sends the answer again with the same `answerId`. |
+| Your server fails, times out (10 seconds) or can not be reached | `5xx` or nothing | Keeps the answer and retries later with the same `answerId`, until the card expires. |
+
+The phone never shows your error codes to the user. It fetches your feed again, so the user sees whatever your feed says now.
+
+## Code
+
+A complete answer endpoint, with answers kept in memory so you can run it as is. In production, use a database table with a unique index on `answer_id` (see [suggested tables](/activities/all-users-and-per-user#suggested-tables)).
+
+<CodeTabs>
+
+```js title="Node.js"
+// answers.mjs    npm install express jose
+import express from "express";
+import { checkTicket, TicketError } from "./ticket.mjs";
+
+const app = express();
+app.use(express.json({ limit: "16kb" }));
+
+// Your cards (the same ones your feed returns). Here: one card for every user.
+const CARDS = {
+  "timket-2027": {
+    id: "timket-2027", type: "yes_no", version: 1,
+    title: { en: "Coming to Timket?" },
+    options: [{ value: "yes", label: { en: "Yes" } }, { value: "no", label: { en: "No" } }],
+    expiresAt: "2027-01-19T06:00:00Z",
+  },
+};
+const answersById = new Map();   // answerId -> { alias, cardId }
+const answersByUser = new Map(); // alias + "|" + cardId -> { answer, answerId }
+
+function cardFor(alias, cardId) {
+  const card = CARDS[cardId];
+  if (!card || Date.parse(card.expiresAt) <= Date.now()) return null;
+  const saved = answersByUser.get(alias + "|" + cardId);
+  return saved
+    ? { ...card, answer: saved.answer, answeredText: { en: "Thanks, we got your answer ✓" } }
+    : { ...card, answer: null };
+}
+
+function fits(card, a) {
+  const values = (card.options || []).map((o) => o.value);
+  switch (card.type) {
+    case "yes_no": case "choice": case "dropdown":
+      return typeof a.value === "string" && values.includes(a.value);
+    case "multi_choice": {
+      const v = a.values, min = card.min ?? 1, max = card.max ?? values.length;
+      return Array.isArray(v) && new Set(v).size === v.length && v.every((x) => values.includes(x)) && v.length >= min && v.length <= max;
+    }
+    case "rating":
+      return Number.isInteger(a.stars) && a.stars >= 1 && a.stars <= (card.stars ?? 5)
+        && (a.comment == null || a.comment === "" || (card.comment?.enabled && typeof a.comment === "string"
+          && [...a.comment].length <= (card.comment.maxLength ?? 500)));
+    case "text":
+      return typeof a.text === "string" && a.text.trim() !== "" && [...a.text].length <= card.maxLength;
+    default:
+      return false; // info and status have no answers
+  }
+}
+
+app.post("/adera/answers", async (req, res) => {
+  let user;
+  try {
+    user = await checkTicket(req.headers.authorization);
+  } catch (e) {
+    if (e instanceof TicketError) return res.status(401).json({ error: "invalid_ticket" });
+    throw e;
+  }
+  const b = req.body;
+  if (!b || typeof b !== "object" || Array.isArray(b)) return res.status(400).json({ error: "bad_request" });
+  const { cardId, answer, answerId } = b;
+  if (typeof cardId !== "string" || typeof answerId !== "string" || !/^[A-Za-z0-9_.:-]{1,100}$/.test(answerId)
+      || !answer || typeof answer !== "object") {
+    return res.status(422).json({ error: "invalid_answer" });
+  }
+
+  // 1. A retry: answer exactly as the first time.
+  const prior = answersById.get(answerId);
+  if (prior) {
+    if (prior.alias !== user.alias || prior.cardId !== cardId) return res.status(409).json({ error: "already_answered" });
+    const card = cardFor(user.alias, cardId);
+    return card ? res.json({ card }) : res.status(410).json({ error: "expired" });
+  }
+
+  // 2. The card this user got.
+  const card = cardFor(user.alias, cardId);
+  if (!card) return res.status(410).json({ error: "expired" });
+  if (card.answer) return res.status(409).json({ error: "already_answered", card });
+
+  // 3. Does the answer fit what this card offered?
+  if (!fits(card, answer)) return res.status(422).json({ error: "invalid_answer" });
+
+  // 4. Save once, return the updated card.
+  answersById.set(answerId, { alias: user.alias, cardId });
+  answersByUser.set(user.alias + "|" + cardId, { answer, answerId });
+  res.json({ card: cardFor(user.alias, cardId) });
+});
+
+app.listen(process.env.PORT || 8080);
+```
+
+```python title="Python"
+# answers.py    pip install flask "pyjwt[crypto]"
+import re
+from datetime import datetime, timezone
+from flask import Flask, request
+from ticket import check_ticket, TicketError
+
+app = Flask(__name__)
+
+# Your cards (the same ones your feed returns). Here: one card for every user.
+CARDS = {
+    "timket-2027": {
+        "id": "timket-2027", "type": "yes_no", "version": 1,
+        "title": {"en": "Coming to Timket?"},
+        "options": [{"value": "yes", "label": {"en": "Yes"}}, {"value": "no", "label": {"en": "No"}}],
+        "expiresAt": "2027-01-19T06:00:00Z",
+    },
+}
+answers_by_id: dict[str, dict] = {}      # answerId -> {"alias", "cardId"}
+answers_by_user: dict[tuple, dict] = {}  # (alias, cardId) -> {"answer", "answerId"}
+ANSWER_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,100}$")
+
+def card_for(alias, card_id):
+    card = CARDS.get(card_id)
+    if not card or datetime.fromisoformat(card["expiresAt"].replace("Z", "+00:00")) <= datetime.now(timezone.utc):
+        return None
+    saved = answers_by_user.get((alias, card_id))
+    if saved:
+        return {**card, "answer": saved["answer"], "answeredText": {"en": "Thanks, we got your answer ✓"}}
+    return {**card, "answer": None}
+
+def fits(card, a):
+    values = [o["value"] for o in card.get("options", [])]
+    t = card["type"]
+    if t in ("yes_no", "choice", "dropdown"):
+        return isinstance(a.get("value"), str) and a["value"] in values
+    if t == "multi_choice":
+        v = a.get("values")
+        lo, hi = card.get("min", 1), card.get("max", len(values))
+        return isinstance(v, list) and len(set(v)) == len(v) and all(x in values for x in v) and lo <= len(v) <= hi
+    if t == "rating":
+        stars, comment = a.get("stars"), a.get("comment")
+        ok = isinstance(stars, int) and not isinstance(stars, bool) and 1 <= stars <= card.get("stars", 5)
+        c = card.get("comment") or {}
+        return ok and (comment in (None, "") or (c.get("enabled") and isinstance(comment, str)
+                                                  and len(comment) <= c.get("maxLength", 500)))
+    if t == "text":
+        return isinstance(a.get("text"), str) and a["text"].strip() != "" and len(a["text"]) <= card["maxLength"]
+    return False  # info and status have no answers
+
+@app.post("/adera/answers")
+def answer():
+    try:
+        user = check_ticket(request.headers.get("Authorization"))
+    except TicketError:
+        return {"error": "invalid_ticket"}, 401
+    b = request.get_json(silent=True)
+    if not isinstance(b, dict):
+        return {"error": "bad_request"}, 400
+    card_id, ans, answer_id = b.get("cardId"), b.get("answer"), b.get("answerId")
+    if not isinstance(card_id, str) or not isinstance(answer_id, str) or not ANSWER_ID.match(answer_id) or not isinstance(ans, dict):
+        return {"error": "invalid_answer"}, 422
+
+    prior = answers_by_id.get(answer_id)                       # 1. a retry
+    if prior:
+        if prior["alias"] != user["alias"] or prior["cardId"] != card_id:
+            return {"error": "already_answered"}, 409
+        card = card_for(user["alias"], card_id)
+        return ({"card": card}, 200) if card else ({"error": "expired"}, 410)
+
+    card = card_for(user["alias"], card_id)                    # 2. the card this user got
+    if not card:
+        return {"error": "expired"}, 410
+    if card["answer"]:
+        return {"error": "already_answered", "card": card}, 409
+    if not fits(card, ans):                                    # 3. does it fit?
+        return {"error": "invalid_answer"}, 422
+
+    answers_by_id[answer_id] = {"alias": user["alias"], "cardId": card_id}   # 4. save once
+    answers_by_user[(user["alias"], card_id)] = {"answer": ans, "answerId": answer_id}
+    return {"card": card_for(user["alias"], card_id)}, 200
+```
+
+</CodeTabs>
+
+## The card changed while the user was answering
+
+If your card has a `version` and the answer carries an older one, decide by the answer, not the number. If the answer is still valid for the current card (the slot is still free), save it. If not, return `200` with the current card and `answer: null` (ask again), or `422`.
+
+## Expiry and offline answers
+
+Decide expiry by your own clock when the answer arrives. `answeredAt` tells you when the user really answered. You may accept an answer that arrives a little after `expiresAt` if `answeredAt` was before it (for example within 10 minutes). That is your choice; be consistent.
+
+Keep each `answerId` at least until the card's `expiresAt` plus one day.
+
+## The answered card
+
+- Return the **whole card**, not only the answer. The phone replaces its copy with it.
+- `answeredText` (optional, text or language map, up to 200 characters) is a short confirmation shown on the answered card. Without it, the phone shows the chosen option.
+- The returned card must still pass every [rule](/activities/rules-and-limits). If it does not, the phone keeps the user's answer on screen and ignores your card.
+- From now on, your feed should return the same answered card (or leave it out), so all of the user's devices agree.
+
+## Security checklist
+
+- [ ] Check the ticket on every call; the user is the ticket's `sub`.
+- [ ] Check the value against what **this user** was offered, not a global list.
+- [ ] Check lengths yourself. The phone limits them, but your endpoint is on the internet.
+- [ ] Treat `text` and `comment` as untrusted user input. Escape them wherever you show them.
+- [ ] A repeated `answerId` never books, charges or notifies twice.
+
+## Related
+
+- [The feed endpoint](/activities/feed)
+- [Card types](/activities/card-types)
+- [One card for all, or one per user](/activities/all-users-and-per-user)

@@ -1,0 +1,247 @@
+---
+title: Card types
+description: Every field of a card, the eight card types with a JSON example and the limits of each, and how texts and languages work.
+order: 60
+group: Cards
+---
+
+A card is a JSON object. It has **common fields** (`id`, `type`, `title`, `expiresAt`...) and fields that depend on its `type`. The phone draws it with Adera's own components: you choose the words and the options, Adera chooses the look.
+
+The phone checks every rule on this page. A card that breaks one is not shown. See [Rules and limits](/activities/rules-and-limits) for what happens then.
+
+## The eight types at a glance
+
+| Type | What the user sees | Answer you receive |
+| --- | --- | --- |
+| [`info`](#info) | Title, text, picture, optional button that opens your mini app | none |
+| [`yes_no`](#yes_no) | Two buttons | `{"value"}` |
+| [`choice`](#choice) | 2 to 6 buttons | `{"value"}` |
+| [`dropdown`](#dropdown) | A list to pick from (2 to 20) and a send button | `{"value"}` |
+| [`multi_choice`](#multi_choice) | 2 to 10 check boxes and a send button | `{"values": [...]}` |
+| [`rating`](#rating) | 3 to 5 stars, optional comment box | `{"stars", "comment"}` |
+| [`text`](#text) | A text box (up to 500 characters) and a send button | `{"text"}` |
+| [`status`](#status) | 2 to 8 steps with the current one highlighted, optional button | none |
+
+You may only send the types Adera approved for your app. They are in the ticket as `lim.types`.
+
+## Common fields
+
+<Params>
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | string | yes | Your own id, 1 to 64 of `A-Z a-z 0-9 _ . : -`. Unique within one feed answer. Answers come back with it. A second card with the same id is dropped. |
+| `type` | string | yes | One of the eight types, and in your approved types. |
+| `version` | integer | no | 0 or more. Raise it when you change a card the user may already have on screen (new options, new step). The phone redraws it and sends it back with the answer. |
+| `title` | text | yes | 1 to 80 characters. |
+| `body` | text | no | Up to 500 characters. |
+| `image` | string | no | An `https://` address of a picture, up to 2000 characters. JPEG, PNG or WebP, under 200 KB; drawn wide, about 2:1. The phone loads it directly, so your image server sees the user's network address. |
+| `expiresAt` | string (time) | yes | ISO-8601 time in the future, at most `lim.maxHours` hours after the phone fetches the card. After it passes, the phone hides the card even without a new fetch. |
+| `answer` | object or null | no | `null` (or missing) while unanswered. The user's answer once you have it (then the card shows as answered). Never set on `info` or `status`. |
+| `answeredText` | text | no | Up to 200 characters. A short confirmation on the answered card, such as "Booked for 11:00 ✓". |
+| `button` | object | no | Only on `info` and `status`. `{"label": text up to 30 characters, "path": "/..."}`. A tap opens your mini app at `path`. The path starts with one `/` (not `//`), at most 500 characters. Never another site. |
+
+</Params>
+
+The whole card, as compact JSON in UTF-8, must be at most `lim.maxCardBytes` bytes (default 4096). Amharic letters take 3 bytes each. Fields not listed here are ignored, but they count towards the size.
+
+## Texts and languages
+
+Every "text" field (title, body, labels, placeholders, `answeredText`) is either:
+
+- a **plain string**: `"Pick your pickup time"`, shown to every user as is; or
+- a **language map**: `{"en": "Yes", "am": "አዎ", "om": "Eeyyee"}`. Keys only `en`, `am`, `om`; at least one; none empty. The phone shows the user's language, else English, else the first one.
+
+Texts may not be empty (spaces alone count as empty). Lengths count characters, not bytes: `"ለጥምቀት"` is 5 characters. Plain text only: no HTML, no Markdown. The phone shows `<b>` as the three characters `<b>`.
+
+## Options
+
+`yes_no`, `choice`, `dropdown` and `multi_choice` have `options`: a list of `{"value": ..., "label": ...}`.
+
+- `value`: 1 to 64 of `A-Z a-z 0-9 _ . : -`, unique in the card. Comes back in the answer.
+- `label`: text, up to 60 characters. What the user sees.
+
+## info
+
+News, with an optional button. No question. Use it for "Your order has shipped", a reminder or a short notice. It has no answer and is never "answered": it stays until it expires or leaves your feed.
+
+```json title="info"
+{
+  "id": "promo-timket",
+  "type": "info",
+  "title": { "en": "Timket rides are open", "am": "የጥምቀት ጉዞዎች ተከፍተዋል" },
+  "body": { "en": "Book a free ride to Jan Meda on January 19." },
+  "image": "https://rides.example.et/img/timket.jpg",
+  "button": { "label": { "en": "Book now" }, "path": "/timket" },
+  "expiresAt": "2027-01-18T18:00:00Z"
+}
+```
+
+Limits: `title` 80, `body` 500, `button.label` 30, `button.path` 500, `image` must be `https://`.
+
+## yes_no
+
+Two buttons. Exactly 2 options. You choose the labels ("Yes" and "No", or "Coming" and "Not this time").
+
+```json title="yes_no"
+{
+  "id": "timket-2027",
+  "type": "yes_no",
+  "title": { "en": "Coming to Timket?", "am": "ለጥምቀት ይመጣሉ?" },
+  "options": [
+    { "value": "yes", "label": { "en": "Yes", "am": "አዎ" } },
+    { "value": "no",  "label": { "en": "No",  "am": "አይ" } }
+  ],
+  "expiresAt": "2027-01-19T06:00:00Z",
+  "answer": null
+}
+```
+
+Answer: `{"value": "yes"}`. Limits: exactly 2 options, labels up to 60 characters. No `button`.
+
+## choice
+
+One of a few buttons. 2 to 6 options. One tap answers.
+
+```json title="choice"
+{
+  "id": "seat-881",
+  "type": "choice",
+  "title": "Where do you want to sit?",
+  "options": [
+    { "value": "front", "label": "Front" },
+    { "value": "back",  "label": "Back" },
+    { "value": "any",   "label": "No preference" }
+  ],
+  "expiresAt": "2027-01-18T20:00:00Z"
+}
+```
+
+Answer: `{"value": "back"}`. Limits: 2 to 6 options, labels up to 60 characters.
+
+## dropdown
+
+Pick one from a list, then a send button. 2 to 20 options. Optional `placeholder` (shown before a choice, up to 60 characters) and `submitLabel` (the send button's text, up to 60 characters; default "Send").
+
+```json title="dropdown"
+{
+  "id": "pickup-881",
+  "type": "dropdown",
+  "version": 3,
+  "title": { "en": "Pick your pickup time" },
+  "options": [
+    { "value": "09", "label": "9:00" },
+    { "value": "11", "label": "11:00" },
+    { "value": "14", "label": "14:00" }
+  ],
+  "placeholder": { "en": "Choose a time" },
+  "submitLabel": { "en": "Book" },
+  "expiresAt": "2027-01-18T20:00:00Z",
+  "answer": null
+}
+```
+
+Answer: `{"value": "11"}`. Limits: 2 to 20 options; labels, `placeholder` and `submitLabel` up to 60 characters.
+
+## multi_choice
+
+Pick several, then a send button. 2 to 10 options as check boxes. `min`: the fewest the user must pick (at least 1, default 1). `max`: the most (from `min` to the number of options, default all).
+
+```json title="multi_choice"
+{
+  "id": "extras-4471",
+  "type": "multi_choice",
+  "title": "Add to your order?",
+  "options": [
+    { "value": "tea",   "label": "Tea" },
+    { "value": "cake",  "label": "Cake" },
+    { "value": "bread", "label": "Bread" }
+  ],
+  "min": 1,
+  "max": 2,
+  "expiresAt": "2027-01-18T12:00:00Z"
+}
+```
+
+Answer: `{"values": ["tea", "cake"]}`. Limits: 2 to 10 options; 1 ≤ `min` ≤ `max` ≤ number of options.
+
+## rating
+
+Stars, with an optional comment. `stars`: 3, 4 or 5 (default 5). `comment` (optional): `enabled` (true or false), `placeholder` (up to 60 characters), `maxLength` (1 to 500, default 500).
+
+```json title="rating"
+{
+  "id": "rate-ride-5521",
+  "type": "rating",
+  "title": { "en": "How was your ride with Abebe?" },
+  "stars": 5,
+  "comment": { "enabled": true, "placeholder": { "en": "Anything to add? (optional)" }, "maxLength": 300 },
+  "expiresAt": "2027-01-19T10:00:00Z"
+}
+```
+
+Answer: `{"stars": 4}` or `{"stars": 4, "comment": "Fast, friendly driver"}`. `stars` is 1 to the card's `stars`.
+
+## text
+
+A short written answer. `maxLength` is **required**: 1 to 500. `placeholder` is optional (up to 60 characters).
+
+```json title="text"
+{
+  "id": "gate-881",
+  "type": "text",
+  "title": "Where should the driver wait?",
+  "placeholder": "For example: gate 2, blue door",
+  "maxLength": 120,
+  "expiresAt": "2027-01-18T09:00:00Z"
+}
+```
+
+Answer: `{"text": "Gate 2, blue door"}`. Never empty.
+
+<Callout type="warning" title="Free text is personal data">
+People write names, phone numbers and worse in text boxes. Ask for text only when you need it, store it like any other personal data, and escape it wherever you show it. Never ask for passwords, card numbers or one-time codes.
+</Callout>
+
+## status
+
+Where something is now. `steps`: 2 to 8 objects `{"label": text up to 60}`. `current`: the index of the current step, from 0 (the first step) to the number of steps minus 1. Optional `button`. No answer.
+
+You move it forward by returning a new `current` and a higher `version`. The phone shows the new step at its next fetch.
+
+```json title="status"
+{
+  "id": "order-4471",
+  "type": "status",
+  "version": 2,
+  "title": { "en": "Your order from Habesha Kitchen" },
+  "steps": [
+    { "label": { "en": "Received" } },
+    { "label": { "en": "Cooking" } },
+    { "label": { "en": "On the way" } },
+    { "label": { "en": "Delivered" } }
+  ],
+  "current": 2,
+  "button": { "label": { "en": "Track" }, "path": "/orders/4471" },
+  "expiresAt": "2027-01-18T14:00:00Z"
+}
+```
+
+<Callout type="info" title="Updates are not live">
+The phone fetches when the user opens Adera or the Activity tab, at most every min refresh seconds. A status card is right "the next time the user looks", not every second. For a live map, use your mini app.
+</Callout>
+
+## Checklist
+
+- [ ] Only types from `lim.types`.
+- [ ] Every card has `id`, `type`, `title` and `expiresAt`.
+- [ ] `expiresAt` is within `lim.maxHours` of now (keep a minute of margin).
+- [ ] The compact JSON of each card is within `lim.maxCardBytes`.
+- [ ] Option counts fit the type; values are unique.
+- [ ] Buttons only on `info` and `status`, and their path starts with one `/`.
+- [ ] No HTML in any text.
+
+## Related
+
+- [Rules and limits](/activities/rules-and-limits)
+- [The answer endpoint](/activities/answers)

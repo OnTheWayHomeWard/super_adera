@@ -1,0 +1,137 @@
+---
+title: Rules and limits
+description: What the Adera app refuses and why, the drop reasons, your limits, how Adera can stop your activities, and what happens when a user reports a card.
+order: 80
+group: Cards
+---
+
+The phone checks every card before it draws it. A card that breaks a rule is **not shown**, and the phone counts it. This page lists every reason, your limits, and the two ways Adera protects the Activity tab: the kill switch and user reports.
+
+<Callout type="info" title="Why the phone checks, not Adera">
+Your cards go straight from your server to the phone; Adera never sees them. So the phone is the only place where the rules can be enforced. The rules are the same on every phone: what one user sees, all users see.
+</Callout>
+
+## Your limits
+
+Adera sets these for your app. You see them in the partner portal (your app › **Limits & settings**). Every ticket carries the current values in `lim`. To change them, send an **Activity settings** [change request](/portal/change-requests).
+
+| Limit | Default | Allowed | In the ticket | Meaning |
+| --- | --- | --- | --- | --- |
+| Approved types | none | any of the 8 types | `lim.types` | The card types you may show. |
+| Max cards | 3 | 1 to 10 | `lim.maxCards` | How many of your cards the phone shows at once. |
+| Max hours | 24 | 1 to 720 (30 days) | `lim.maxHours` | The longest life of a card: `expiresAt` may be at most this many hours after the phone fetches it. |
+| Min refresh seconds | 120 | 30 to 3600 | (not in the ticket) | The phone never fetches your feed more often than this for one user. |
+| Max card bytes | 4096 | 512 to 8192 | `lim.maxCardBytes` | The largest size of one card's compact JSON. |
+
+Other fixed limits: your feed answer is at most 256 KB, the phone waits 1.5 seconds for the feed and 10 seconds for an answer.
+
+## Which users call you
+
+The phone only calls your feed for a user who:
+
+- has used your mini app (they have an alias for it),
+- opened it in the last 90 days, and it is among the 20 mini apps they opened most recently,
+- allowed **Post to your Activity** (`activity.post`) for your app,
+- has not hidden your app's activities.
+
+And only while your app is live, activities are on for it, and Adera has not stopped them.
+
+## When the whole feed fails
+
+| Reason | When | What the user sees |
+| --- | --- | --- |
+| `feed_timeout` | No answer within 1.5 seconds. | Your last cards from the phone's copy, until each expires. |
+| `feed_error` | A status other than `200`, `304` or `401`; a network or TLS error; a body that is not JSON or not `{"cards": [...]}`. | The same. |
+
+A `401` is not counted: the phone thinks its ticket was old, gets a fresh one and tries again.
+
+## When one card fails
+
+The phone checks each card on its own: one bad card is dropped, the others still show. A card that breaks several rules is counted once, under the first reason in this order:
+
+| # | Reason | The card | Fix |
+| --- | --- | --- | --- |
+| 1 | `type_not_allowed` | has a `type` that is not one of the eight, or not in `lim.types`. | Send only the types in `lim.types`. Ask Adera to approve a new type first. |
+| 2 | `expiry_too_long` | has an `expiresAt` later than now plus `lim.maxHours`. | Clip `expiresAt` to now plus `lim.maxHours`, minus a minute. |
+| 3 | `too_large` | is bigger than `lim.maxCardBytes` as JSON. | Shorter texts, fewer options, fewer languages, no extra fields. |
+| 4 | `invalid_card` | breaks any other rule: a bad or repeated `id`, a missing or too long `title`, a wrong number of options, a missing `expiresAt`, a non-https image, a button on a question card, an empty text, an unknown language key... | Check it against [Card types](/activities/card-types). |
+| 5 | `over_max_cards` | is valid, but `lim.maxCards` valid cards came before it. | Put the important cards first; send at most `lim.maxCards`. |
+
+Not counted, because they are not mistakes:
+
+- A card whose `expiresAt` has passed: hidden.
+- A card with `answer` filled: shown under **Done**.
+- A card the user answered on this phone: kept out of **Needs you** until it expires, even if your feed still returns it unanswered.
+- A card the user reported, or from an app whose activities the user hid.
+
+### Example
+
+Your limits: types `yes_no` and `dropdown`, at most 3 cards, at most 24 hours. Your feed returns five cards:
+
+| Card | Problem | Result |
+| --- | --- | --- |
+| `a` (yes_no) | none | shown (1 of 3) |
+| `b` (rating) | rating is not approved | dropped, `type_not_allowed` |
+| `c` (yes_no) | expires in 3 days | dropped, `expiry_too_long` |
+| `d` (dropdown) | only 1 option | dropped, `invalid_card` |
+| `e` (dropdown) | none | shown (2 of 3) |
+
+## Finding out what was dropped
+
+- **Before you go live:** check your cards with Bridge Lab (see [Test your activities](/activities/testing)).
+- **In your own code:** apply the rules before you return a card. Skip what would be refused and log it.
+- **After you go live:** each phone sends Adera a daily count per app and per reason. The count has no user and no content in it. Ask Adera support for your counts; they are not in the partner portal yet.
+
+## Things that can never be shown
+
+These are not refused, because there is no way to express them: HTML, scripts, styles, colours, fonts, links to other sites, payment requests, phone calls. A button only opens your own mini app at a path. To take a payment, open your mini app with a button and use [Payments](/payments) there.
+
+## The kill switch
+
+The Activity tab is Adera's screen, shared by many apps. If a card is misleading, offensive or a scam, Adera must be able to remove it from every phone quickly.
+
+| Level | Effect for you |
+| --- | --- |
+| Your app | Your activities stop. Phones get no new tickets for your app and delete your cards at their next refresh. Your **Limits & settings** tab shows "Activities are stopped by Adera for this app." |
+| One type of your app | Adera removes the type from your approved types. Phones drop those cards (`type_not_allowed`). |
+| All apps | The Activity tab is empty on every phone. Used only in an emergency. |
+
+**How fast:** the phone asks Adera for its list of apps each time Adera comes to the front and each time the Activity tab opens (at most once per 30 seconds). Your app is no longer in the list, and the phone deletes your cards. For active users that is within about a minute.
+
+**What you see:** your feed traffic stops. Adera contacts you with the reason. Fix the problem, then ask Adera to switch activities back on. Changing your card ids does not help: phones do not call you while you are stopped.
+
+If your app as a whole is paused or suspended, your activities stop too.
+
+## Reports
+
+Every card has a **⋯** menu with **Report this card**. The user picks a reason and may add a note:
+
+| Reason | Meaning |
+| --- | --- |
+| `SPAM` | Unwanted, repeated, or not about the app. |
+| `MISLEADING` | Says something untrue or tricks the user. |
+| `OFFENSIVE` | Rude, hateful or inappropriate. |
+| `SCAM` | Tries to get money or personal details dishonestly. |
+| `OTHER` | Anything else (explained in the note). |
+
+- The phone sends Adera a copy of the card as the user saw it, with the reason and the note. This is the only activity content Adera stores, and it is kept for 90 days.
+- The card disappears from that user's phone at once.
+- Adera reviews reports. It can dismiss a report, contact you, remove a type, or stop your activities.
+- You see reports about your app and your cards in the partner portal, in your app's **Reports** tab. Who reported is never shown.
+
+## Users hiding your activities
+
+The same **⋯** menu has **Hide activities from** your app. It switches off the user's `activity.post` permission for your app: the phone deletes your cards and stops calling you for that user. The user can switch it back on in your app's menu or in **Me › App permissions**, and you may ask again later with `requestPermission`. You are not told; that user's feed calls simply stop.
+
+## How to stay out of trouble
+
+- Show cards about the user's own use of your app: their booking, their order, their event. Not advertising for other things.
+- Be honest in titles. "Your ride is waiting" must mean a ride is waiting.
+- Few cards, short lives. A card the user can not act on any more should leave your feed.
+- Never ask for passwords, card numbers or one-time codes in a `text` card.
+
+## Related
+
+- [Card types](/activities/card-types)
+- [Set up activities](/activities/setup)
+- [Change requests](/portal/change-requests)

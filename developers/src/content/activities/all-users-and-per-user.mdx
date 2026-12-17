@@ -1,0 +1,438 @@
+---
+title: One card for all, or one per user
+description: Show the same card to every user, to a list of users, or build a card from one user's own data. Suggested tables and a complete reference implementation.
+order: 70
+group: Cards
+---
+
+Your feed builds the cards when the phone asks. So the same code can show **one question to every user**, or fill a card from **one user's own data**. Nothing is sent anywhere in either case.
+
+## Three cases
+
+| Case | Example | What you store |
+| --- | --- | --- |
+| The same card for all your users | "Coming to Timket?" for everyone | One row. Your feed returns it to every user who asks. |
+| The same card for a list of users | "Rate your ride" for yesterday's 300 riders | One row, plus one small row per user. |
+| A card built from the user's data | "Pick your pickup time" with that user's free slots | Nothing extra. Your feed reads your own data (bookings, slots) and builds the card. |
+
+"All users" means "every user whose phone asks". Only users who use your app and allowed `activity.post` get a ticket for you. You can not reach anyone else, even if your feed would answer for them.
+
+## Suggested tables
+
+Your database, your choice. These are a starting point for PostgreSQL.
+
+```sql title="schema.sql"
+-- One row per activity you show.
+CREATE TABLE activity (
+  id          TEXT PRIMARY KEY,                 -- becomes the card id (1..64 of A-Z a-z 0-9 _ . : -)
+  card        JSONB NOT NULL,                   -- the card without id/expiresAt/answer: type, title, options...
+  audience    TEXT NOT NULL CHECK (audience IN ('ALL', 'LIST', 'BUILT')),
+  version     INT  NOT NULL DEFAULT 1,
+  starts_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at  TIMESTAMPTZ NOT NULL,
+  closed_at   TIMESTAMPTZ                       -- set to stop showing it early
+);
+CREATE INDEX activity_live ON activity (expires_at) WHERE closed_at IS NULL;
+
+-- Only for audience 'LIST': who gets it, and optional per-user changes (for example their own options).
+CREATE TABLE activity_target (
+  activity_id TEXT NOT NULL REFERENCES activity(id) ON DELETE CASCADE,
+  alias       TEXT NOT NULL,                    -- the user's u_p_... id in your app
+  variant     JSONB,                            -- fields that replace the card's for this user, or NULL
+  PRIMARY KEY (alias, activity_id)
+);
+
+-- One answer per user per activity. answer_id makes retries harmless.
+CREATE TABLE activity_answer (
+  activity_id   TEXT NOT NULL REFERENCES activity(id) ON DELETE CASCADE,
+  alias         TEXT NOT NULL,
+  answer        JSONB NOT NULL,                 -- {"value"} / {"values"} / {"stars","comment"} / {"text"}
+  answered_text JSONB,                          -- what you returned as answeredText
+  answer_id     TEXT NOT NULL UNIQUE,
+  answered_at   TIMESTAMPTZ,                    -- the phone's time
+  received_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (activity_id, alias)
+);
+```
+
+Delete rows some days after `expires_at` with a daily job. Adera keeps none of this, so how long you keep answers is up to you and your privacy policy.
+
+### Add cards
+
+```sql title="Examples"
+-- For all users, 20 hours:
+INSERT INTO activity (id, card, audience, expires_at) VALUES
+  ('timket-2027',
+   '{"type":"yes_no","title":{"en":"Coming to Timket?"},"options":[{"value":"yes","label":"Yes"},{"value":"no","label":"No"}]}',
+   'ALL', now() + interval '20 hours');
+
+-- For a list of users:
+INSERT INTO activity (id, card, audience, expires_at) VALUES
+  ('rate-ride-1218', '{"type":"rating","title":"How was your ride?","stars":5}', 'LIST', now() + interval '20 hours');
+INSERT INTO activity_target (activity_id, alias) VALUES
+  ('rate-ride-1218', 'u_p_a77cb65c9b1b3057f9b66260f9142a30'),
+  ('rate-ride-1218', 'u_p_0b6c3a7e9f12c1d0f5e2b7a4f0e9c1d0');
+
+-- Stop showing a card early:
+UPDATE activity SET closed_at = now() WHERE id = 'timket-2027';
+```
+
+## The feed query for one user
+
+```sql title="FEED_SQL"
+SELECT a.id, a.card, a.version, a.expires_at, a.audience, t.variant, ans.answer, ans.answered_text
+FROM activity a
+LEFT JOIN activity_target t   ON t.activity_id = a.id AND t.alias = $1
+LEFT JOIN activity_answer ans ON ans.activity_id = a.id AND ans.alias = $1
+WHERE a.closed_at IS NULL
+  AND now() >= a.starts_at AND now() < a.expires_at
+  AND (a.audience IN ('ALL', 'BUILT') OR t.alias IS NOT NULL)
+ORDER BY a.starts_at DESC
+LIMIT 20;
+```
+
+With the primary keys as indexes, this is one fast read per feed call.
+
+## Reference implementation
+
+A complete feed and answer endpoint on PostgreSQL. Both read the database with the query above. The Node.js version also shows a card **built from the user's data** (a pickup-time dropdown filled with that user's free slots); replace the three marked functions with your own data access. The Python version covers cards for all users and for lists.
+
+Both use the ticket check from [Check the ticket](/activities/tickets). Database settings come from the usual `PG*` environment variables (Node.js) or `DATABASE_URL` (Python).
+
+<CodeTabs>
+
+```js title="Node.js"
+// activities.mjs    npm install express pg jose
+import express from "express";
+import crypto from "node:crypto";
+import pg from "pg";
+import { checkTicket, TicketError } from "./ticket.mjs";
+
+const db = new pg.Pool();                       // PGHOST, PGUSER, PGPASSWORD, PGDATABASE
+const app = express();
+app.use(express.json({ limit: "16kb" }));
+
+const MAX_AGE = 300;                            // seconds the phone may keep our answer
+const ID_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+const FEED_BASE = `
+  SELECT a.id, a.card, a.version, a.expires_at, a.audience, t.variant, ans.answer, ans.answered_text
+  FROM activity a
+  LEFT JOIN activity_target t   ON t.activity_id = a.id AND t.alias = $1
+  LEFT JOIN activity_answer ans ON ans.activity_id = a.id AND ans.alias = $1
+  WHERE a.closed_at IS NULL
+    AND now() >= a.starts_at AND now() < a.expires_at
+    AND (a.audience IN ('ALL', 'BUILT') OR t.alias IS NOT NULL)`;
+const FEED_SQL = FEED_BASE + " ORDER BY a.starts_at DESC LIMIT 20";
+const FEED_SQL_ONE = FEED_BASE + " AND a.id = $2";
+
+// --- your own data (examples: replace with yours) ----------------------------------------
+async function openBookingFor(alias) {          // the user's next booking, or null
+  const r = await db.query("SELECT id, day, area, slot, version FROM booking WHERE alias = $1 AND status = 'OPEN' LIMIT 1", [alias]);
+  return r.rows[0] || null;
+}
+async function freeSlots(day, area) {           // [{code: "09", label: "9:00"}, ...]
+  const r = await db.query("SELECT code, label FROM slot WHERE day = $1 AND area = $2 AND free ORDER BY code", [day, area]);
+  return r.rows;
+}
+async function bookSlot(bookingId, code) {      // true if booked, false if taken meanwhile
+  const r = await db.query("UPDATE slot SET free = false, booking_id = $1 WHERE code = $2 AND free RETURNING code", [bookingId, code]);
+  if (r.rowCount !== 1) return false;
+  await db.query("UPDATE booking SET slot = $2, version = version + 1 WHERE id = $1", [bookingId, code]);
+  return true;
+}
+
+// --- helpers -----------------------------------------------------------------------------
+const hoursFromNow = (h) => new Date(Date.now() + h * 3600_000);
+const earliest = (...dates) => new Date(Math.min(...dates.map((d) => +d))).toISOString().replace(/\.\d{3}Z$/, "Z");
+const etagOf = (body) => '"' + crypto.createHash("sha256").update(JSON.stringify(body)).digest("base64url").slice(0, 22) + '"';
+
+async function user(req, res) {
+  try {
+    return await checkTicket(req.headers.authorization);
+  } catch (e) {
+    if (e instanceof TicketError) { res.status(401).json({ error: "invalid_ticket" }); return null; }
+    throw e;
+  }
+}
+
+// One card per activity row, for this user. Returns null when the user gets nothing from it.
+async function buildCard(row, alias, lim) {
+  // never longer than this app may: min(our own end, now + maxHours) minus a minute of margin
+  const expiresAt = earliest(row.expires_at, hoursFromNow(lim.maxHours - 1 / 60));
+  let card = { ...row.card, ...(row.variant || {}), id: row.id, version: row.version, expiresAt };
+
+  if (row.audience === "BUILT" && row.id === "pickup") {
+    // Built from the user's own data: no booking, no card. 3 free slots for one user, 2 for another.
+    const booking = await openBookingFor(alias);
+    if (!booking) return null;
+    const slots = await freeSlots(booking.day, booking.area);
+    if (!booking.slot && slots.length < 2) return null;            // a dropdown needs 2 options
+    card = {
+      ...card,
+      id: "pickup-" + booking.id,
+      version: booking.version,
+      type: "dropdown",
+      title: { en: "Pick your pickup time", am: "የመውሰጃ ሰዓት ይምረጡ" },
+      options: slots.slice(0, 20).map((s) => ({ value: s.code, label: s.label })),
+      submitLabel: { en: "Book" },
+      answer: booking.slot ? { value: booking.slot } : null,
+    };
+    if (booking.slot) card.answeredText = { en: "Booked for " + booking.slot + ":00 ✓" };
+    return card;
+  }
+  card.answer = row.answer || null;
+  if (row.answered_text) card.answeredText = row.answered_text;
+  return card;
+}
+
+// --- GET feed ----------------------------------------------------------------------------
+app.get("/adera/activities", async (req, res) => {
+  const u = await user(req, res);
+  if (!u) return;
+  const rows = (await db.query(FEED_SQL, [u.alias])).rows;
+  const cards = [];
+  for (const row of rows) {
+    const card = await buildCard(row, u.alias, u.lim);
+    if (!card) continue;
+    if (!u.lim.types.includes(card.type)) continue;                                  // not approved: do not send
+    if (Buffer.byteLength(JSON.stringify(card)) > u.lim.maxCardBytes) continue;     // too big: do not send
+    cards.push(card);
+    if (cards.length === u.lim.maxCards) break;
+  }
+  const body = { cards };
+  const etag = etagOf(body);
+  res.set("ETag", etag).set("Cache-Control", "private, max-age=" + MAX_AGE);
+  if (req.headers["if-none-match"] === etag) return res.status(304).end();
+  res.json(body);
+});
+
+// --- POST answer -------------------------------------------------------------------------
+app.post("/adera/answers", async (req, res) => {
+  const u = await user(req, res);
+  if (!u) return;
+  const b = req.body;
+  if (!b || typeof b !== "object" || Array.isArray(b)) return res.status(400).json({ error: "bad_request" });
+  const { cardId, answer, answerId, answeredAt } = b;
+  if (typeof cardId !== "string" || !ID_RE.test(cardId) || typeof answerId !== "string" || !answer || typeof answer !== "object") {
+    return res.status(422).json({ error: "invalid_answer" });
+  }
+
+  // 1. A retry? Same answerId: answer exactly as the first time.
+  const prior = (await db.query("SELECT activity_id, alias FROM activity_answer WHERE answer_id = $1", [answerId])).rows[0];
+  if (prior) {
+    if (prior.alias !== u.alias) return res.status(409).json({ error: "already_answered" });
+    const card = await currentCard(prior.activity_id, u);
+    return card ? res.json({ card }) : res.status(410).json({ error: "expired" });
+  }
+
+  // 2. Which card did this user get?
+  if (cardId.startsWith("pickup-")) return answerPickup(res, u, cardId.slice(7), answer, answerId);
+  const card = await currentCard(cardId, u);
+  if (!card) return res.status(410).json({ error: "expired" });
+  if (card.answer) return res.status(409).json({ error: "already_answered", card });
+
+  // 3. Is the answer one of the things THIS card offered?
+  if (!fits(card, answer)) return res.status(422).json({ error: "invalid_answer" });
+
+  // 4. Save. The unique answer_id and the primary key make a race harmless.
+  const answeredText = { en: "Thanks, we got your answer ✓" };
+  try {
+    await db.query(
+      "INSERT INTO activity_answer (activity_id, alias, answer, answered_text, answer_id, answered_at) VALUES ($1, $2, $3, $4, $5, $6)",
+      [cardId, u.alias, answer, answeredText, answerId, typeof answeredAt === "string" ? answeredAt : null]);
+  } catch (e) {
+    if (e.code !== "23505") throw e;                                  // unique violation: a parallel retry won
+  }
+  res.json({ card: await currentCard(cardId, u) });
+});
+
+async function currentCard(id, u) {
+  const row = (await db.query(FEED_SQL_ONE, [u.alias, id])).rows[0];
+  return row ? buildCard(row, u.alias, u.lim) : null;
+}
+
+async function answerPickup(res, u, bookingId, answer, answerId) {
+  const booking = await openBookingFor(u.alias);
+  if (!booking || String(booking.id) !== bookingId) return res.status(410).json({ error: "expired" });
+  if (booking.slot) return res.status(409).json({ error: "already_answered" });
+  const offered = (await freeSlots(booking.day, booking.area)).map((s) => s.code);
+  if (typeof answer.value !== "string" || !offered.includes(answer.value)) return res.status(422).json({ error: "invalid_answer" });
+  await bookSlot(booking.id, answer.value);       // false if someone else took it a moment ago
+  // record the answerId either way, so a retry gets the same result
+  await db.query("INSERT INTO activity_answer (activity_id, alias, answer, answer_id) VALUES ('pickup', $1, $2, $3) ON CONFLICT DO NOTHING",
+    [u.alias, answer, answerId]);
+  // booked: the card comes back answered ("Booked for 11:00"); taken meanwhile: fresh options, no answer (pick again)
+  const row = (await db.query(FEED_SQL_ONE, [u.alias, "pickup"])).rows[0];
+  const card = row && await buildCard(row, u.alias, u.lim);
+  return card ? res.json({ card }) : res.status(410).json({ error: "expired" });
+}
+
+function fits(card, a) {
+  const values = (card.options || []).map((o) => o.value);
+  switch (card.type) {
+    case "yes_no": case "choice": case "dropdown":
+      return typeof a.value === "string" && values.includes(a.value);
+    case "multi_choice": {
+      const v = a.values, min = card.min ?? 1, max = card.max ?? values.length;
+      return Array.isArray(v) && new Set(v).size === v.length && v.every((x) => values.includes(x)) && v.length >= min && v.length <= max;
+    }
+    case "rating":
+      return Number.isInteger(a.stars) && a.stars >= 1 && a.stars <= (card.stars ?? 5)
+        && (a.comment == null || a.comment === "" || (card.comment?.enabled && typeof a.comment === "string"
+          && [...a.comment].length <= (card.comment.maxLength ?? 500)));
+    case "text":
+      return typeof a.text === "string" && a.text.trim() !== "" && [...a.text].length <= card.maxLength;
+    default:
+      return false;                                                     // info, status: no answers
+  }
+}
+
+app.listen(process.env.PORT || 8080);
+```
+
+```python title="Python"
+# activities.py    pip install flask "psycopg[binary]" "pyjwt[crypto]"
+import base64, hashlib, json, os, re
+from datetime import datetime, timedelta, timezone
+import psycopg
+from psycopg.types.json import Jsonb
+from flask import Flask, Response, request
+from ticket import check_ticket, TicketError
+
+app = Flask(__name__)
+DB = os.environ["DATABASE_URL"]               # postgresql://user:password@host/db
+MAX_AGE = 300
+ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+FEED_BASE = """
+  SELECT a.id, a.card, a.version, a.expires_at, t.variant, ans.answer, ans.answered_text
+  FROM activity a
+  LEFT JOIN activity_target t   ON t.activity_id = a.id AND t.alias = %(alias)s
+  LEFT JOIN activity_answer ans ON ans.activity_id = a.id AND ans.alias = %(alias)s
+  WHERE a.closed_at IS NULL
+    AND now() >= a.starts_at AND now() < a.expires_at
+    AND (a.audience = 'ALL' OR t.alias IS NOT NULL)"""
+
+def iso(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+def build_card(row, lim) -> dict:
+    card_id, card, version, expires_at, variant, answer, answered_text = row
+    # never longer than this app may: min(our own end, now + maxHours) minus a minute of margin
+    limit = datetime.now(timezone.utc) + timedelta(hours=lim["maxHours"], minutes=-1)
+    out = {**card, **(variant or {}), "id": card_id, "version": version,
+           "expiresAt": iso(min(expires_at, limit)), "answer": answer}
+    if answered_text:
+        out["answeredText"] = answered_text
+    return out
+
+def rows_for(alias, card_id=None):
+    sql = FEED_BASE + (" AND a.id = %(id)s" if card_id else " ORDER BY a.starts_at DESC LIMIT 20")
+    with psycopg.connect(DB) as conn:
+        return conn.execute(sql, {"alias": alias, "id": card_id}).fetchall()
+
+def current_card(alias, card_id, lim):
+    rows = rows_for(alias, card_id)
+    return build_card(rows[0], lim) if rows else None
+
+def fits(card, a):
+    values = [o["value"] for o in card.get("options", [])]
+    t = card["type"]
+    if t in ("yes_no", "choice", "dropdown"):
+        return isinstance(a.get("value"), str) and a["value"] in values
+    if t == "multi_choice":
+        v = a.get("values")
+        lo, hi = card.get("min", 1), card.get("max", len(values))
+        return isinstance(v, list) and len(set(v)) == len(v) and all(x in values for x in v) and lo <= len(v) <= hi
+    if t == "rating":
+        stars, comment = a.get("stars"), a.get("comment")
+        ok = isinstance(stars, int) and not isinstance(stars, bool) and 1 <= stars <= card.get("stars", 5)
+        c = card.get("comment") or {}
+        return ok and (comment in (None, "") or (c.get("enabled") and isinstance(comment, str)
+                                                  and len(comment) <= c.get("maxLength", 500)))
+    if t == "text":
+        return isinstance(a.get("text"), str) and a["text"].strip() != "" and len(a["text"]) <= card["maxLength"]
+    return False  # info, status: no answers
+
+@app.get("/adera/activities")
+def feed():
+    try:
+        u = check_ticket(request.headers.get("Authorization"))
+    except TicketError:
+        return {"error": "invalid_ticket"}, 401
+    lim, cards = u["lim"], []
+    for row in rows_for(u["alias"]):
+        card = build_card(row, lim)
+        if card["type"] not in lim["types"]:
+            continue                                            # not approved: do not send
+        if len(json.dumps(card, ensure_ascii=False, separators=(",", ":")).encode()) > lim["maxCardBytes"]:
+            continue                                            # too big: do not send
+        cards.append(card)
+        if len(cards) == lim["maxCards"]:
+            break
+    body = json.dumps({"cards": cards}, ensure_ascii=False, separators=(",", ":"))
+    etag = '"' + base64.urlsafe_b64encode(hashlib.sha256(body.encode()).digest()).decode()[:22] + '"'
+    headers = {"ETag": etag, "Cache-Control": f"private, max-age={MAX_AGE}"}
+    if request.headers.get("If-None-Match") == etag:
+        return Response(status=304, headers=headers)
+    return Response(body, headers=headers, content_type="application/json")
+
+@app.post("/adera/answers")
+def answer():
+    try:
+        u = check_ticket(request.headers.get("Authorization"))
+    except TicketError:
+        return {"error": "invalid_ticket"}, 401
+    b = request.get_json(silent=True)
+    if not isinstance(b, dict):
+        return {"error": "bad_request"}, 400
+    card_id, ans, answer_id = b.get("cardId"), b.get("answer"), b.get("answerId")
+    if not isinstance(card_id, str) or not ID_RE.match(card_id) or not isinstance(answer_id, str) or not isinstance(ans, dict):
+        return {"error": "invalid_answer"}, 422
+    alias, lim = u["alias"], u["lim"]
+
+    with psycopg.connect(DB) as conn:                           # 1. a retry?
+        prior = conn.execute("SELECT activity_id, alias FROM activity_answer WHERE answer_id = %s", (answer_id,)).fetchone()
+    if prior:
+        if prior[1] != alias:
+            return {"error": "already_answered"}, 409
+        card = current_card(alias, prior[0], lim)
+        return ({"card": card}, 200) if card else ({"error": "expired"}, 410)
+
+    card = current_card(alias, card_id, lim)                    # 2. the card this user got
+    if not card:
+        return {"error": "expired"}, 410
+    if card.get("answer"):
+        return {"error": "already_answered", "card": card}, 409
+    if not fits(card, ans):                                     # 3. does it fit?
+        return {"error": "invalid_answer"}, 422
+
+    try:                                                        # 4. save once
+        with psycopg.connect(DB) as conn:
+            conn.execute(
+                "INSERT INTO activity_answer (activity_id, alias, answer, answered_text, answer_id, answered_at) "
+                "VALUES (%s, %s, %s, %s, %s, %s)",
+                (card_id, alias, Jsonb(ans), Jsonb({"en": "Thanks, we got your answer ✓"}), answer_id,
+                 b.get("answeredAt") if isinstance(b.get("answeredAt"), str) else None))
+    except psycopg.errors.UniqueViolation:
+        pass                                                    # a parallel retry won
+    return {"card": current_card(alias, card_id, lim)}, 200
+```
+
+</CodeTabs>
+
+In the Node.js version, the pickup booking is one activity row with `id = 'pickup'`, `audience = 'BUILT'` and `card = {"type": "dropdown"}`. The row only switches the feature on; the content comes from the booking.
+
+## Tips
+
+- **Check against what this user was offered** (their free slots, their booking), not against a global list.
+- **Clip `expiresAt`** to now plus `lim.maxHours`, minus a minute for clock differences, as the code above does. A card that asks for longer is not shown.
+- **Do not send what will be refused.** Skip types not in `lim.types` and cards over `lim.maxCardBytes`, and stop at `lim.maxCards`.
+- **Keep it fast.** Precompute heavy parts when your data changes; read one user's rows by index; answer `304`.
+- **Same id, new content:** raise `version` when you change a card the user may have on screen.
+- **Follow-up questions get a new id** (for example `"pickup-881-2"`). One card id gets one answer per user.
+
+## Related
+
+- [The feed endpoint](/activities/feed)
+- [The answer endpoint](/activities/answers)
+- [Card types](/activities/card-types)

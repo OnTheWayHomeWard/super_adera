@@ -1,0 +1,331 @@
+---
+title: The feed endpoint
+description: Your feed URL returns one user's cards, right now. Headers, ETag and 304, Cache-Control, time limits and real exchanges.
+order: 40
+group: Your endpoints
+---
+
+Your **feed** is a plain `GET` endpoint. It returns every card one user should see right now. The user is the ticket's `sub`. The phone keeps a copy of your last answer, so the Activity tab opens at once and works offline; your feed only refreshes that copy.
+
+<Endpoint method="GET" path="{your feed URL}" auth="Activity ticket (Bearer)" />
+
+| | |
+| --- | --- |
+| Who calls | The user's phone, directly, from the user's network. |
+| Auth | `Authorization: Bearer` followed by the ticket. See [Check the ticket](/activities/tickets). |
+| Time limit | The phone waits **at most 1.5 seconds** for your answer. |
+| How often | At most once per **min refresh seconds** (default 120) per user. Not within your `Cache-Control: max-age`, unless the user pulls to refresh. |
+
+## The request
+
+| Header | Always sent? | Meaning |
+| --- | --- | --- |
+| `Authorization` | yes | `Bearer` and the ticket. Check it first. |
+| `Accept-Language` | yes | The user's language: `en`, `am` or `om`. The same as the ticket's `lang`. |
+| `If-None-Match` | when the phone has a copy | The `ETag` of your last `200` answer for this user. If your answer would be the same, return `304`. |
+| `Accept` | yes | `application/json` |
+| `User-Agent` | yes | The Adera app and its version, for your logs. |
+
+There is no query string and no body.
+
+## Your answer, step by step
+
+<Steps>
+<Step title="Check the ticket">
+If it fails, answer `401` with `{"error": "invalid_ticket"}`.
+</Step>
+<Step title="Build the user's card list">
+Read the user's cards from your database. Put the most important first. Send at most `lim.maxCards` cards, only types in `lim.types`.
+</Step>
+<Step title="Compute the ETag">
+For example the first 22 characters of a SHA-256 hash of the JSON body, in double quotes. It must change whenever the body would change for this user.
+</Step>
+<Step title="Answer 304 if nothing changed">
+If the request's `If-None-Match` equals your ETag, answer `304 Not Modified` with no body.
+</Step>
+<Step title="Otherwise answer 200">
+Send `{"cards": [...]}` with three headers: `Content-Type: application/json`, `ETag`, and `Cache-Control: private, max-age=N`.
+</Step>
+</Steps>
+
+## Real exchanges from the sandbox
+
+These calls went to Bridge Lab, Adera's test mini app, whose feed does exactly what yours must do. The real answer had 9 cards (one of each type, plus one more); here you see the first two. Tickets are shortened.
+
+### First call: 200 with the cards
+
+<Exchange title="Real request and answer from the sandbox" status="200">
+
+```http
+GET /adera/activities HTTP/1.1
+Authorization: Bearer eyJhbGciOi…
+Accept-Language: en
+```
+
+```json
+{
+  "cards": [
+    {
+      "id": "lab-dropdown-mxltwim397bb",
+      "type": "dropdown",
+      "title": {"en": "Your free slots (2)"},
+      "submitLabel": {"en": "Book"},
+      "options": [{"value": "s08", "label": {"en": "08:00"}}, {"value": "s09", "label": {"en": "09:00"}}],
+      "expiresAt": "2026-12-13T18:37:22.875Z",
+      "version": 1,
+      "answer": null
+    },
+    {
+      "id": "lab-status-mxltwilj9165",
+      "type": "status",
+      "title": {"en": "Your test order", "am": "የሙከራ ትዕዛዝዎ"},
+      "steps": [
+        {"label": {"en": "Received", "am": "ደርሷል"}},
+        {"label": {"en": "Packed", "am": "ታሽጓል"}},
+        {"label": {"en": "On the way", "am": "በመንገድ ላይ"}},
+        {"label": {"en": "Delivered", "am": "ደርሷል"}}
+      ],
+      "current": 0,
+      "button": {"label": {"en": "Track"}, "path": "/deeplink/activity?order=1"},
+      "expiresAt": "2026-12-14T00:37:22.855Z",
+      "version": 1,
+      "answer": null
+    }
+  ]
+}
+```
+
+</Exchange>
+
+The answer carried these headers:
+
+```http title="Response headers (real)"
+HTTP/1.1 200 OK
+Content-Type: application/json
+ETag: "4KnDU_3ArnGv2HZyeen5rN"
+Cache-Control: private, max-age=60
+```
+
+### The phone sends the ETag back: 304
+
+Real request and answer from the sandbox, a moment later:
+
+```http title="Request"
+GET /adera/activities HTTP/1.1
+Authorization: Bearer eyJhbGciOi…
+Accept-Language: en
+If-None-Match: "4KnDU_3ArnGv2HZyeen5rN"
+```
+
+```http title="Answer"
+HTTP/1.1 304 Not Modified
+ETag: "4KnDU_3ArnGv2HZyeen5rN"
+Cache-Control: private, max-age=60
+```
+
+### After the user answered: the cards carry the answers
+
+Once the user answered, the same feed returns the answered cards with `answer` filled and a short `answeredText`. Two of the real cards:
+
+<Exchange title="Real request and answer from the sandbox" status="200">
+
+```http
+GET /adera/activities HTTP/1.1
+Authorization: Bearer eyJhbGciOi…
+Accept-Language: en
+```
+
+```json
+{
+  "cards": [
+    {
+      "id": "lab-text-mxltwikx5c41",
+      "type": "text",
+      "title": {"en": "Any wish for Bridge Lab?", "am": "ለብሪጅ ላብ ምኞት አለዎት?"},
+      "placeholder": {"en": "Type here"},
+      "maxLength": 140,
+      "expiresAt": "2026-12-13T18:37:22.832Z",
+      "version": 1,
+      "answer": {"text": "Please call me before you come"},
+      "answeredText": {"en": "Thanks, we got your answer ✓", "am": "መልስዎ ደርሷል ✓"}
+    },
+    {
+      "id": "lab-rating-mxltwik87511",
+      "type": "rating",
+      "title": {"en": "How was your last test run?", "am": "የመጨረሻው ሙከራ እንዴት ነበር?"},
+      "stars": 5,
+      "comment": {"enabled": true, "placeholder": {"en": "Tell us more (optional)"}, "maxLength": 200},
+      "expiresAt": "2026-12-13T18:37:22.807Z",
+      "version": 1,
+      "answer": {"stars": 4, "comment": "Quick and friendly"},
+      "answeredText": {"en": "You rated: ★★★★☆", "am": "ደረጃዎ፦ ★★★★☆"}
+    }
+  ]
+}
+```
+
+</Exchange>
+
+The new body has a new ETag (`"aiYacUAvAHmUpRmlvOcg6W"`), so the phone replaced its copy.
+
+<Callout type="info" title="Bridge Lab sends more than it should, on purpose">
+Bridge Lab is a test tool: it serves 9 cards although its limit is 5, so that phones can be tested. The phone showed the first 5 and counted 4 as `over_max_cards`. Your feed should send at most `lim.maxCards`.
+</Callout>
+
+## Other answers
+
+```http title="No cards for this user (example)"
+HTTP/1.1 200 OK
+Content-Type: application/json
+ETag: "u_p_a77c-empty"
+Cache-Control: private, max-age=600
+
+{ "cards": [] }
+```
+
+```http title="Bad ticket (example)"
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+
+{ "error": "invalid_ticket" }
+```
+
+## Rules for your answer
+
+| Part | Rule | Why |
+| --- | --- | --- |
+| Body | A JSON object with one field, `cards`, an array. Empty array when there is nothing. At most 256 KB. | The phone replaces its whole copy with this array. A missing card means "gone". |
+| Order | Most important first. The phone shows the first `maxCards` valid cards and ignores the rest. | You decide which cards win. |
+| Each card | Follows [Card types](/activities/card-types). A card that breaks a rule is dropped alone; the others still show. | One bad card must not hide good ones. |
+| Answered cards | Leave them out, or include them with `answer` filled. With `answer` filled, the phone shows them under **Done** until they expire. | The user sees what they answered, and is never asked twice. |
+| `ETag` | Send one on every `200`. | Lets you answer `304`, which costs almost nothing and saves the user's data. |
+| `Cache-Control` | `private, max-age=N`: how many seconds the phone may wait before asking again. | The phone uses the larger of `N` and your min refresh seconds. `private` stops shared caches from keeping one user's cards. |
+| Status codes | Only `200`, `304` or `401`. | Anything else counts as an error. |
+
+<Callout type="tip" title="Cheaper still">
+Keep a version number per user, raise it when anything about their cards changes, and compare it before you build the list at all. See [One card for all, or one per user](/activities/all-users-and-per-user).
+</Callout>
+
+## Code
+
+A minimal feed in Node.js (Express) and Python (Flask). It uses `checkTicket` from [Check the ticket](/activities/tickets). Replace `cardsFor` with a read from your database.
+
+<CodeTabs>
+
+```js title="Node.js"
+// feed.mjs    npm install express jose
+import express from "express";
+import crypto from "node:crypto";
+import { checkTicket, TicketError } from "./ticket.mjs";
+
+const app = express();
+const MAX_AGE = 300; // seconds
+
+// Your data: the cards this user should see now, most important first.
+async function cardsFor(alias, lang) {
+  return [{
+    id: "timket-2027",
+    type: "yes_no",
+    title: { en: "Coming to Timket?", am: "ለጥምቀት ይመጣሉ?" },
+    options: [
+      { value: "yes", label: { en: "Yes", am: "አዎ" } },
+      { value: "no", label: { en: "No", am: "አይ" } },
+    ],
+    expiresAt: new Date(Date.now() + 12 * 3600_000).toISOString(),
+    answer: null,
+  }];
+}
+
+app.get("/adera/activities", async (req, res) => {
+  let user;
+  try {
+    user = await checkTicket(req.headers.authorization);
+  } catch (e) {
+    if (e instanceof TicketError) return res.status(401).json({ error: "invalid_ticket" });
+    throw e;
+  }
+  const cards = (await cardsFor(user.alias, user.lang))
+    .filter((c) => user.lim.types.includes(c.type))
+    .filter((c) => Buffer.byteLength(JSON.stringify(c)) <= user.lim.maxCardBytes)
+    .slice(0, user.lim.maxCards);
+  const body = { cards };
+  const etag = '"' + crypto.createHash("sha256").update(JSON.stringify(body)).digest("base64url").slice(0, 22) + '"';
+  res.set("ETag", etag).set("Cache-Control", "private, max-age=" + MAX_AGE);
+  if (req.headers["if-none-match"] === etag) return res.status(304).end();
+  res.json(body);
+});
+
+app.listen(process.env.PORT || 8080);
+```
+
+```python title="Python"
+# feed.py    pip install flask "pyjwt[crypto]"
+import base64, hashlib, json, os
+from datetime import datetime, timedelta, timezone
+from flask import Flask, Response, request
+from ticket import check_ticket, TicketError
+
+app = Flask(__name__)
+MAX_AGE = 300  # seconds
+
+def cards_for(alias: str, lang: str) -> list[dict]:
+    """Your data: the cards this user should see now, most important first."""
+    expires = (datetime.now(timezone.utc) + timedelta(hours=12)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return [{
+        "id": "timket-2027",
+        "type": "yes_no",
+        "title": {"en": "Coming to Timket?", "am": "ለጥምቀት ይመጣሉ?"},
+        "options": [{"value": "yes", "label": {"en": "Yes", "am": "አዎ"}},
+                    {"value": "no", "label": {"en": "No", "am": "አይ"}}],
+        "expiresAt": expires,
+        "answer": None,
+    }]
+
+@app.get("/adera/activities")
+def feed():
+    try:
+        user = check_ticket(request.headers.get("Authorization"))
+    except TicketError:
+        return {"error": "invalid_ticket"}, 401
+    lim = user["lim"]
+    cards = [c for c in cards_for(user["alias"], user["lang"])
+             if c["type"] in lim["types"]
+             and len(json.dumps(c, ensure_ascii=False, separators=(",", ":")).encode()) <= lim["maxCardBytes"]]
+    body = json.dumps({"cards": cards[: lim["maxCards"]]}, ensure_ascii=False, separators=(",", ":"))
+    etag = '"' + base64.urlsafe_b64encode(hashlib.sha256(body.encode()).digest()).decode()[:22] + '"'
+    headers = {"ETag": etag, "Cache-Control": f"private, max-age={MAX_AGE}"}
+    if request.headers.get("If-None-Match") == etag:
+        return Response(status=304, headers=headers)
+    return Response(body, status=200, headers=headers, content_type="application/json")
+```
+
+</CodeTabs>
+
+## Time limits and failures
+
+| What happens | What the phone does | Counted as |
+| --- | --- | --- |
+| No answer within 1.5 seconds | Gives up for this refresh. Keeps showing your last cards (until each one's `expiresAt`). Tries again at the next refresh. | `feed_timeout` |
+| `401` | Keeps your last cards. Gets a fresh ticket before trying again. | not counted |
+| Any other status (`404`, `500`, `503`...), a network error, or a body that is not `{"cards": [...]}` | Keeps your last cards, tries again at the next refresh. | `feed_error` |
+
+<Callout type="warning" title="Keep it fast">
+1.5 seconds includes the user's mobile network. Aim for under 300 ms on your side: check the ticket offline (cached keys), read one or two indexed rows, answer `304` when you can. Do heavy work when your data changes, not when the phone asks.
+</Callout>
+
+## How much traffic to expect
+
+- Only users who used your mini app in the last 90 days, have it among their 20 most recent apps, and allowed `activity.post` ever call you.
+- Each of them calls at most once per min refresh seconds (default 2 minutes) and, except on pull to refresh, not within your `max-age`. Right after you refuse an answer, the phone fetches once more.
+- Example: 50,000 such users opening Adera 5 times a day with `max-age=300` is at most 250,000 calls a day, most of them `304`.
+- Calls come from the users' phones, spread over the day, not in bursts.
+
+## What you learn from a feed call
+
+The alias and language of a user who opened Adera, and roughly when. Nothing else. Treat it like any other personal data.
+
+## Related
+
+- [The answer endpoint](/activities/answers)
+- [Card types](/activities/card-types)
+- [Rules and limits](/activities/rules-and-limits)

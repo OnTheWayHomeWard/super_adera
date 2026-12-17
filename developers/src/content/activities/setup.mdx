@@ -1,0 +1,105 @@
+---
+title: Set up activities
+description: Ask Adera to switch activities on, register your feed and answer addresses in the partner portal, and ask each user for consent.
+order: 20
+group: Start here
+---
+
+Four things must be true before your first card appears: Adera switched activities on for your app, Adera knows your two addresses, your two endpoints work, and the user said yes once.
+
+## What you need
+
+- A mini app in the [partner portal](/portal/change-requests), and a role that may send change requests (Owner, Manager or Developer).
+- A server that the users' phones can reach over the internet with `https://`.
+
+## Step by step
+
+<Steps>
+<Step title="Ask for the capability activity.post">
+In the partner portal, open **Requests › New request**, choose your mini app, and choose **Grant a capability**. Pick `activity.post` and explain in plain words why you need it (5 to 200 characters, English required). Users may read this text.
+
+Without this capability your page can not even ask users for consent: the bridge answers `"not_available"`.
+</Step>
+<Step title="Ask for the activity settings">
+Send a second request of type **Activity settings**. Fill in:
+
+| Field | What to enter |
+| --- | --- |
+| Activities on | Ticked. |
+| Allowed card types | Only the types you need. In the message, say in one sentence what each is for, for example "`dropdown`: pick a pickup time after a booking". |
+| Max cards | How many of your cards show at once (1 to 10, default 3). |
+| Max hours a card stays | The longest life of a card (1 to 720, default 24). |
+| Min refresh (seconds) | The phone never fetches your feed more often than this for one user (30 to 3600, default 120). |
+| Max card size (bytes) | The largest size of one card's JSON (512 to 8192, default 4096). |
+| Feed URL | Your `GET` endpoint, for example `https://rides.example.et/adera/activities`. |
+| Answer URL | Your `POST` endpoint, for example `https://rides.example.et/adera/answers`. |
+
+Leave a number empty to keep the default. Adera reviews the request and may answer in the request's message thread. You see the result in your app's **Limits & settings** tab.
+</Step>
+<Step title="Build your two endpoints">
+Follow [Check the ticket](/activities/tickets), [The feed endpoint](/activities/feed) and [The answer endpoint](/activities/answers). A complete working example is on [One card for all, or one per user](/activities/all-users-and-per-user).
+</Step>
+<Step title="Ask each user for consent">
+From your mini app's page, ask for `activity.post` with the bridge (code below). Without a yes, the user's phone never calls your feed.
+</Step>
+</Steps>
+
+<Callout type="info" title="Why Adera decides the limits">
+The Activity tab is shared by every mini app the user uses. Limits keep one app from filling it. Approved types keep each app to what it agreed to show. Your app must also be live: a paused or suspended app shows no activities.
+</Callout>
+
+## Rules for your two addresses
+
+- Both must start with `https://`. Plain `http://` is accepted only for `localhost` and `127.0.0.1`, while you develop.
+- At most 500 characters each.
+- The phone calls them exactly as registered. It adds no query string and no path.
+- The phone calls them **from the user's network**, not from Adera's servers. Do not limit them to Adera's IP addresses.
+- They must answer fast: the phone waits at most 1.5 seconds for the feed.
+- To change an address, send a new **Activity settings** request. Phones pick up the new address at their next refresh.
+
+## Ask the user for consent
+
+Your page asks with the bridge, the `window.adera` object the Adera app adds to your page. Ask at a moment that makes sense, for example right after a booking. See [Permissions](/mini-app/permissions) for the full rules.
+
+```js title="In your mini app's page"
+async function offerActivityUpdates() {
+  if (!window.adera) return;                       // not running inside the Adera app
+  const state = await window.adera.getPermission("activity.post");
+  if (state === "granted" || state === "not_available") return;
+
+  // Explain first, in your own page:
+  // "Get pickup times and ride status in your Activity tab?"
+  const answer = await window.adera.requestPermission("activity.post");
+  // answer is "granted", "denied", "blocked" or "not_available"
+  if (answer === "granted") showToast("You will see updates in Activity.");
+}
+```
+
+| Answer | Meaning | What to do |
+| --- | --- | --- |
+| `"granted"` | The user said yes (now or before). | Nothing more. Their phone fetches your feed at its next refresh. |
+| `"denied"` | The user said no. | Do not ask again right away. You may ask later, at another good moment. |
+| `"blocked"` | The user said no several times. Adera will not show the question again. | Only the user can change it, in your app's **⋯** menu or in **Me › App permissions**. |
+| `"not_available"` | Your app does not have the capability `activity.post`. | Send the capability request (step 1). |
+
+The Adera app shows its own consent sheet with Adera's text ("Show you questions and updates in Activity."). You can not change that text. The user can switch the permission off at any time; their phone then deletes your cards and stops calling you.
+
+<Callout type="tip" title="Do not ask when your app opens">
+Users say yes more often when they see why. Ask after an action that will produce a card (a booking, an order, an event sign-up).
+</Callout>
+
+## Go-live checklist
+
+- [ ] Adera approved `activity.post` and your activity settings; your **Limits & settings** tab shows them.
+- [ ] Your app is live.
+- [ ] Your endpoints refuse a ticket with a bad signature, a wrong `aud`, a wrong `scope` or an expired `exp`.
+- [ ] Your feed answers in well under 1.5 seconds, sends an `ETag`, and answers `304` when nothing changed.
+- [ ] Every card passes the [rules](/activities/rules-and-limits): approved types only, `expiresAt` within your max hours, size within your max card size.
+- [ ] A repeated `answerId` returns the same result and is not counted twice.
+- [ ] Your page asks for `activity.post` at a sensible moment.
+
+## Related
+
+- [Change requests in the partner portal](/portal/change-requests)
+- [Permissions and consent](/mini-app/permissions)
+- [Rules and limits](/activities/rules-and-limits)

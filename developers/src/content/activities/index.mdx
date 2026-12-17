@@ -1,0 +1,107 @@
+---
+title: Activities
+description: Show your users small interactive cards (a question, a choice, a rating, an order status) in the Activity tab of the Adera app.
+order: 10
+group: Start here
+---
+
+An **activity** is one small card in the **Activity** tab of the Adera app. It carries your app's name and logo. It can be a piece of news, a question the user answers with one tap, or a progress bar for an order.
+
+You host the cards on **your own server**. The user's phone asks your server for them. Adera stores no card and no answer.
+
+<Flow steps={["User opens the Activity tab", "Adera gives the phone a ticket", "Phone calls your feed", "Phone checks and draws your cards", "User answers: phone calls you"]} />
+
+## When to use activities
+
+Use an activity when you want something from the user, or want to tell them something, **the next time they open Adera**:
+
+- "Pick your pickup time" after a booking.
+- "How was your ride?" after a trip.
+- "Your order is on the way" while an order moves.
+- "Coming to our event on Friday?" for all your users.
+
+Activities never make the phone buzz. If you must reach the user right now, send a [notification](/notifications) instead.
+
+## What the user sees
+
+- The Activity tab lists cards from every mini app the user allowed, each with the app's logo and name.
+- It has two filters: **Needs you** (open questions, news and status cards) and **Done** (questions already answered).
+- A small number on the tab counts the open questions.
+- The user answers right on the card, without opening your mini app. The card moves to **Done** at once.
+- Every card has a **⋯** menu: **Hide activities from** your app, **Report this card**, and **Open** your app.
+- Adera draws every card with its own design. You choose the words and the options; Adera chooses the look.
+
+## How it works, step by step
+
+<Steps>
+<Step title="The user opens Adera">
+The phone asks Adera which mini apps it may fetch cards from. For your app, Adera gives the phone your two addresses (your **feed URL** and your **answer URL**), your limits, and a **ticket**.
+</Step>
+<Step title="The phone calls your feed">
+The phone sends `GET` to your feed URL with the ticket. The ticket is a short signed token that says "this request is for user `u_p_...` of your app".
+</Step>
+<Step title="You check the ticket and return the cards">
+You check the ticket with Adera's public key (no call to Adera is needed). You look up that user's cards in your own database and return them as JSON.
+</Step>
+<Step title="The phone checks every card">
+The phone drops any card that breaks a rule (a type you may not use, too big, lives too long). It draws the rest.
+</Step>
+<Step title="The user answers">
+The phone sends the answer straight to your answer URL, with the ticket. You save it and return the updated card, for example "Booked for 11:00 ✓".
+</Step>
+</Steps>
+
+<Callout type="info" title="No push, nothing to send">
+There is no Adera endpoint to create, send or delete an activity. You never push cards. You keep them in your database and return them when the phone asks.
+</Callout>
+
+## The rules in one table
+
+| Rule | What it means for you |
+| --- | --- |
+| Adera switches it on | Activities are off for every app until Adera approves them for yours. See [Set up activities](/activities/setup). |
+| Approved card types only | Adera approves a list of card types for your app. Other types are not shown. |
+| Your own users only | The phone only asks you about users who have used your mini app. You can never reach anyone else. |
+| The user says yes | The user must allow **Post to your Activity** (the permission `activity.post`) for your app. You ask from your mini app's page. |
+| Recent apps only | The phone asks only the 20 mini apps the user opened most recently, and only if they opened yours in the last 90 days. |
+| Limits | By default at most 3 cards at a time, each living at most 24 hours, each at most 4096 bytes of JSON. See [Rules and limits](/activities/rules-and-limits). |
+| Data, never code | You send JSON. No HTML, no scripts, no outside links, no payments. A button can only open your own mini app. |
+| Adera stores nothing | Cards and answers live in your database. Adera keeps only your settings, the user's consent, counts of refused cards, and the copy of a card a user reported. |
+| Adera can stop it | Adera can switch your activities off at any time. Phones then stop calling you and delete your cards. |
+
+## The three calls
+
+| Who calls | Call | What it does | Page |
+| --- | --- | --- | --- |
+| The phone calls you | `GET` your feed URL | "This user's cards, please." You return `{"cards": [...]}`. | [The feed endpoint](/activities/feed) |
+| The phone calls you | `POST` your answer URL | "This user answered this card." You return the updated card. | [The answer endpoint](/activities/answers) |
+| You call Adera | `GET /.well-known/jwks.json` | Adera's public keys, to check tickets. Cache them. | [Check the ticket](/activities/tickets) |
+
+## Words used in this section
+
+| Word | Meaning |
+| --- | --- |
+| Card | One item in the Activity tab. "Activity" is the feature; "card" is one item. |
+| Feed | Your endpoint that returns one user's cards (your **feed URL**). |
+| Answer endpoint | Your endpoint that receives one user's answer (your **answer URL**). |
+| Ticket | A JSON Web Token (JWT): signed JSON that says who the user is and what you may show. Signed by Adera, valid 10 minutes, only for your app. |
+| Alias, `u_p_...` | The id of one Adera user inside your app. Each app sees a different alias for the same person. It is the same id you get when the user opens your mini app. |
+| JWKS | JSON Web Key Set: Adera's public keys. You use them to check that a ticket comes from Adera. |
+| ETag | A short label for one version of your answer. If nothing changed, you answer `304 Not Modified` with no body. |
+
+## Conventions
+
+- Your addresses must use `https://`. Plain `http://` works only for `localhost` and `127.0.0.1` while you develop.
+- JSON in and out, UTF-8.
+- Times are ISO-8601 in UTC, for example `2027-01-18T20:00:00Z`.
+- Languages are `en` (English), `am` (Amharic) and `om` (Afaan Oromo). Any text in a card is a plain string or a map such as `{"en": "Yes", "am": "አዎ"}`.
+- Errors you return look like `{"error": "code"}`. The phone reads the status code. The `error` value helps you in your own logs.
+
+## Next steps
+
+<Cards>
+<Card title="Set up activities" href="/activities/setup" icon="key">Ask Adera to switch activities on, register your two addresses, ask users for consent.</Card>
+<Card title="Check the ticket" href="/activities/tickets" icon="shield">Verify every call with Adera's public key. Code in Node.js, Python and Java.</Card>
+<Card title="Card types" href="/activities/card-types" icon="book">All eight card types with a JSON example each.</Card>
+<Card title="Test your cards" href="/activities/testing" icon="flask">Compare with Bridge Lab, Adera's test mini app.</Card>
+</Cards>
