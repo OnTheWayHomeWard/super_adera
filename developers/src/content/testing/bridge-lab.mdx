@@ -1,0 +1,125 @@
+---
+title: Bridge Lab
+description: Adera's reference test mini app. Open it in the Adera app to see exactly what a mini app receives, from the launch token to callbacks.
+order: 10
+group: Guides
+---
+
+**Bridge Lab** is a mini app made by Adera for testing. It is registered like any partner's app, with every capability
+granted, a callback address and its own partner key. You open it inside the Adera app in the sandbox, run its tests,
+and read its logs.
+
+Use it to answer one question: **what exactly will my mini app receive?** Bridge Lab shows you the launch token, every
+bridge message in both directions, every signed call its server makes to Adera, and every callback Adera sends it.
+When your own app behaves differently, compare with Bridge Lab.
+
+## What it shows
+
+| Area | What you see |
+|---|---|
+| Launch | The URL your page is opened with, the launch token's claims, and each check its server made on the token. |
+| Bridge | Every `window.adera` call, the raw message sent and the answer received, with timings and any broken rule in red. |
+| Permissions | What `requestPermission`, `getPermission` and the settings sheet return, and the callbacks that follow. |
+| Server calls | Every signed call (profile, notifications, payments): method, path, signed headers (not the signature), status, body with personal data masked, and whether Adera's answer signature verified. |
+| Callbacks | Every callback received: headers, signature check and body (`notification.status`, `user.consent_changed`, `user.disconnected`, `payment.succeeded`, `payment.failed`). |
+| Activities | The feed and answer calls the Adera app makes to Bridge Lab, with the activity ticket's claims. |
+
+## How to use it
+
+<Steps>
+<Step title="Sign in to the sandbox Adera app">
+Use a test account from your Adera contact. A fresh account is best for permission tests.
+</Step>
+<Step title="Open Bridge Lab from the catalogue">
+It is listed like any other mini app. The header shows your user id for Bridge Lab (checked against Adera's public key),
+whether `window.adera` was found, and your progress.
+</Step>
+<Step title="Pick a test">
+Tests are grouped by area. Each test has a goal, what must be true before you start, and numbered steps.
+</Step>
+<Step title="Run the steps">
+Steps marked as automatic have a **Run step** button: Bridge Lab calls the bridge or its own server and shows
+*expected* against *actual*. Other steps tell you what to do, for example "Tap Deny".
+</Step>
+<Step title="Open the logs">
+Press **Logs** at the bottom. The **Bridge** tab shows every message. The **Backend** tab shows the launch checks,
+signed calls and callbacks. Copy or download what you need.
+</Step>
+<Step title="Compare with your app">
+Do the same in your mini app. Your page should get the same answers, and your server the same calls and callbacks.
+</Step>
+</Steps>
+
+<Callout type="info" title="Some steps need Adera">
+A few tests need a person at Adera, for example to pause the app or to put sample activity cards on your Activity tab.
+They are marked as needing staff. Ask your Adera contact if you want to run them together.
+</Callout>
+
+## Verdicts
+
+| Verdict | Meaning |
+|---|---|
+| Pass | The Adera app did what the specification says. |
+| Fail | It did something, but not what the specification says. |
+| Not developed | That part of the Adera app is not built yet (no `window.adera`, a missing method, or no answer in time). |
+| Info | A precondition is not met, or the behaviour is not specified yet. |
+| Skipped | Not run. |
+
+A "Not developed" result is about the Adera app, not about your mini app. It tells you which bridge features you can rely
+on today.
+
+## The test catalogue
+
+| Group | Id | What it checks |
+|---|---|---|
+| Launch | L01-L12 | The launch token in the URL, its claims, signature and expiry, tampered and replayed tokens, no dialog on opening. |
+| Bridge basics | B01-B11 | `window.adera` is there, the methods return Promises, the message format, parallel calls, reloads. |
+| Permissions | P01-P12 | Ask, Allow, Deny, blocked, `not_available`, and that your server sees the same consent. |
+| Settings sheet | S01-S09 | `openPermissionSettings()`, unblocking from the menu, Disconnect and reconnect. |
+| Location | LO01-LO08 | Fine and coarse location, and what happens when the user or the phone says no. |
+| Profile | PR01-PR08 | `GET /v1/users/{alias}/profile`: fields, consent, test users, bad signatures. |
+| Notifications | N01-N09 | Templates, default deny, in-app and SMS, no fallback, idempotency, quota, the status callback. |
+| Callbacks | C01-C06 | Forged callbacks refused, consent callbacks, duplicates ignored, order by `at`. |
+| Deep links | D01-D06 | Opening at a route from a banner or a notification. |
+| Session and app state | SA01-SA09 | App paused or killed while open, session expired, no network, background and back. |
+| Bridge error codes | E01-E09 | `invalid_message`, `unknown_method`, `invalid_params`, `busy`, `dialog_dismissed`, `prompt_expired`, `too_many_requests`. |
+| Origin rule | O01-O05 | The bridge only on your registered origins, never in a foreign page or frame. |
+| Banners | BN01-BN12 | Banners that link to a mini app, their images and languages. |
+| **Activities** | **AC00-AC29** | The activity ticket, each of the 8 card types, caching with ETag, cards the Adera app hides (unapproved type, too long, too big, too many), expiry, kill switches, consent, per-user cards, answer retries and refusals. |
+| **Payments** | **PY01-PY06** | Paying with a test card, a declined card, 3-D Secure, a refused currency, an amount over the maximum, and the signed `payment.succeeded` callback. |
+
+### Activities (AC)
+
+Bridge Lab is also a reference **activity feed**. Its server answers the Adera app's feed and answer calls exactly as the
+[Activities](/activities) contract says. Open the Activity tab in the Adera app, then read the Backend log to see:
+
+- the activity ticket the Adera app sent (`Authorization: Bearer …`) and each check on it,
+- the cards served, with `ETag` and `Cache-Control`,
+- each answer received, its `answerId`, and the card returned.
+
+### Payments (PY)
+
+Bridge Lab's server creates a payment with `POST /v1/payments`, like your server would. The Adera app opens it with
+`adera.requestPayment(paymentId)` and you pay with a [Stripe test card](/testing/test-data#stripe-test-cards). The Backend
+log then shows the signed `GET /v1/payments/{id}` and the `payment.succeeded` or `payment.failed` callback.
+
+| Id | Test |
+|---|---|
+| PY01 | `4242 4242 4242 4242`: the payment screen shows app, description and amount; the payment succeeds. |
+| PY02 | `4000 0000 0000 0002`: the decline is shown; the payment fails; `payment.failed` arrives. |
+| PY03 | `4000 0025 0000 3155`: the bank screen appears in the app; then the payment succeeds. |
+| PY04 | A currency the app may not take is refused: `400 currency_not_allowed`. |
+| PY05 | More than the app's maximum is refused: `400 amount_above_maximum`. |
+| PY06 | The server receives a signed `payment.succeeded` with every field and an `Idempotency-Key`. |
+
+## The report
+
+The **Report** screen counts results per status and lists every test. Download it as Markdown or JSON, or upload it to
+the Bridge Lab server. Send it to your Adera contact when you report a problem: it has everything Adera needs.
+
+## Checklist
+
+- [ ] You opened Bridge Lab in the sandbox Adera app and saw your user id in the header.
+- [ ] You compared Bridge Lab's launch token and bridge answers with what your own app receives.
+- [ ] You ran the groups your app uses: Notifications, Payments, Activities, Permissions.
+- [ ] You know which bridge features are "Not developed" yet, and your app copes without them.

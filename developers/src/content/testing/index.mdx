@@ -1,0 +1,68 @@
+---
+title: Testing
+description: The sandbox, its test users, what is safe to do there, and the tools Adera gives you to test your mini app.
+order: 0
+group: Overview
+---
+
+You build and test everything in the **sandbox**. It is a full copy of Adera for partners: the same endpoints, the same
+signing, the same checks and the same limits as production. The difference: nothing reaches a real person, and no real
+money moves.
+
+The sandbox base URL is <Placeholder name="ADERA_API" />. In code on this site it is written `$ADERA_API`.
+
+## What is safe in the sandbox
+
+| Feature | In the sandbox |
+|---|---|
+| SMS | Captured by Adera, never sent to a phone. |
+| Email | Captured by Adera, never sent to an inbox. |
+| In-app notifications | Written to the test user's inbox in the Adera app. Push goes to the test phones signed in to the sandbox. |
+| Payments | Stripe **test mode**: only test cards work, nothing is charged. See [Test data](/testing/test-data). |
+| Users | Test accounts only, plus the built-in test users `u_p_test_…` for your server. |
+| Your app's status | Your app can be **Draft** and still be called from your server. To open it in the Adera app, ask Adera to set it Live in the sandbox. |
+| Answers | Every answer says `"environment": "DEV"`. |
+
+<Callout type="warning" title="Keep sandbox and production apart">
+Use a different key pair, key id and base URL for each environment. Sandbox key ids start with `ak_dev_`. A sandbox key on
+production (or the reverse) gives `403 wrong_environment`.
+</Callout>
+
+## Three ways to test
+
+<Cards>
+<Card title="Test users for your server" href="/testing/test-data" icon="users">`u_p_test_ok`, `u_p_test_muted` and others: try every answer of the notification and profile calls without real people.</Card>
+<Card title="Bridge Lab" href="/testing/bridge-lab" icon="flask">Adera's reference test mini app. Open it in the Adera app and see exactly what a mini app receives.</Card>
+<Card title="Your own app in the Adera app" href="/mini-app/bridge" icon="code">Open your mini app in the sandbox Adera app with a test account, and walk through every flow.</Card>
+</Cards>
+
+## Before you start
+
+<Steps>
+<Step title="Get your sandbox key">
+Make a key pair and register the public key for the sandbox. See [Signing](/server-api/signing).
+</Step>
+<Step title="Register your server's address">
+Add your server's public IP address to your app's allowed list for the sandbox, with a "Server IPs" change request in
+the portal. See [Change requests](/portal/change-requests).
+</Step>
+<Step title="Ask for the capabilities you need">
+For example `notify.inapp` or `pay.request`. Use a "Grant a capability" change request.
+</Step>
+<Step title="Get a test account">
+Ask your Adera contact for the Adera app connected to the sandbox and a test account to sign in with.
+</Step>
+</Steps>
+
+## What the sandbox cannot show you
+
+- Provider failures (`RETRYING`, `FAILED` from a real SMS or email provider).
+- The exact rendered SMS or email text. Ask your Adera contact if you need to see it.
+- A list of your recent notifications. Use `GET /v1/notifications/{externalId}` and your callbacks.
+- Real money. Payments are Stripe test mode only.
+
+## In this section
+
+- [Bridge Lab](/testing/bridge-lab): the reference test mini app and its test catalogue.
+- [Test data](/testing/test-data): test user ids, what each one answers, and Stripe test cards.
+- [Going live](/testing/going-live): the tests to finish before you ask Adera to go live.

@@ -1,0 +1,88 @@
+---
+title: Going live
+description: The tests to finish in the sandbox, and what changes when your mini app moves to production.
+order: 30
+group: Guides
+---
+
+When everything works in the sandbox, Adera reviews your app and sets it up for real users. This page lists the tests to
+finish first. The full list of things to prepare is the [Go-live checklist](/get-started/checklist-go-live).
+
+<Callout type="info">
+The production environment is coming soon, at `https://api.adera.et`. Build and test everything in the sandbox now;
+the steps stay the same.
+</Callout>
+
+## Tests to finish in the sandbox
+
+### Access and signing
+
+- [ ] A signed `GET /v1/templates` returns `200`, and you verify Adera's answer signature.
+- [ ] A call from an address that is not on your list gives `403 ip_not_allowed`.
+- [ ] Your server's clock is synced (NTP). You never see `401 stale_timestamp`.
+- [ ] Your private key is only on your server: not in the repository, not in your mini app's page.
+- [ ] You can switch to a second key without downtime.
+
+### Notifications
+
+- [ ] `u_p_test_ok` with each of your templates: `202`, then `SENT` by polling and by callback.
+- [ ] Missing, unknown, too long and link-like values give `422 param_invalid`, and your code treats that as a bug.
+- [ ] The same request again gives `200 replayed`. A changed body with the same `externalId` gives `409`, and your code
+      does not loop.
+- [ ] `u_p_test_muted`: `SUPPRESSED` is final; no retry, no other channel.
+- [ ] `u_p_test_noconsent`, `u_p_test_denied`, `u_p_test_blocked`: `403 consent_required` leads to a product path, not a loop.
+- [ ] `u_p_test_unreachable`: `422 user_unreachable` stops sending, and the user sees no reason.
+- [ ] A small quota (ask for one in the portal) gives `429 quota_exceeded`, and your code delays or drops.
+- [ ] `503` and network errors are retried with the same `externalId`, with backoff.
+
+### Callbacks
+
+- [ ] Your endpoint verifies the signature on the raw body and answers `401` to a forged call.
+- [ ] It answers 2xx within a second or two.
+- [ ] A callback delivered twice changes nothing (test by answering `500` once).
+- [ ] It handles `notification.status`, `user.consent_changed`, `user.disconnected` and, if you take payments,
+      `payment.succeeded` and `payment.failed`.
+- [ ] Your callback URL is public `https` on port 443 or 8443, with no redirect and a valid certificate.
+
+### In the Adera app
+
+- [ ] Your app opens from the catalogue, and your server verifies the launch token.
+- [ ] Every permission your app asks for works with Allow, Deny and blocked.
+- [ ] If you take payments: the three [test cards](/testing/test-data#stripe-test-cards) give the expected result.
+- [ ] If you serve activities: your feed and answers pass the [Bridge Lab](/testing/bridge-lab) Activities checks.
+- [ ] A slow network, a closed app and a user who says no all leave your app in a sensible state.
+
+## What changes in production
+
+| | Sandbox | Production |
+|---|---|---|
+| Base URL | the sandbox URL | `https://api.adera.et` (coming) |
+| Key | `ak_dev_…` | A **new** key pair: `ak_prod_…` |
+| Server addresses | Your test servers | Your live servers, registered again |
+| `environment` in answers | `DEV` | `PROD` |
+| Test users `u_p_test_…` | Work | `422 synthetic_user_not_allowed` |
+| SMS, email, push | Captured / test phones only | Reach real people and cost money |
+| Payments | Stripe test cards | Real cards and real money |
+| App status | Draft works for server calls | The app must be **Live**, otherwise `403 app_draft` |
+
+<Callout type="danger" title="No tests on real users">
+In production every message reaches a real person. Your first production check should be one message to a person who
+knows it is coming, such as someone on your own team. Check that the answer says `"environment": "PROD"`.
+</Callout>
+
+## Ask Adera to go live
+
+<Steps>
+<Step title="Finish the checklists">
+This page and the [Go-live checklist](/get-started/checklist-go-live).
+</Step>
+<Step title="Send your production details">
+Your new public key, your live server addresses and your live callback URL. See [Change requests](/portal/change-requests).
+</Step>
+<Step title="Agree templates, capabilities and limits">
+Templates reviewed in every language your users read. Limits that fit your expected daily volume.
+</Step>
+<Step title="Adera sets your app Live">
+Then do your one smoke test with a known person.
+</Step>
+</Steps>

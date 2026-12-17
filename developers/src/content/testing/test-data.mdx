@@ -1,0 +1,113 @@
+---
+title: Test data
+description: Sandbox test user ids for your server, what each one answers, and the Stripe test cards for payments.
+order: 20
+group: Guides
+---
+
+The sandbox has built-in test users and test cards, so you can try every path of your integration, including the error
+paths, without real people and without real money.
+
+## Test users for your server
+
+A user id that starts with `u_p_test_` is not a person. You can use it at once with your sandbox key: nobody needs to
+open your app first. It works for `POST /v1/notifications` and `GET /v1/users/{alias}/profile`.
+
+| User id | What you get |
+|---|---|
+| `u_p_test_ok` (or any `u_p_test_` id not listed below, such as `u_p_test_driver42`) | Accepted (`202`). Behaves like a user with a phone, an email and a phone with the Adera app, who allowed every channel. Within a second or two the notification is `SENT` and your callback fires. `DIRECT` templates choose `SMS`, `IN_APP` templates choose `IN_APP`. |
+| `u_p_test_unreachable` | `422 {"error":"user_unreachable"}`, like a deleted account. |
+| `u_p_test_muted` | `200` with status `SUPPRESSED`, reason `recipient_opted_out`, and a callback: like a user who switched the channel off just after you sent. |
+| `u_p_test_noconsent` | `403 consent_required` with `state: NOT_ASKED`: a user who was never asked. |
+| `u_p_test_denied` | `403 consent_required` with `state: DENIED`: a user who said no. |
+| `u_p_test_blocked` | `403 consent_required` with `state: BLOCKED`: a user who said no twice. |
+
+Everything else applies to them exactly as to real users: signing, address checks, template and parameter checks,
+capabilities, idempotency and quotas. Test users **do count** against your sandbox quotas.
+
+Test ids are separate per app: your `u_p_test_ok` is not another partner's.
+
+The table shows the notification answers. For what the same ids return from the profile endpoint, see
+[User profile](/mini-app/profile).
+
+<Exchange title="Example request, with the real answer from the sandbox" status="403">
+
+```http
+POST /v1/notifications HTTP/1.1
+Content-Type: application/json
+X-Adera-Key-Id: ak_dev_…
+X-Adera-Timestamp: 1793827100
+X-Adera-Signature: aP0x7Q…
+
+{"externalId":"doc-nc1","userId":"u_p_test_noconsent","templateId":"ef3c8771-df6c-477c-b5a8-7ba94c2fded3","params":{"name":"Abebe"}}
+```
+
+```json
+{
+  "error": "consent_required",
+  "capability": "notify.sms",
+  "state": "NOT_ASKED"
+}
+```
+
+</Exchange>
+
+Other real answers (shortened):
+
+```text title="Real answers from the sandbox"
+u_p_test_ok           202 {"status":"QUEUED","channel":"SMS","environment":"DEV",...}
+   a second later:    GET -> {"status":"SENT","channel":"SMS","attempts":1,...}
+u_p_test_unreachable  422 {"error":"user_unreachable"}
+u_p_test_muted        200 {"status":"SUPPRESSED","channel":"IN_APP","reason":"recipient_opted_out","environment":"DEV",...}
+u_p_test_denied       403 {"error":"consent_required","capability":"notify.sms","state":"DENIED"}
+u_p_test_blocked      403 {"error":"consent_required","capability":"notify.sms","state":"BLOCKED"}
+```
+
+<Callout type="danger" title="Never in production">
+In production every `u_p_test_…` id is refused with `422 synthetic_user_not_allowed`. If you see that answer, a test id
+leaked into your production code.
+</Callout>
+
+### What test users cannot show
+
+- Other languages: they use English.
+- Real provider failures (`RETRYING`, `FAILED`).
+- A push on a real phone.
+
+For those, use a real test account in the Adera app (see below).
+
+## Test accounts in the Adera app
+
+To open your mini app, tap Allow or Deny in a permission dialog, see the inbox or pay with a test card, you need a test
+account in the Adera app connected to the sandbox. Ask your Adera contact for one. Opening your app with it gives your
+server a real user id (`u_p_…`) for your app, which you can then use with every call.
+
+<Callout type="tip">
+Use a fresh test account when you want to test a permission that was never asked. Once a user has answered, the dialog
+does not come back by itself.
+</Callout>
+
+## Stripe test cards
+
+Payments in the sandbox use Stripe **test mode**. Only test cards work and nothing is charged. Use any future expiry
+date, any 3-digit CVC and any postcode.
+
+| Card number | What happens |
+|---|---|
+| `4242 4242 4242 4242` | The payment succeeds. You get `payment.succeeded`. |
+| `4000 0000 0000 0002` | The card is declined. You get `payment.failed` with a `failureCode` such as `generic_decline`. |
+| `4000 0025 0000 3155` | The bank asks for 3-D Secure. The user confirms on the bank's screen inside the Adera app, then the payment succeeds. |
+
+A payment nobody pays within 30 minutes ends as failed with `failureCode: expired`. See [Payments](/payments).
+
+## Test template values
+
+Use the [parameter rules](/notifications/templates#the-rules-for-your-values) to build bad values on purpose:
+
+| Value | Expect |
+|---|---|
+| a required parameter left out | `422 param_invalid`, `"required"` |
+| one character over `maxLength` | `422 param_invalid`, `"longer than N characters"` |
+| `"a\nb"` | `422 param_invalid`, `"contains control characters"` |
+| `"visit www.evil.example"` | `422 param_invalid`, `"links are not allowed in this value"` |
+| an extra key | `422 param_invalid`, `"not a parameter of this template"` |
