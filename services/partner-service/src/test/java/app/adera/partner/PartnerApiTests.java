@@ -166,7 +166,8 @@ class PartnerApiTests {
 		String other = (String) partner(0).get("partnerId");
 		mvc.perform(staff(put("/admin/api/v1/partners/{id}/apps/{app}", other, app))).andExpect(status().isConflict())
 			.andExpect(jsonPath("$.error").value("app_taken"));
-		mvc.perform(get("/internal/app-partner/{app}", app).header("X-Internal-Secret", "int-secret")).andExpect(jsonPath("$.partnerId").value(id));
+		mvc.perform(get("/internal/app-partner/{app}", app).header("X-Internal-Secret", "int-secret")).andExpect(jsonPath("$.partnerId").value(id))
+			.andExpect(jsonPath("$.partnerStatus").value("ACTIVE")).andExpect(jsonPath("$.kycStatus").exists());
 		mvc.perform(staff(get("/admin/api/v1/partners?appId={app}", app))).andExpect(jsonPath("$.items.length()").value(1)).andExpect(jsonPath("$.items[0].id").value(id));
 		mvc.perform(staff(get("/admin/api/v1/partners?kycStatus=VERIFIED&appId={app}", app))).andExpect(jsonPath("$.items.length()").value(1));
 		mvc.perform(staff(get("/admin/api/v1/partners?kycStatus=REJECTED&appId={app}", app))).andExpect(jsonPath("$.items.length()").value(0));
@@ -262,7 +263,8 @@ class PartnerApiTests {
 			.andExpect(jsonPath("$.owner").value(false)).andExpect(jsonPath("$.apps[0].role").value("DEVELOPER"))
 			.andExpect(jsonPath("$.kycStatus").value("PENDING"));
 		mvc.perform(get("/internal/partner-access/{m}", owner.get("memberId")).header("X-Internal-Secret", "int-secret"))
-			.andExpect(jsonPath("$.apps.length()").value(2)).andExpect(jsonPath("$.apps[0].role").value("OWNER"));
+			.andExpect(jsonPath("$.apps.length()").value(2)).andExpect(jsonPath("$.apps[0].role").value("OWNER"))
+			.andExpect(jsonPath("$.email").isNotEmpty()).andExpect(jsonPath("$.company.legalName").isNotEmpty()).andExpect(jsonPath("$.company.country").isNotEmpty());
 		mvc.perform(get("/internal/partner-access/{m}", owner.get("memberId"))).andExpect(status().isUnauthorized());
 
 		// change requests: VIEWER no, DEVELOPER yes; someone else's app 404

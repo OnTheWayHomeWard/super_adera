@@ -33,8 +33,9 @@ public class InternalController {
 	}
 
 	/**
-	 * What one portal user may do: {memberId, partnerId, partnerStatus, kycStatus, owner, apps: [{appId, role}]}. The owner gets every
-	 * app of the partner with OWNER. 404 for an unknown or removed member. Callers may cache it for up to 30 seconds.
+	 * What one portal user may do: {memberId, partnerId, partnerStatus, kycStatus, owner, name, email, company: {legalName, tradeName,
+	 * country}, apps: [{appId, role}]}. The owner gets every app of the partner with OWNER. 404 for an unknown or removed member.
+	 * Callers may cache it for up to 30 seconds. (payment-service creates the partner's Stripe account from company and email.)
 	 */
 	@GetMapping("/internal/partner-access/{memberId}")
 	@Transactional(readOnly = true)
@@ -52,18 +53,34 @@ public class InternalController {
 		out.put("kycStatus", partner.kycStatus());
 		out.put("owner", member.owner());
 		out.put("name", member.name());
+		out.put("email", member.email());
+		out.put("company", company(partner));
 		out.put("apps", apps);
 		return out;
 	}
 
-	/** Which partner runs this app: {appId, partnerId} (partnerId null when none). */
+	/**
+	 * Which partner runs this app: {appId, partnerId, partnerStatus, kycStatus} (all but appId null when none). payment-service pays
+	 * an app's money out automatically only to an ACTIVE, KYC VERIFIED partner.
+	 */
 	@GetMapping("/internal/app-partner/{appId}")
 	@Transactional(readOnly = true)
 	public Map<String, Object> appPartner(@PathVariable UUID appId) {
+		Partner partner = partners.partnerOfApp(appId).flatMap(partners::find).orElse(null);
 		Map<String, Object> out = new LinkedHashMap<>();
 		out.put("appId", appId);
-		out.put("partnerId", partners.partnerOfApp(appId).orElse(null));
+		out.put("partnerId", partner == null ? null : partner.id());
+		out.put("partnerStatus", partner == null ? null : partner.status());
+		out.put("kycStatus", partner == null ? null : partner.kycStatus());
 		return out;
+	}
+
+	private static Map<String, Object> company(Partner partner) {
+		Map<String, Object> c = new LinkedHashMap<>();
+		c.put("legalName", partner.company() == null ? null : partner.company().legalName());
+		c.put("tradeName", partner.company() == null ? null : partner.company().tradeName());
+		c.put("country", partner.company() == null ? null : partner.company().country());
+		return c;
 	}
 
 }
