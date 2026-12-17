@@ -28,6 +28,8 @@ export interface ParsedPage {
   /** Every heading id on the page (all depths). */
   ids: string[];
   links: PageLink[];
+  /** JSX elements used (<Callout>, <Steps> ...), to catch unknown components before they fail in the browser. */
+  elements: { name: string; line: number }[];
   /** Intro text (heading "") then one entry per h2/h3. */
   sections: PageSectionText[];
   /** Problems with the file itself (missing frontmatter fields, parse errors). */
@@ -89,6 +91,7 @@ export function parsePage(file: string, source: string): ParsedPage {
   const slugger = new GithubSlugger();
   const headings: Heading[] = [];
   const links: PageLink[] = [];
+  const elements: { name: string; line: number }[] = [];
   const sections: PageSectionText[] = [{ heading: "", anchor: "", text: "" }];
   const add = (text: string) => {
     if (text) sections[sections.length - 1].text += text + " ";
@@ -122,6 +125,7 @@ export function parsePage(file: string, source: string): ParsedPage {
         break;
       case "mdxJsxFlowElement":
       case "mdxJsxTextElement":
+        if (node.name) elements.push({ name: node.name, line: node.position?.start?.line ?? 0 });
         for (const attr of node.attributes ?? []) {
           if (attr.type !== "mdxJsxAttribute") continue;
           if (attr.name === "href" && typeof attr.value === "string") {
@@ -155,6 +159,7 @@ export function parsePage(file: string, source: string): ParsedPage {
     },
     ids: headings.map((h) => h.id),
     links,
+    elements,
     sections,
     problems,
   };

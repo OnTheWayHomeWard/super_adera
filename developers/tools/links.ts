@@ -13,6 +13,14 @@ export interface CheckOptions {
   staticFiles?: Set<string>;
 }
 
+/** Components the site provides to every page (src/mdx/components.tsx). */
+export const KNOWN_COMPONENTS = new Set([
+  "Callout", "Steps", "Step", "CodeTabs", "Endpoint", "Exchange", "Params", "Badge", "Cards", "Card", "Flow",
+  "Placeholder", "Hero",
+]);
+/** Raw HTML that pages must not use. */
+const FORBIDDEN_HTML = new Set(["script", "style", "iframe", "object", "embed", "form"]);
+
 const EXTERNAL = /^[a-z][a-z0-9+.-]*:/i; // http:, https:, mailto:, tel: ...
 
 export function checkLinks(pages: ParsedPage[], opts: CheckOptions = {}): LinkProblem[] {
@@ -23,6 +31,14 @@ export function checkLinks(pages: ParsedPage[], opts: CheckOptions = {}): LinkPr
   for (const page of pages) {
     const file = `src/content/${page.meta.file}`;
     for (const msg of page.problems) problems.push({ file, line: 0, message: msg });
+
+    for (const { name, line } of page.elements) {
+      if (/^[A-Z]/.test(name) && !KNOWN_COMPONENTS.has(name)) {
+        problems.push({ file, line, message: `Unknown component <${name}> (available: ${[...KNOWN_COMPONENTS].join(", ")})` });
+      } else if (FORBIDDEN_HTML.has(name.toLowerCase())) {
+        problems.push({ file, line, message: `Raw <${name}> is not allowed in pages` });
+      }
+    }
 
     for (const { url, line } of page.links) {
       const fail = (message: string) => problems.push({ file, line, message: `${message}: ${url}` });
