@@ -13,7 +13,7 @@ export function AppHeader() {
       <Space>
         {staff ? (
           <>
-            <Typography.Text style={{ color: "#fff" }}>{staff.email ?? staff.id}</Typography.Text>
+            <Typography.Text className="app-header-email" title={staff.email ?? staff.id}>{staff.email ?? staff.id}</Typography.Text>
             <Tag color={staff.role === "SUPER_ADMIN" ? "purple" : staff.role === "ADMIN" ? "blue" : "default"}>{ROLE_LABEL[staff.role]}</Tag>
           </>
         ) : null}

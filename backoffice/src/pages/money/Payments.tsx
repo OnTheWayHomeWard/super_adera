@@ -110,7 +110,7 @@ export function PaymentShowPage() {
         extra={<Link to="/money/payments">All payments</Link>}
       />
       <Card size="small" style={{ marginBottom: 12 }}>
-        <Descriptions size="small" column={{ xs: 1, md: 2 }} bordered>
+        <Descriptions size="small" column={{ xs: 1, sm: 1, md: 1, lg: 2, xl: 2, xxl: 3 }} bordered>
           <Descriptions.Item label="App">
             <Link to={appPaymentTab(p.appId)}>{apps.nameOf(p.appId)}</Link>
           </Descriptions.Item>

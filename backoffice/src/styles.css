@@ -15,3 +15,18 @@
    its own if the menu is longer than the window. (Refine's sider is otherwise as tall as the page and scrolls away.) */
 .ant-layout-has-sider > .ant-layout-sider { position: sticky !important; top: 0; height: 100vh; align-self: flex-start; }
 .ant-layout-has-sider > .ant-layout-sider > .ant-layout-sider-children { overflow-y: auto; overflow-x: hidden; }
+
+/* Detail boxes (Descriptions) never grow wider than their card: a fixed table layout, and ids/codes inside them may wrap
+   (the nowrap rule above is for tables, where each column scrolls). */
+.ant-descriptions-view > table { table-layout: fixed; width: 100%; }
+.ant-descriptions-item-content code, .ant-descriptions-item-content .ant-typography { white-space: normal; word-break: break-all; }
+.ant-descriptions-bordered .ant-descriptions-item-label { white-space: normal; }
+
+/* Small screens: the top bar shortens the signed-in email instead of breaking the bar, and page content starts below
+   the floating menu button. */
+.app-header-email { color: #fff; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: middle; }
+@media (max-width: 575px) {
+  .app-header-email { max-width: 34vw; }
+  .ant-layout-content { padding-top: 44px !important; }
+  .ant-descriptions-bordered .ant-descriptions-item-label { width: 112px; }
+}
