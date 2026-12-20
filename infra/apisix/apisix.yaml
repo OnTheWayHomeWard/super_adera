@@ -523,6 +523,31 @@ routes:
         redis_username: apisix
         redis_password: ${{APISIX_REDIS_PASSWORD}}
     upstream_id: registry-service
+  # ---- Mini app logos by a stable link: PUBLIC (no sign-in), GET only -----------------------------------------------
+  # Push notifications and inbox items show the mini app's logo; the phone's notification extension fetches it without
+  # a session. The link has the image id, so its answer never changes (cached a year). Identity headers are dropped.
+  - id: app-logos-public
+    uris: ["/api/v1/app-logos/*"]
+    methods: [GET]
+    priority: 30
+    plugins:
+      proxy-rewrite:
+        headers:
+          set:
+            X-Gateway-Secret: ${{USER_GATEWAY_SECRET}}
+          remove: ["X-User-Id", "X-Staff-Id", "X-Staff-Role", "Authorization", "Cookie"]
+      limit-count:
+        count: 600
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+        policy: redis
+        redis_host: redis
+        redis_port: 6379
+        redis_username: apisix
+        redis_password: ${{APISIX_REDIS_PASSWORD}}
+    upstream_id: registry-service
   # ---- Banners for the super app: PUBLIC (no sign-in), so the home screen can show them before login ----------------
   # Read only. No forward-auth; the gateway secret proves the request came through here, and identity headers a client
   # might send are dropped (the answer is the same for everyone and may be cached for 60 s).

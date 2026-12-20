@@ -25,6 +25,11 @@ public class InMemoryObjectStorage implements ObjectStorage {
 	}
 
 	@Override
+	public byte[] get(String key) {
+		return objects.get(key);
+	}
+
+	@Override
 	public String presignedGetUrl(String key, Duration validFor) {
 		return "http://storage.test/" + key + "?expires=" + validFor.toMinutes();
 	}

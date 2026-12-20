@@ -219,6 +219,18 @@ class RegistryApiTests {
 		UUID secondImage = UUID.fromString(JsonPath.read(second, "$.logoImageId"));
 		assertThat(store.objects).containsKey(ObjectStorage.logoKey(id, secondImage)).doesNotContainKey(ObjectStorage.logoKey(id, firstImage));
 
+		// the stable public link (push notifications, inbox): only the current logo, cached for a year
+		mvc.perform(get("/api/v1/app-logos/{id}/{file}", id, secondImage + ".png"))
+			.andExpect(status().isOk())
+			.andExpect(header().string("Content-Type", "image/png"))
+			.andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("immutable")));
+		mvc.perform(get("/api/v1/app-logos/{id}/{file}", id, firstImage + ".png")).andExpect(status().isNotFound());
+		mvc.perform(get("/api/v1/app-logos/{id}/{file}", UUID.randomUUID(), secondImage + ".png")).andExpect(status().isNotFound());
+		mvc.perform(get("/internal/apps/{id}/brand", id))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.logoImageId").value(secondImage.toString()))
+			.andExpect(jsonPath("$.name").exists());
+
 		mvc.perform(as(multipart("/admin/api/v1/apps/{id}/logo", id).file(new MockMultipartFile("file", "x.png", "image/png", "<html>".getBytes())), Role.ADMIN))
 			.andExpect(status().isBadRequest());
 		mvc.perform(as(multipart("/admin/api/v1/apps/{id}/logo", id).file(new MockMultipartFile("file", "big.png", "image/png", new byte[150_000])), Role.ADMIN))

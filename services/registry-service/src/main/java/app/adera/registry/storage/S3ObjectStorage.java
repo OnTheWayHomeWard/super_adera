@@ -116,6 +116,22 @@ public class S3ObjectStorage implements ObjectStorage, ApplicationRunner {
 	}
 
 	@Override
+	public byte[] get(String key) {
+		try {
+			return client.getObjectAsBytes(GetObjectRequest.builder().bucket(bucket).key(key).build()).asByteArray();
+		}
+		catch (software.amazon.awssdk.services.s3.model.NoSuchKeyException e) {
+			return null;
+		}
+		catch (S3Exception e) {
+			if (e.statusCode() == 404) {
+				return null;
+			}
+			throw e;
+		}
+	}
+
+	@Override
 	public String presignedGetUrl(String key, Duration validFor) {
 		return presigner.presignGetObject(GetObjectPresignRequest.builder()
 			.signatureDuration(validFor)

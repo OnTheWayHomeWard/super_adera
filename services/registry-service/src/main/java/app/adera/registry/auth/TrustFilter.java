@@ -34,6 +34,9 @@ public class TrustFilter extends OncePerRequestFilter {
 	/** User-facing paths that need no signed-in user (still only through the gateway). */
 	static final java.util.Set<String> PUBLIC_USER_PATHS = java.util.Set.of("/api/v1/banners", "/api/v1/banners/");
 
+	/** App logos by a stable link (push notifications, inbox): public through the gateway, no user. */
+	static final String PUBLIC_LOGO_PREFIX = "/api/v1/app-logos/";
+
 	private final byte[] gatewaySecret;
 	private final byte[] internalSecret;
 
@@ -55,7 +58,7 @@ public class TrustFilter extends OncePerRequestFilter {
 				return;
 			}
 		}
-		else if (PUBLIC_USER_PATHS.contains(path)) {
+		else if (PUBLIC_USER_PATHS.contains(path) || path.startsWith(PUBLIC_LOGO_PREFIX)) {
 			if (!secretOk(request, GATEWAY_SECRET, gatewaySecret)) {
 				reject(response);
 				return;

@@ -21,6 +21,9 @@ public interface ObjectStorage {
 	/** Best effort: a missing object is not an error. */
 	void delete(String key);
 
+	/** The object's bytes, or null when it does not exist. */
+	byte[] get(String key);
+
 	/** A time-limited link clients fetch directly, so image bytes never pass through the API. */
 	String presignedGetUrl(String key, Duration validFor);
 
