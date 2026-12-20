@@ -71,8 +71,11 @@ You never send a channel or a language.
 
 - Put ids in it, such as `{"orderId": "1042", "screen": "order"}`. Never put secrets or personal data in it.
 - In the push every value becomes text: numbers and booleans as text, objects and arrays as JSON text, `null` left out.
-- Adera adds `notificationId` and `appId`. You may not use those keys, nor the names Firebase reserves (`from`,
-  `message_type`, anything starting with `google` or `gcm`): that gives `400 validation_failed` on `data`.
+- Adera adds `notificationId`, `appId` and your app's face: `appName`, `appSlug`, `appLogoUrl`, `appBrandColor`, plus
+  `pushTitle` and `pushBody`. You may not use those keys, nor the names Firebase reserves (`from`, `message_type`,
+  anything starting with `google` or `gcm`): that gives `400 validation_failed` on `data`.
+- The push and the inbox item show **your app's name and logo** (the logo approved for your app in the partner portal),
+  not Adera's. You can't send a different picture: change your logo in the portal instead.
 
 ### About `ttlSeconds`
 
