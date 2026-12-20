@@ -63,6 +63,7 @@ class PartnerPlatformTests {
 	@MockitoBean RegistryClient registry;
 	@MockitoBean UserDirectoryClient directory;
 	@MockitoBean app.adera.notification.partner.admin.AuditClient audit;
+	@MockitoBean app.adera.notification.partner.delivery.AppBrandClient brands;
 
 	/** The user allowed every notification channel of the app (the consent states user-service reports). */
 	static final java.util.Map<String, String> ALL_GRANTED = java.util.Map.of("notify.inapp", "GRANTED", "notify.sms", "GRANTED", "notify.email", "GRANTED");
@@ -412,8 +413,35 @@ class PartnerPlatformTests {
 			.andReturn().getResponse().getContentAsString();
 		// the same id the push carries, so a push can be matched to its inbox row
 		assertThat(push.sent.get(push.sent.size() - 1).data()).containsEntry("notificationId", notificationId);
+		assertThat(push.sent.get(push.sent.size() - 1).data()).as("the rendered text again, for phones that draw the notification")
+			.containsEntry("pushTitle", "Hello Abebe").containsEntry("pushBody", "Your ride is here").doesNotContainKey("appLogoUrl");
 		assertThat(inbox).as("the partner's externalId is not exposed to users").doesNotContain(ext).doesNotContain("externalId");
 		assertThat(json.readTree(inbox).get(0).get("data").isObject()).isTrue();
+	}
+
+	@Test
+	void pushesAndInboxItemsCarryTheMiniAppsApprovedNameAndLogo() throws Exception {
+		String logo = "https://api.example.test/api/v1/app-logos/" + appId + "/" + UUID.randomUUID() + ".png";
+		when(brands.brand(eq(appId))).thenReturn(Optional.of(new app.adera.notification.partner.delivery.AppBrandClient.Brand(appId, "bridge-lab",
+				"Bridge Lab", Map.of("en", "Bridge Lab", "am", "ብሪጅ ላብ"), logo, "#0E9F6E")));
+		String template = createTemplate("IN_APP", "{\"en\":{\"title\":\"Hello {name}\",\"body\":\"Your ride is here\"}}", "");
+		String ext = "brand-" + UUID.randomUUID();
+		assertThat(sendRaw(send(ext, template, alias, ""))).isEqualTo(202);
+		deliveries.runOnce();
+		assertThat(push.sent.get(push.sent.size() - 1).data()).containsEntry("appName", "Bridge Lab").containsEntry("appSlug", "bridge-lab")
+			.containsEntry("appLogoUrl", logo).containsEntry("appBrandColor", "#0E9F6E").containsEntry("appId", appId.toString());
+		mvc.perform(get("/api/v1/me/notifications").header("X-Gateway-Secret", "gw-secret").header("X-User-Id", userId.toString()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$[0].app.name").value("Bridge Lab"))
+			.andExpect(jsonPath("$[0].app.names.am").value("ብሪጅ ላብ"))
+			.andExpect(jsonPath("$[0].app.logoUrl").value(logo));
+	}
+
+	@Test
+	void partnersMayNotSendTheAppFaceKeysThemselves() {
+		for (String key : new String[] { "appName", "appSlug", "appLogoUrl", "appBrandColor", "pushTitle", "pushBody" }) {
+			assertThat(app.adera.notification.partner.delivery.PushPayload.reservedKeyProblem(key)).as(key).contains("added by Adera");
+		}
 	}
 
 	@Test

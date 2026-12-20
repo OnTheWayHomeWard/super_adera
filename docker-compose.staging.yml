@@ -19,6 +19,10 @@ services:
       # Real push and callbacks to private addresses may not be on together (PartnerSafetyCheck refuses to start).
       # Partner callbacks on the server must be public https URLs (Bridge Lab: https://bridge-lab.157-245-133-250.sslip.io/adera/events).
       PARTNER_ALLOW_PRIVATE_CALLBACKS: "false"
+      # Pushes and inbox items carry the mini app's logo as https://<this>/api/v1/app-logos/{appId}/{imageId}.png
+      PUBLIC_API_URL: https://api.157-245-133-250.sslip.io
+      # Android pushes stay normal notifications until the super app draws them itself (then: "true")
+      PUSH_ANDROID_DATA_ONLY: ${PUSH_ANDROID_DATA_ONLY:-false}
   user-service:
     image: ghcr.io/onthewayhomeward/adera-user-service:${ADERA_IMAGE_TAG:-staging}
     environment:

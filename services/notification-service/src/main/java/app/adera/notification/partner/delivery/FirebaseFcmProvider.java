@@ -12,6 +12,10 @@ import com.google.auth.oauth2.GoogleCredentials;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.FirebaseOptions;
 import com.google.firebase.messaging.AndroidConfig;
+import com.google.firebase.messaging.ApnsConfig;
+import com.google.firebase.messaging.ApnsFcmOptions;
+import com.google.firebase.messaging.Aps;
+import com.google.firebase.messaging.ApsAlert;
 import com.google.firebase.messaging.FirebaseMessaging;
 import com.google.firebase.messaging.FirebaseMessagingException;
 import com.google.firebase.messaging.Message;
@@ -19,6 +23,7 @@ import com.google.firebase.messaging.MessagingErrorCode;
 import com.google.firebase.messaging.Notification;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -34,8 +39,10 @@ public class FirebaseFcmProvider implements FcmProvider {
 	private static final Logger log = LoggerFactory.getLogger(FirebaseFcmProvider.class);
 
 	private final FirebaseMessaging messaging;
+	private final boolean androidDataOnly;
 
-	public FirebaseFcmProvider(PartnerProperties props) {
+	public FirebaseFcmProvider(PartnerProperties props, @Value("${adera.push.android-data-only:false}") boolean androidDataOnly) {
+		this.androidDataOnly = androidDataOnly;
 		try (InputStream in = credentials(props)) {
 			FirebaseOptions options = FirebaseOptions.builder().setCredentials(GoogleCredentials.fromStream(in)).build();
 			FirebaseApp app = FirebaseApp.getApps().stream().filter(a -> a.getName().equals("adera")).findFirst()
@@ -78,6 +85,42 @@ public class FirebaseFcmProvider implements FcmProvider {
 		};
 	}
 
+	/**
+	 * One message for both platforms.
+	 * <ul>
+	 * <li>iOS: an alert with {@code mutable-content}, so the app's Notification Service Extension can put the mini app's logo
+	 * on it ({@code fcm_options.image} = {@code appLogoUrl}, and the data has {@code appName}); {@code thread-id} = the app,
+	 * so each mini app's notifications are grouped together.</li>
+	 * <li>Android, normal mode: the usual notification (Android shows it with the Adera icon).</li>
+	 * <li>Android, data-only mode ({@code PUSH_ANDROID_DATA_ONLY=true}): no notification part, so the super app draws it
+	 * itself with the mini app's logo as the large icon. Turn it on only once the app does that, or Android users see
+	 * nothing while the app is in the background.</li>
+	 * </ul>
+	 */
+	static Message message(String token, String title, String body, Map<String, String> data, boolean androidDataOnly) {
+		String logo = data.get("appLogoUrl");
+		Aps.Builder aps = Aps.builder()
+			.setAlert(ApsAlert.builder().setTitle(title).setBody(body).build())
+			.setSound("default")
+			.setMutableContent(true);
+		if (data.get("appId") != null) {
+			aps.setThreadId("app-" + data.get("appId"));
+		}
+		ApnsConfig.Builder apns = ApnsConfig.builder().setAps(aps.build());
+		if (logo != null) {
+			apns.setFcmOptions(ApnsFcmOptions.builder().setImage(logo).build());
+		}
+		Message.Builder m = Message.builder()
+			.setToken(token)
+			.putAllData(data)
+			.setApnsConfig(apns.build())
+			.setAndroidConfig(AndroidConfig.builder().setPriority(AndroidConfig.Priority.HIGH).build());
+		if (!androidDataOnly) {
+			m.setNotification(Notification.builder().setTitle(title).setBody(body).build());
+		}
+		return m.build();
+	}
+
 	@Override
 	public String name() {
 		return "fcm";
@@ -91,12 +134,7 @@ public class FirebaseFcmProvider implements FcmProvider {
 	@Override
 	public PushResult send(String token, String title, String body, Map<String, String> data) {
 		try {
-			messaging.send(Message.builder()
-				.setToken(token)
-				.setNotification(Notification.builder().setTitle(title).setBody(body).build())
-				.putAllData(data)
-				.setAndroidConfig(AndroidConfig.builder().setPriority(AndroidConfig.Priority.HIGH).build())
-				.build());
+			messaging.send(message(token, title, body, data, androidDataOnly));
 			return PushResult.OK;
 		}
 		catch (FirebaseMessagingException e) {

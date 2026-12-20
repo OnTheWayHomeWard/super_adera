@@ -45,10 +45,13 @@ public class DeliveryService {
 	private final Set<String> allowlist;
 	private final Clock clock;
 	private final JsonMapper mapper;
+	private final AppBrandClient brands;
 
 	public DeliveryService(NotificationRepository repository, TemplateService templates, UserDirectoryClient directory,
-			NotificationStore store, SmsProvider sms, EmailProvider email, FcmProvider fcm, NotificationProperties props, Clock clock, JsonMapper mapper) {
+			NotificationStore store, SmsProvider sms, EmailProvider email, FcmProvider fcm, NotificationProperties props, Clock clock, JsonMapper mapper,
+			AppBrandClient brands) {
 		this.mapper = mapper;
+		this.brands = brands;
 		this.repository = repository;
 		this.templates = templates;
 		this.directory = directory;
@@ -157,7 +160,8 @@ public class DeliveryService {
 		if (user.pushTokens().isEmpty()) {
 			store.recordAttempt(n.getId(), "IN_APP", fcm.name(), "SKIPPED", "no_devices");
 		}
-		Map<String, String> payload = PushPayload.build(n.getData(), n.getId(), n.getAppId(), mapper);
+		AppBrandClient.Brand brand = brands.brand(n.getAppId()).orElse(null);
+		Map<String, String> payload = PushPayload.build(n.getData(), n.getId(), n.getAppId(), brand, text.title(), text.body(), mapper);
 		for (String token : user.pushTokens()) {
 			FcmProvider.PushResult result = fcm.send(token, text.title(), text.body(), payload);
 			switch (result) {

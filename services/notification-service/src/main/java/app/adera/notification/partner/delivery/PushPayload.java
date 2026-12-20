@@ -12,13 +12,16 @@ import tools.jackson.databind.json.JsonMapper;
  * The {@code data} map of a push message. FCM only carries string values, so the partner's {@code data} is converted:
  * text stays as it is, numbers and booleans become their JSON text, and objects and arrays become JSON strings (never
  * Java's {@code {a=1}} form). A {@code null} value is left out (FCM refuses null). The server adds
- * {@code notificationId} and {@code appId}; partners may not use those two names (refused at acceptance), nor the names
- * FCM reserves.
+ * {@code notificationId} and {@code appId}, and the app's face: {@code appName}, {@code appSlug}, {@code appLogoUrl},
+ * {@code appBrandColor} (each only when known), plus {@code pushTitle} and {@code pushBody} (the rendered text again), so a phone that draws the
+ * notification itself (Android data-only mode) has everything. Partners may not use these names (refused at acceptance),
+ * nor the names FCM reserves.
  */
 public final class PushPayload {
 
 	/** Added by the server to every push. */
-	public static final Set<String> SERVER_KEYS = Set.of("notificationId", "appId");
+	public static final Set<String> SERVER_KEYS = Set.of("notificationId", "appId", "appName", "appSlug", "appLogoUrl", "appBrandColor",
+			"pushTitle", "pushBody");
 
 	private PushPayload() {
 	}
@@ -36,6 +39,11 @@ public final class PushPayload {
 	}
 
 	public static Map<String, String> build(Map<String, Object> data, UUID notificationId, UUID appId, JsonMapper mapper) {
+		return build(data, notificationId, appId, null, null, null, mapper);
+	}
+
+	public static Map<String, String> build(Map<String, Object> data, UUID notificationId, UUID appId, AppBrandClient.Brand brand,
+			String title, String body, JsonMapper mapper) {
 		Map<String, String> out = new LinkedHashMap<>();
 		data.forEach((k, v) -> {
 			if (v == null) {
@@ -45,7 +53,21 @@ public final class PushPayload {
 		});
 		out.put("notificationId", notificationId.toString());
 		out.put("appId", appId.toString());
+		if (brand != null) {
+			putIfPresent(out, "appName", brand.name());
+			putIfPresent(out, "appSlug", brand.slug());
+			putIfPresent(out, "appLogoUrl", brand.logoUrl());
+			putIfPresent(out, "appBrandColor", brand.brandColor());
+		}
+		putIfPresent(out, "pushTitle", title);
+		putIfPresent(out, "pushBody", body);
 		return out;
+	}
+
+	private static void putIfPresent(Map<String, String> out, String key, String value) {
+		if (value != null && !value.isBlank()) {
+			out.put(key, value);
+		}
 	}
 
 }

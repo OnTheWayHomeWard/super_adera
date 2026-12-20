@@ -86,3 +86,10 @@ adera:
     fcm-provider: ${FCM_PROVIDER:fake}           # fake | firebase
     firebase-service-account-b64: ${FIREBASE_SERVICE_ACCOUNT_B64:}
     firebase-credentials-path: ${FIREBASE_CREDENTIALS_PATH:}
+  push:
+    # The gateway's public https address. Pushes and inbox items carry the mini app's logo as a link under it
+    # (/api/v1/app-logos/...); empty = no logo link (plain http is never given out: iOS refuses it).
+    public-api-url: ${PUBLIC_API_URL:}
+    # true = Android gets data-only pushes and the super app draws them itself (mini app logo as the large icon).
+    # Turn on only once the app does that, or Android users see nothing while the app is in the background.
+    android-data-only: ${PUSH_ANDROID_DATA_ONLY:false}

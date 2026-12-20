@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import app.adera.notification.partner.ApiException;
+import app.adera.notification.partner.delivery.AppBrandClient;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -22,16 +23,19 @@ public class InboxController {
 
 	private final JdbcClient jdbc;
 	private final JsonMapper mapper;
+	private final AppBrandClient brands;
 
-	public InboxController(JdbcClient jdbc, JsonMapper mapper) {
+	public InboxController(JdbcClient jdbc, JsonMapper mapper, AppBrandClient brands) {
 		this.jdbc = jdbc;
 		this.mapper = mapper;
+		this.brands = brands;
 	}
 
 	/**
 	 * Newest first. Each item has {@code id} (the inbox row, used to mark it read), {@code notificationId} (the same id the push
 	 * carries in its data, so a push can be matched to its inbox row) and {@code data} as a JSON object (what the partner sent).
-	 * The partner's own externalId is never exposed to users.
+	 * The partner's own externalId is never exposed to users. {@code app} is the sending mini app's approved face:
+	 * {@code {id, slug, name, names, logoUrl, brandColor}} ({@code logoUrl} may be null; null {@code app} if unknown).
 	 */
 	@GetMapping
 	public List<Map<String, Object>> list(@RequestHeader("X-User-Id") UUID userId, @RequestParam(defaultValue = "false") boolean unread,
@@ -49,6 +53,21 @@ public class InboxController {
 		Map<String, Object> out = new java.util.LinkedHashMap<>(row);
 		Object raw = row.get("data");
 		out.put("data", raw == null || String.valueOf(raw).isBlank() ? Map.of() : mapper.readValue(String.valueOf(raw), Map.class));
+		Object appId = row.get("appId");
+		AppBrandClient.Brand brand = appId == null ? null : brands.brand(UUID.fromString(String.valueOf(appId))).orElse(null);
+		if (brand == null) {
+			out.put("app", null);
+		}
+		else {
+			Map<String, Object> app = new java.util.LinkedHashMap<>();
+			app.put("id", brand.appId());
+			app.put("slug", brand.slug());
+			app.put("name", brand.name());
+			app.put("names", brand.names());
+			app.put("logoUrl", brand.logoUrl());
+			app.put("brandColor", brand.brandColor());
+			out.put("app", app);
+		}
 		return out;
 	}
 
