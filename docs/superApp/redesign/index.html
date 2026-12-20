@@ -1742,7 +1742,7 @@ function homeHeader() {
   const ethT = I("clock") + ethTime(addisH, NOW.min);
   const other = c === "dc" ? I("clock") + T("addis") + " · <b>" + clock12(addisH, NOW.min) + "</b> · " + ethTime(addisH, NOW.min) : I("globe") + "DC · <b>" + clock12(dcH, NOW.min) + "</b>";
   return '<div class="home-head"><div class="hh-top"><button class="me-av" data-act="tab" data-tab="me" aria-label="' + T("me") + '"><span class="avatar" aria-hidden="true">ST</span></button><div class="hh-greet"><span class="eyebrow">' + fmtGreg(NOW.y, NOW.m, NOW.d) + ' · <span title="' + T("ethDate") + '">' + fmtEth(NOW.y, NOW.m, NOW.d) + "</span></span><h1>" + greet + "</h1></div>" + bellBtn() + "</div>" +
-    '<div class="info-row"><span class="ichip" title="' + esc(hereTitle) + '">' + here + "</span>" + (c === "dc" ? "" : '<span class="ichip" title="' + T("ethTime") + '">' + ethT + "</span>") + '<span class="ichip" title="' + T("ethTime") + '">' + other + "</span></div></div>" +
+    '<div class="info-row">' + (S.trip ? '<span class="ichip" title="' + esc(hereTitle) + '">' + here + "</span>" : "") + (c === "dc" ? "" : '<span class="ichip" title="' + T("ethTime") + '">' + ethT + "</span>") + '<span class="ichip" title="' + T("ethTime") + '">' + other + "</span></div></div>" +
     '<div class="ask"><button class="ask-main" data-act="openSearch"><span class="spark-ic">' + I("sparkles", "", 2) + "</span><span>" + T("askPh") + '</span></button><button class="ab" data-act="openVoice" aria-label="' + T("voice") + '">' + I("mic") + '</button><button class="ab" data-act="openScan" aria-label="' + T("scan") + '">' + I("scan") + "</button></div>";
 }
 function homeSkeleton() {
