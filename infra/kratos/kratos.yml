@@ -119,6 +119,10 @@ feature_flags:
 
 session:
   lifespan: 720h
+  # Biometric sign-in: the super app keeps the session token behind Face ID / fingerprint and calls
+  # POST /api/v1/me/sessions/current/extend when the user unlocks, which gives the session a fresh 30 days. Kratos only
+  # extends a session when less than this is left (29 of 30 days): at most once a day per session, earlier calls are no-ops.
+  earliest_possible_extend: 696h
 
 courier:
   # Wording of the codes Kratos sends (the rest of Kratos' texts stay default). Files in courier-templates/, Go template syntax.

@@ -40,3 +40,4 @@ deploy/staging/bridge-lab.env
 # Stripe keys for payment-service (TEST keys only; never tracked): staging server and laptop
 deploy/staging/payment-secrets.env
 deploy/local/payment-secrets.env
+.deploy-state/

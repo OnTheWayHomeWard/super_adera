@@ -241,6 +241,44 @@ public class AdminUserService {
 		return detail(role, id);
 	}
 
+	/**
+	 * "Sign out of all devices" (a lost or stolen phone): every session ends, so a biometric unlock on any phone stops
+	 * working and the person signs in again with their code or password. The account stays ACTIVE. Reason required, audited.
+	 */
+	public Map<String, Object> signOutEverywhere(UUID staffId, StaffRole role, String ip, UUID id, Map<String, Object> body) {
+		String reason = body == null || body.get("reason") == null ? null : String.valueOf(body.get("reason")).strip();
+		if (reason == null || reason.length() < 3 || reason.length() > 500) {
+			throw new ValidationFailedException(Map.of("reason", "required (3-500 characters); it is kept in the audit log"));
+		}
+		users.findById(id).orElseThrow(() -> new ApiException(404, "not_found"));
+		int sessions = kratos.activeSessions(id).size();
+		kratos.revokeSessions(id);
+		Map<String, Object> meta = new LinkedHashMap<>();
+		meta.put("reason", reason);
+		meta.put("sessions", sessions);
+		audit.record(staffId.toString(), role.name(), "user.sessions.revoke", "app_user", id.toString(), meta, ip);
+		return Map.of("id", id, "revokedSessions", sessions);
+	}
+
+	/** Where the person is signed in (staff view; IP addresses only for ADMIN and above). */
+	public Map<String, Object> sessions(StaffRole role, UUID id) {
+		users.findById(id).orElseThrow(() -> new ApiException(404, "not_found"));
+		boolean full = role.atLeast(StaffRole.ADMIN);
+		java.util.List<Map<String, Object>> out = new java.util.ArrayList<>();
+		for (KratosClient.SessionInfo s : kratos.activeSessions(id)) {
+			Map<String, Object> v = new LinkedHashMap<>();
+			v.put("id", s.id());
+			v.put("authenticatedAt", s.authenticatedAt());
+			v.put("expiresAt", s.expiresAt());
+			v.put("methods", s.methods());
+			KratosClient.SessionDevice d = s.devices().isEmpty() ? null : s.devices().get(s.devices().size() - 1);
+			v.put("userAgent", d == null ? null : d.userAgent());
+			v.put("ipAddress", d == null || !full ? null : d.ipAddress());
+			out.add(v);
+		}
+		return Map.of("sessions", out);
+	}
+
 	private static Map<String, Object> summary(Map<String, Object> r, StaffRole role) {
 		boolean masked = !role.atLeast(StaffRole.ADMIN);
 		Map<String, Object> out = new LinkedHashMap<>();

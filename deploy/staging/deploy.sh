@@ -27,6 +27,13 @@ for _ in $(seq 1 30); do "${COMPOSE[@]}" exec -T postgres pg_isready -q -U "${PO
 if [ "$(sha256sum < deploy/staging/Caddyfile)" != "$("${COMPOSE[@]}" exec -T caddy cat /etc/caddy/Caddyfile 2>/dev/null | sha256sum)" ]; then
   echo "Caddyfile changed: restarting caddy"; "${COMPOSE[@]}" restart caddy
 fi
+# Kratos reads its config from the mounted infra/kratos folder; restart it when that folder changed so every setting
+# (also the ones Kratos does not hot-reload) takes effect. The last applied hash lives outside git.
+KRATOS_SHA="$(find infra/kratos -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+mkdir -p .deploy-state
+if [ "$KRATOS_SHA" != "$(cat .deploy-state/kratos.sha 2>/dev/null)" ]; then
+  echo "Kratos config changed: restarting kratos"; "${COMPOSE[@]}" restart kratos && echo "$KRATOS_SHA" > .deploy-state/kratos.sha
+fi
 # APISIX caches the containers' addresses; recreated services get new ones.
 "${COMPOSE[@]}" restart apisix
 

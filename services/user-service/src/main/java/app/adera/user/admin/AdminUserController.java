@@ -51,4 +51,18 @@ public class AdminUserController {
 		return service.setStatus(staffId, role, ip, id, body);
 	}
 
+	@GetMapping("/{id}/sessions")
+	public Map<String, Object> sessions(@RequestHeader("X-Staff-Role") StaffRole role, @PathVariable UUID id) {
+		return service.sessions(role, id);
+	}
+
+	/** Sign the user out of every device (lost phone). ADMIN and above; {"reason": "..."} required. */
+	@PostMapping("/{id}/sessions/revoke")
+	public Map<String, Object> signOutEverywhere(@RequestHeader("X-Staff-Id") UUID staffId, @RequestHeader("X-Staff-Role") StaffRole role,
+			@RequestHeader(value = "X-Client-IP", required = false) String ip, @PathVariable UUID id,
+			@RequestBody(required = false) Map<String, Object> body) {
+		role.require(StaffRole.ADMIN);
+		return service.signOutEverywhere(staffId, role, ip, id, body);
+	}
+
 }
