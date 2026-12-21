@@ -7,12 +7,22 @@ import { i18nText, userName } from "../../lib/format";
 import { useApiQuery, useRefreshKeys } from "../../lib/hooks";
 import type { AppView, UserDetail } from "../../lib/types";
 
+type UserSession = {
+  id: string;
+  authenticatedAt: string | null;
+  expiresAt: string | null;
+  methods: string[];
+  userAgent: string | null;
+  ipAddress: string | null;
+};
+
 export function UserShowPage() {
   const { id = "" } = useParams();
   const canPii = useCan("user.pii");
   const refresh = useRefreshKeys();
   const user = useApiQuery<UserDetail>(["user", id], `users/${id}`);
   const apps = useApiQuery<AppView[]>(["apps"], "apps");
+  const sessions = useApiQuery<{ sessions: UserSession[] }>(["user-sessions", id], `users/${id}/sessions`);
 
   if (user.isLoading) return <Spin />;
   if (user.error || !user.data) {
@@ -27,6 +37,10 @@ export function UserShowPage() {
   const appName = (appId: string) => {
     const a = apps.data?.find((x) => x.id === appId);
     return a ? i18nText(a.name) || a.slug : appId;
+  };
+  const signOutEverywhere = async (reason: string) => {
+    await api(`users/${id}/sessions/revoke`, { method: "POST", body: { reason } });
+    await refresh(["user-sessions", id]);
   };
   const setStatus = async (status: "ACTIVE" | "SUSPENDED" | "DELETED", reason: string) => {
     await api(`users/${id}/status`, { method: "POST", body: { status, ...(reason ? { reason } : {}) } });
@@ -140,6 +154,48 @@ export function UserShowPage() {
           </Card>
         </Col>
       </Row>
+
+      <Card
+        size="small"
+        title="Signed-in devices (sessions; biometric sign-in on a phone keeps its session alive)"
+        style={{ marginTop: 12 }}
+        extra={
+          u.status !== "DELETED" && (
+            <RoleGate ability="write">
+              <ConfirmButton
+                label="Sign out of all devices"
+                danger
+                title="Sign this user out of every device?"
+                okText="Sign out everywhere"
+                description="For a lost or stolen phone. Every session ends at once: Face ID / fingerprint sign-in stops working on all phones and the user signs in again with a code or password. The account stays active."
+                reason={{ label: "Reason (written to the audit log)", minLength: 3, required: true }}
+                onConfirm={signOutEverywhere}
+              />
+            </RoleGate>
+          )
+        }
+      >
+        {sessions.error ? (
+          <ErrorAlert error={sessions.error} title="Could not load the sessions" />
+        ) : (
+          <Table<UserSession>
+            size="small"
+            rowKey="id"
+            loading={sessions.isLoading}
+            pagination={false}
+            scroll={{ x: true }}
+            dataSource={sessions.data?.sessions ?? []}
+            locale={{ emptyText: "Not signed in anywhere" }}
+            columns={[
+              { title: "Signed in", dataIndex: "authenticatedAt", render: (v: string | null) => (v ? <Time value={v} /> : "-") },
+              { title: "Expires", dataIndex: "expiresAt", render: (v: string | null) => (v ? <Time value={v} /> : "-") },
+              { title: "How", dataIndex: "methods", render: (v: string[]) => (v?.length ? v.join(", ") : "-") },
+              { title: "Device", dataIndex: "userAgent", render: (v: string | null) => <Typography.Text style={{ wordBreak: "break-all" }}>{v ?? "-"}</Typography.Text> },
+              ...(canPii ? [{ title: "IP address", dataIndex: "ipAddress", render: (v: string | null) => v ?? "-" }] : []),
+            ]}
+          />
+        )}
+      </Card>
 
       <Card size="small" title="Mute preferences per app (channels the user refused: notification consent DENIED or BLOCKED)" style={{ marginTop: 12 }}>
         <Table
