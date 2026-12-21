@@ -20,3 +20,9 @@ bridge-lab-foreign.157-245-133-250.sslip.io {
 api.157-245-133-250.sslip.io {
 	reverse_proxy apisix:9080
 }
+
+# Adera Developers: the official documentation site for mini app partners (public, static).
+developers.157-245-133-250.sslip.io {
+	encode gzip
+	reverse_proxy developers:8080
+}

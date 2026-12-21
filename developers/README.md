@@ -150,3 +150,10 @@ docker run --rm -p 8080:8080 adera-developers   # http://localhost:8080
 nginx (`nginx.conf`) serves `dist/` at the root path with an SPA fallback to `index.html`, a year of immutable
 caching for the hashed `/assets/`, `no-cache` for everything else, gzip, and security headers
 (`nginx-security-headers.conf`).
+
+## Hosting
+
+Live on staging at **https://developers.157-245-133-250.sslip.io** (public). CI (`.github/workflows/ci.yml`) runs
+`npm test` and `npm run build` on every push; a push to `staging` builds the `adera-developers` image (this folder's
+`Dockerfile`) and deploys it. Caddy (`deploy/staging/Caddyfile`) serves it over https; the container is not published
+on its own port.

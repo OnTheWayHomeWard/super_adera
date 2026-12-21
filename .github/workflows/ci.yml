@@ -1,5 +1,6 @@
 # CI/CD for the code we own. The other containers in docker-compose.yml are public images and are only pulled.
-# - Every push to master or staging (and every pull request): tests for the five services, the backoffice, the partner portal and the docs.
+# - Every push to master or staging (and every pull request): tests for the five services, the backoffice, the partner portal,
+#   the developers site (developers/) and the docs.
 # - A push to staging also builds our images, pushes them to GHCR and deploys them to the staging server.
 #   To deploy: git push origin master:staging   (or merge master into staging and push)
 name: ci
@@ -79,6 +80,22 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  developers-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: developers
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: developers/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run build   # typecheck, link check, vite build
+
   docs-check:
     runs-on: ubuntu-latest
     steps:
@@ -87,7 +104,7 @@ jobs:
 
   images:
     if: github.event_name == 'push' && github.ref == 'refs/heads/staging'
-    needs: [service-tests, backoffice-tests, partner-portal-tests, docs-check]
+    needs: [service-tests, backoffice-tests, partner-portal-tests, developers-tests, docs-check]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -123,6 +140,9 @@ jobs:
           - name: bridge-lab
             context: bridge-lab
             file: bridge-lab/Dockerfile
+          - name: developers
+            context: developers
+            file: developers/Dockerfile
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3

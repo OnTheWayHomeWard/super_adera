@@ -116,12 +116,19 @@ services:
       - ./docs/guides:/app/docs:ro
       - ./docs/src:/app/docs-src:ro
 
+  # Adera Developers (developers/): the official, public documentation site for partners who build mini apps.
+  # Static (nginx on 8080, not published); Caddy serves it over https at developers.157-245-133-250.sslip.io.
+  developers:
+    image: ghcr.io/onthewayhomeward/adera-developers:${ADERA_IMAGE_TAG:-staging}
+    restart: unless-stopped
+
   # HTTPS (Let's Encrypt) for Bridge Lab only, on free sslip.io names; see deploy/staging/Caddyfile.
   caddy:
     image: caddy:2.10.2-alpine
     restart: unless-stopped
     depends_on:
       - bridge-lab
+      - developers
     volumes:
       - ./deploy/staging/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
