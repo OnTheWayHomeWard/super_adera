@@ -15,7 +15,7 @@
 </header>
 <div class="layout">
 <nav class="sidebar" aria-label="This section">
-<h4>On this page</h4><ul><li><a href="#how-it-works">How staff calls work</a></li><li><a href="#me">Who am I</a></li><li><a href="#apps">Mini apps</a></li><li><a href="#config">Capabilities, payment settings, limits, addresses</a></li><li><a href="#keys">Partner keys</a></li><li><a href="#moderation">Reviews and reports</a></li><li><a href="#audit-staff">Audit log and staff accounts</a></li><li><a href="#dashboard-users">Dashboard counts and users</a></li><li><a href="#templates">Notification templates</a></li><li><a href="#delivery-log">Delivery log and usage</a></li><li><a href="#banners">Banners</a></li><li><a href="#activities">Activities</a></li></ul>
+<h4>On this page</h4><ul><li><a href="#how-it-works">How staff calls work</a></li><li><a href="#me">Who am I</a></li><li><a href="#apps">Mini apps</a></li><li><a href="#config">Capabilities, payment settings, limits, addresses</a></li><li><a href="#keys">Partner keys</a></li><li><a href="#moderation">Reviews and reports</a></li><li><a href="#audit-staff">Audit log and staff accounts</a></li><li><a href="#dashboard-users">Dashboard counts and users</a></li><li><a href="#templates">Notification templates</a></li><li><a href="#delivery-log">Delivery log and usage</a></li><li><a href="#banners">Banners</a></li><li><a href="#activities">Activities</a></li><li><a href="#user-sessions">User sessions (sign out everywhere)</a></li></ul>
 </nav>
 <main>
 <h1>8b. Staff / dashboard admin API</h1>
@@ -2471,6 +2471,14 @@ HTTP 200
 <dl class="meta"><dt>Client path</dt><dd>through the gateway (route <code>admin-app-activity-drops</code>, matched by regular expression, user-service)</dd><dt>Auth</dt><dd>aal2 staff, any role</dd></dl>
 <h4>Purpose</h4><p>Query <code>days</code> 1 to 90 (default 7, today included, UTC). Answer: <code>[{"day": "2027-01-18", "reason": "expiry_too_long", "count": 37}, ...]</code>, newest day first. Counts come from phones (<a href="08a-user-api.html#ep-user-activity-drops">POST /api/v1/activity-drops</a>) and are kept 90 days.</p>
 </div></details>
+</section>
+
+<section><h2 id="user-sessions">User sessions (sign out everywhere)</h2>
+<p><span class="badge built">built 2026-12-21</span> Where a user is signed in, and the lost-phone button (design in <a href="18-biometric-sign-in.html">18. Biometric sign-in</a>). Served by user-service (route for <code>/admin/api/v1/users/*</code>). Backoffice: Users → a user → card "Signed-in devices". Examples written from the code, not captured.</p>
+<div class="table-wrap"><table><thead><tr><th>Method and path</th><th>Role</th><th>Answer</th><th>Errors</th></tr></thead><tbody>
+<tr><td><code>GET /admin/api/v1/users/{id}/sessions</code></td><td>any staff</td><td><code>200 {"sessions":[{"id","authenticatedAt","expiresAt","methods","userAgent","ipAddress"}]}</code>; <code>ipAddress</code> is null below ADMIN</td><td><code>404 not_found</code></td></tr>
+<tr><td><code>POST /admin/api/v1/users/{id}/sessions/revoke</code> <code>{"reason":"lost phone, called support"}</code></td><td>ADMIN</td><td><code>200 {"id","revokedSessions":2}</code>: every session ends, the account stays ACTIVE. Audited <code>user.sessions.revoke</code> (meta: reason, sessions).</td><td><code>400 validation_failed</code> (<code>fields.reason</code>: 3-500 characters), <code>403 insufficient_role</code>, <code>404 not_found</code></td></tr>
+</tbody></table></div>
 </section>
 
 <p class="footer">Adera backend documentation &middot; last verified 2026-10-25</p>

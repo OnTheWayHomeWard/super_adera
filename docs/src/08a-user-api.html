@@ -16,7 +16,7 @@
 <div class="layout">
 <nav class="sidebar" aria-label="This section">
 <h4>Guides</h4><ul><li><a href="../guides/app-account/index.html">App: sign-in and account</a></li><li><a href="../guides/app-catalog/index.html">App: mini-app catalog</a></li><li><a href="../guides/app-notifications/index.html">App: notifications</a></li><li><a href="../guides/app-banners/index.html">App: banners</a></li><li><a href="../guides/super-app-activities/index.html">App: activities</a></li><li><a href="../guides/super-app-payments/index.html">App: payments</a></li></ul>
-<h4>On this page</h4><ul><li><a href="#how-auth-works">How a request is authenticated</a></li><li><a href="#route-table">Gateway routes behind this page</a></li><li><a href="#endpoints">Endpoints</a></li><li><a href="#activities">Activities</a></li></ul>
+<h4>On this page</h4><ul><li><a href="#how-auth-works">How a request is authenticated</a></li><li><a href="#route-table">Gateway routes behind this page</a></li><li><a href="#endpoints">Endpoints</a></li><li><a href="#activities">Activities</a></li><li><a href="#sessions">Sessions (biometric sign-in)</a></li></ul>
 </nav>
 <main>
 <h1>8a. End-user API</h1>
@@ -1655,6 +1655,18 @@ Content-Type: application/json
 <pre class="out"><code>HTTP/1.1 204 No Content</code></pre>
 <h4>Errors</h4><div class="table-wrap"><table><thead><tr><th>Status</th><th>Error code</th><th>When it happens</th></tr></thead><tbody><tr><td><strong>400</strong></td><td><code>validation_failed</code></td><td>No <code>items</code> list, more than 50, an unknown field or reason, a count outside 1 to 1000; nothing is stored.</td></tr><tr><td><strong>403</strong></td><td><code>account_suspended</code>, <code>account_deleted</code></td><td>The account is not active.</td></tr></tbody></table></div>
 </div></details>
+
+<h3 id="sessions">Sessions (biometric sign-in)</h3>
+<p><span class="badge built">built 2026-12-21</span> The calls behind biometric sign-in and "signed-in devices" (design and Flutter steps in <a href="18-biometric-sign-in.html">18. Biometric sign-in</a>). Served by user-service under gateway route <code>me</code> (forward-auth, 300 / 60 s). Each needs <code>Authorization: Bearer $TOKEN</code>: the token says which session is "this device"; a token that is expired, revoked or another person's is <code>401 unauthorized</code>. Examples written from the code, not captured.</p>
+<div class="table-wrap"><table><thead><tr><th>Method and path</th><th>What it does</th><th>Answer</th><th>Errors</th></tr></thead><tbody>
+<tr><td><code>POST /api/v1/me/sessions/current/extend</code></td><td>Called after a successful Face ID / fingerprint unlock: gives this session a fresh 30 days (Kratos <code>earliest_possible_extend: 696h</code>: at most once a day, otherwise a no-op).</td><td><code>200 {"id","authenticatedAt","expiresAt","aal","methods","device","current":true,"extended":true|false}</code></td><td><code>401</code></td></tr>
+<tr><td><code>GET /api/v1/me/sessions</code></td><td>Where I am signed in, this device first.</td><td><code>200 {"current":"&lt;session id&gt;","sessions":[{"id","authenticatedAt","expiresAt","aal","methods":["code"],"device":{"ipAddress","userAgent","location"},"current":true}]}</code></td><td><code>401</code></td></tr>
+<tr><td><code>DELETE /api/v1/me/sessions/{id}</code></td><td>Sign another of my devices out.</td><td><code>200 {"id","revoked":true}</code></td><td><code>404 not_found</code> (not mine), <code>409 use_logout_for_this_device</code> (use <code>POST /api/v1/me/logout</code>), <code>401</code></td></tr>
+<tr><td><code>DELETE /api/v1/me/sessions/others</code></td><td>Sign out every device except this one.</td><td><code>200 {"revoked":2}</code></td><td><code>401</code></td></tr>
+</tbody></table></div>
+<pre><code>curl -s -X POST "$GATEWAY/api/v1/me/sessions/current/extend" -H "Authorization: Bearer $TOKEN"
+curl -s "$GATEWAY/api/v1/me/sessions" -H "Authorization: Bearer $TOKEN"
+curl -s -X DELETE "$GATEWAY/api/v1/me/sessions/others" -H "Authorization: Bearer $TOKEN"</code></pre>
 
 <p class="footer">Adera backend documentation &middot; last verified 2026-10-25</p>
 </main>

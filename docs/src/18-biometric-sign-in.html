@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>18. Biometric sign-in | Adera docs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+<button id="menu-btn" type="button" aria-label="Toggle menu">Menu</button>
+<a class="brand" href="#">Adera docs &middot; 18. Biometric sign-in</a>
+<span class="spacer"></span>
+<button id="theme-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+</header>
+<div class="layout">
+<nav class="sidebar" aria-label="This section">
+<h4>On this page</h4><ul><li><a href="#summary">1. Summary</a></li><li><a href="#how">2. How it works</a></li><li><a href="#flows">3. The flows</a></li><li><a href="#flutter">4. Flutter: step by step</a></li><li><a href="#api">5. API</a></li><li><a href="#lifetime">6. Session lifetime</a></li><li><a href="#lost">7. Lost or stolen phone</a></li><li><a href="#security">8. Security rules</a></li><li><a href="#test">9. How to test</a></li><li><a href="#later">10. Later: passkeys</a></li></ul>
+</nav>
+<main>
+<h1>18. Biometric sign-in</h1>
+<p class="lead"><span class="badge built">built 2026-12-21</span> Users sign in once with their phone code or password; after that Face ID, Touch ID or a fingerprint opens Adera. The face or fingerprint never leaves the phone: the phone checks it and then unlocks the Kratos session token it keeps in its secure hardware. Adera's servers only ever see that token, exactly as today.</p>
+
+<h2 id="summary">1. Summary</h2>
+<div class="table-wrap"><table><thead><tr><th>Piece</th><th>Where</th><th>What</th></tr></thead><tbody>
+<tr><td>Biometric prompt, secure storage</td><td>Super app (Flutter)</td><td><code>local_auth</code> shows the Face ID / fingerprint prompt; <code>flutter_secure_storage</code> keeps the session token in the iOS Keychain / Android Keystore, readable only after a biometric check.</td></tr>
+<tr><td>Keep the session alive</td><td>user-service + Kratos</td><td><code>POST /api/v1/me/sessions/current/extend</code> gives the session a fresh 30 days (Kratos <code>session.earliest_possible_extend: 696h</code>, so at most once a day).</td></tr>
+<tr><td>Where am I signed in, sign a device out</td><td>user-service</td><td><code>GET /api/v1/me/sessions</code>, <code>DELETE /api/v1/me/sessions/{id}</code>, <code>DELETE /api/v1/me/sessions/others</code>.</td></tr>
+<tr><td>Lost phone, from the dashboard</td><td>user-service + backoffice</td><td>User page, card "Signed-in devices": the sessions and <b>Sign out of all devices</b> (ADMIN, reason required, audited <code>user.sessions.revoke</code>).</td></tr>
+</tbody></table></div>
+<p>No new login method in Kratos and no new secret: biometric sign-in is "unlock the session I already have". That is why it works on every phone with biometrics today, with no domain or certificate setup.</p>
+
+<h2 id="how">2. How it works</h2>
+<ol>
+<li>The user signs in normally (phone + code, or password). Kratos returns a <b>session token</b> (<code>ory_st_...</code>), valid 30 days.</li>
+<li>The app asks once: "Use Face ID / fingerprint to sign in next time?" On yes, it stores the token with biometric protection. On no, it keeps today's behaviour.</li>
+<li>Next start: the app shows the biometric prompt. Success → the phone releases the token → the app calls <code>POST /api/v1/me/sessions/current/extend</code> → <code>200</code>: go to Home. <code>401</code>: the session is over (expired, signed out from another device, account suspended) → delete the stored token and show the normal sign-in.</li>
+<li>If the user adds a new fingerprint or face to the phone, the operating system invalidates the stored token on purpose (so a thief cannot enrol their own finger). The app sees "key invalidated", deletes it and asks for a normal sign-in.</li>
+</ol>
+<pre class="out nocopy"><code>App start
+  └─ biometric on? ── no ──▶ normal sign-in (code / password)
+        │ yes
+  Face ID / fingerprint prompt ── fail / cancel ──▶ "Use code instead" (normal sign-in)
+        │ ok
+  read token from Keychain / Keystore ── invalidated ──▶ delete, normal sign-in
+        │
+  POST /api/v1/me/sessions/current/extend
+        ├─ 200 ──▶ Home (session good for 30 more days)
+        └─ 401 ──▶ delete token, normal sign-in</code></pre>
+
+<h2 id="flows">3. The flows</h2>
+<div class="table-wrap"><table><thead><tr><th>Situation</th><th>What the app does</th></tr></thead><tbody>
+<tr><td>First sign-in on a phone with biometrics</td><td>After Home loads, one sheet: "Sign in faster with Face ID" [Turn on] [Not now]. "Not now" is remembered; Settings has the switch.</td></tr>
+<tr><td>Settings → Security → "Sign in with Face ID / fingerprint"</td><td>On: biometric prompt, then store the current token. Off: delete the stored token (the session itself stays).</td></tr>
+<tr><td>App opened, biometrics on</td><td>Prompt → extend → Home. Show "Use code instead" under the prompt.</td></tr>
+<tr><td>App comes back from background after 5 minutes or more</td><td>Prompt again (app lock). Under 5 minutes: nothing.</td></tr>
+<tr><td>Before paying (Adera Pay) or sending money</td><td>Prompt again ("Confirm with Face ID"), even if the app is unlocked.</td></tr>
+<tr><td>Sign out</td><td><code>POST /api/v1/me/logout</code> (removes the push token and ends the session), then delete the stored token.</td></tr>
+<tr><td>Settings → Security → "Signed-in devices"</td><td><code>GET /api/v1/me/sessions</code>; each other device has "Sign out"; one button "Sign out all other devices".</td></tr>
+<tr><td>Phone without biometrics or none enrolled</td><td>Do not offer it. Optionally allow the device PIN (decision: off by default).</td></tr>
+</tbody></table></div>
+
+<h2 id="flutter">4. Flutter: step by step</h2>
+<p><b>Packages:</b> <code>local_auth</code> (the official Flutter package for the prompt) and <code>flutter_secure_storage</code> (Keychain / Keystore).</p>
+<p><b>iOS:</b> <code>ios/Runner/Info.plist</code>:</p>
+<pre><code>&lt;key&gt;NSFaceIDUsageDescription&lt;/key&gt;
+&lt;string&gt;Use Face ID to sign in to Adera&lt;/string&gt;</code></pre>
+<p><b>Android:</b> <code>AndroidManifest.xml</code> gets <code>&lt;uses-permission android:name="android.permission.USE_BIOMETRIC"/&gt;</code>, and <code>MainActivity</code> extends <code>FlutterFragmentActivity</code> (not <code>FlutterActivity</code>), which <code>local_auth</code> needs.</p>
+<p><b>Is it available?</b></p>
+<pre><code>final auth = LocalAuthentication();
+final can = await auth.canCheckBiometrics &amp;&amp; await auth.isDeviceSupported();
+final kinds = await auth.getAvailableBiometrics(); // [BiometricType.face] / [.fingerprint] / [.strong]
+// Label the switch from it: "Face ID" (iOS face), "Touch ID", "Fingerprint", "Face unlock"</code></pre>
+<p><b>Turn it on</b> (right after a normal sign-in, or from Settings):</p>
+<pre><code>const storage = FlutterSecureStorage(
+  iOptions: IOSOptions(accessibility: KeychainAccessibility.passcode_set_this_device_only),
+  aOptions: AndroidOptions(encryptedSharedPreferences: true),
+);
+
+Future&lt;void&gt; enableBiometric(String sessionToken) async {
+  final ok = await auth.authenticate(
+    localizedReason: 'Turn on Face ID sign-in for Adera',
+    options: const AuthenticationOptions(biometricOnly: true, stickyAuth: true),
+  );
+  if (!ok) return;
+  await storage.write(key: 'adera_session', value: sessionToken);
+  await prefs.setBool('biometric_on', true);
+}</code></pre>
+<p><b>Open the app:</b></p>
+<pre><code>Future&lt;bool&gt; biometricSignIn() async {
+  if (!(prefs.getBool('biometric_on') ?? false)) return false;
+  final ok = await auth.authenticate(
+    localizedReason: 'Sign in to Adera',
+    options: const AuthenticationOptions(biometricOnly: true, stickyAuth: true),
+  );
+  if (!ok) return false;                                  // show "Use code instead"
+  final token = await storage.read(key: 'adera_session');
+  if (token == null) return false;
+  final res = await dio.post('/api/v1/me/sessions/current/extend',
+      options: Options(headers: {'Authorization': 'Bearer $token'}, validateStatus: (_) =&gt; true));
+  if (res.statusCode == 200) { session.token = token; return true; }   // → Home
+  if (res.statusCode == 401) { await storage.delete(key: 'adera_session'); }
+  return false;                                           // → normal sign-in
+}</code></pre>
+<p><b>Stronger storage (recommended once it works):</b> the package options above protect the token with the device passcode. To require the biometric itself <i>for reading the key</i> (and get "a new fingerprint invalidates it"), store it with a Keychain access control <code>.biometryCurrentSet</code> on iOS and a Keystore key with <code>setUserAuthenticationRequired(true)</code> + <code>setInvalidatedByBiometricEnrollment(true)</code> on Android: a small platform channel, or the <code>biometric_storage</code> package, which does exactly this. Treat a "key permanently invalidated" error like a <code>401</code>: delete, normal sign-in.</p>
+<p><b>Never</b> store the token in shared preferences, a file or the app's database without this protection, and never log it.</p>
+
+<h2 id="api">5. API</h2>
+<p>All four are user-service, under the existing gateway route <code>me</code> (forward-auth, 300 / 60 s). Each needs <code>Authorization: Bearer &lt;session token&gt;</code>: the token decides which session is "this device". Full reference: <a href="08a-user-api.html#sessions">8a. End-user API, Sessions</a>.</p>
+<div class="table-wrap"><table><thead><tr><th>Call</th><th>Answer</th><th>Errors</th></tr></thead><tbody>
+<tr><td><code>POST /api/v1/me/sessions/current/extend</code></td><td><code>200 {"id","authenticatedAt","expiresAt","aal","methods":["code"],"device":{...},"current":true,"extended":true}</code>. <code>extended</code> is false when Kratos left the expiry alone (session less than a day old).</td><td><code>401 unauthorized</code>: no token, token expired or revoked, or the token is another person's.</td></tr>
+<tr><td><code>GET /api/v1/me/sessions</code></td><td><code>200 {"current":"&lt;id&gt;","sessions":[{...,"current":true}, {...,"current":false}]}</code>, this device first. <code>device</code> is what Kratos saw at sign-in: <code>ipAddress</code>, <code>userAgent</code>, <code>location</code> (any can be null).</td><td><code>401</code></td></tr>
+<tr><td><code>DELETE /api/v1/me/sessions/{id}</code></td><td><code>200 {"id","revoked":true}</code>: that device is signed out (its next call is <code>401</code>).</td><td><code>404 not_found</code> (not one of mine), <code>409 use_logout_for_this_device</code> (use <code>POST /api/v1/me/logout</code>), <code>401</code></td></tr>
+<tr><td><code>DELETE /api/v1/me/sessions/others</code></td><td><code>200 {"revoked":2}</code>: every other device signed out, this one kept.</td><td><code>401</code></td></tr>
+</tbody></table></div>
+<pre><code>curl -s -X POST "$GATEWAY/api/v1/me/sessions/current/extend" -H "Authorization: Bearer $TOKEN"</code></pre>
+<pre class="out nocopy"><code>{"id":"3c1f6e0a-...","authenticatedAt":"2026-12-21T08:00:00Z","expiresAt":"2027-01-20T09:12:44Z","aal":"aal1",
+ "methods":["code"],"device":{"ipAddress":"196.188.1.2","userAgent":"Dart/3.9 (dart:io)","location":null},
+ "current":true,"extended":true}</code></pre>
+<p>Staff: <code>GET /admin/api/v1/users/{id}/sessions</code> (any staff role; <code>ipAddress</code> only for ADMIN and above) and <code>POST /admin/api/v1/users/{id}/sessions/revoke</code> <code>{"reason": "..."}</code> (ADMIN; <code>400</code> without a 3-500 character reason; <code>404</code> unknown user). See <a href="08b-staff-api.html#user-sessions">8b. Staff API, User sessions</a>.</p>
+<p>Behind them user-service calls Kratos: public <code>GET /sessions/whoami</code> (which session the token is), admin <code>GET /admin/identities/{id}/sessions?active=true</code>, <code>PATCH /admin/sessions/{id}/extend</code>, <code>GET /admin/sessions/{id}</code>, <code>DELETE /admin/sessions/{id}</code> and <code>DELETE /admin/identities/{id}/sessions</code>. Kratos' admin API is only reachable inside the Docker network.</p>
+
+<h2 id="lifetime">6. Session lifetime</h2>
+<ul>
+<li><code>session.lifespan: 720h</code> (30 days) as before.</li>
+<li><code>session.earliest_possible_extend: 696h</code>: Kratos extends a session only when less than 29 days are left, i.e. once it is at least a day old; the first use each day pushes the end 30 days ahead and every other call that day is a no-op (<code>"extended": false</code>).</li>
+<li>So: a person who opens Adera at least once a month never types a code again on that phone. Thirty days without opening it → normal sign-in.</li>
+<li>Password change still ends every other session (<code>revoke_active_sessions</code> hook), and a suspended or deleted account loses all sessions: the stored token then answers <code>401</code> and the app falls back to sign-in.</li>
+<li>Sensitive changes (password, phone number, 2-step settings) still need a fresh sign-in within 15 minutes (<code>privileged_session_max_age: 15m</code>): biometrics do not bypass that.</li>
+</ul>
+<p>Deploy note: <code>deploy/staging/deploy.sh</code> restarts Kratos when anything in <code>infra/kratos/</code> changed (hash kept in <code>/opt/adera/.deploy-state/</code>), so a Kratos setting reaches the server with the normal push to <code>staging</code>.</p>
+
+<h2 id="lost">7. Lost or stolen phone</h2>
+<ol>
+<li><b>The user, from another phone:</b> sign in → Settings → Security → Signed-in devices → "Sign out" on the lost one (or "Sign out all other devices").</li>
+<li><b>Support, from the dashboard:</b> Users → the user → card "Signed-in devices" → <b>Sign out of all devices</b>, with the reason (for example "lost phone, called support on ..."). Every session ends; the account stays ACTIVE.</li>
+<li>Either way the lost phone's next request is <code>401</code>; even with the thief's own fingerprint nothing opens, because the stored token is dead.</li>
+</ol>
+
+<h2 id="security">8. Security rules</h2>
+<ul>
+<li>Biometric data never leaves the phone and is never sent to Adera. Adera stores nothing new.</li>
+<li>The token lives only in the Keychain / Keystore, "this device only" (not in backups, not synced to other devices).</li>
+<li>Biometric only (<code>biometricOnly: true</code>); on Android only class 3 ("strong") sensors. Device PIN as a fallback is a product decision, off by default.</li>
+<li>Payments and money transfers ask for the biometric again at the moment of paying.</li>
+<li>App lock after 5 minutes in the background.</li>
+<li>Only the current user's own sessions can be listed or ended (<code>404</code> for any other id); the token must belong to the user the gateway checked (<code>401</code> otherwise).</li>
+<li>Dashboard sign-out needs ADMIN and a reason, and is in the audit log (<code>user.sessions.revoke</code>, with the number of sessions).</li>
+</ul>
+
+<h2 id="test">9. How to test</h2>
+<ol>
+<li>Sign in on a phone, turn biometrics on, close the app, open it: Face ID / fingerprint → Home with no code.</li>
+<li>Check the session moved: <code>GET /api/v1/me/sessions</code> → <code>expiresAt</code> about 30 days from the last unlock (from the session's second day on; on the first day <code>extended</code> is <code>false</code>).</li>
+<li>Sign in on a second phone; on the first, Signed-in devices shows two; sign out the second → its next call is <code>401</code> and it shows the sign-in screen.</li>
+<li>Dashboard → Users → the test user → Sign out of all devices → both phones go to sign-in at the next unlock. The audit log shows <code>user.sessions.revoke</code>.</li>
+<li>Add a new fingerprint on the phone → the app must ask for a normal sign-in (strong storage only).</li>
+</ol>
+<p>Automated: <code>SessionApiTests</code> and <code>KratosSessionParsingTest</code> (user-service).</p>
+
+<h2 id="later">10. Later: passkeys</h2>
+<p>Passkeys (Kratos <code>passkey</code> method, WebAuthn) are "real" passwordless sign-in: a key pair per user, unlocked by biometrics, synced by iCloud Keychain / Google Password Manager so they also work on a new phone. They need the production domain (relying party id) with <code>/.well-known/apple-app-site-association</code> and <code>/.well-known/assetlinks.json</code>, and a check of Kratos' passkey support in native (API) flows. Planned once the real domain exists; the session API on this page stays as it is.</p>
+
+<p class="footer">Adera backend documentation &middot; 18. Biometric sign-in &middot; written 2026-12-21 from the code (examples not captured)</p>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
